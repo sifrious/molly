@@ -1,4 +1,4 @@
-//! `molly-core swarf-handoff <intake|verify-return|interrupt|resume|cancel|retry>`:
+//! `molly-core swarf-handoff <intake|verify-return|interrupt|resume|cancel|retry|verify-bundle>`:
 //! Standalone Molly boundary adapter for Swarf comment-to-agent handoffs (MME-5114 / MME-10105 / MME-10107).
 //!
 //! Consumes the canonical `sifrious.swarf-comment-handoff` v1 DTO without importing any proprietary
@@ -7,9 +7,11 @@
 //! before/after PNG screenshot artifact bundles, emits neutral `molly.outbox_event.v1` events (MME-9542),
 //! and redacts all emitted JSON through `crate::task_journal::redaction::Redaction`.
 
-use std::collections::{BTreeMap, HashSet};
+use std::collections::{BTreeMap, BTreeSet, HashSet};
 use std::fs;
+use std::io::Write as _;
 use std::path::{Path, PathBuf};
+use std::process::Command;
 
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
@@ -23,6 +25,7 @@ pub const HANDOFF_VERSION: u32 = 1;
 pub const RETURN_CONTRACT: &str = "sifrious.swarf-execution-return";
 pub const RETURN_VERSION: u32 = 1;
 pub const OUTBOX_SCHEMA: &str = "molly.outbox_event.v1";
+pub const BUNDLE_REPORT_SCHEMA: &str = "molly.swarf_bundle_verification.v1";
 
 const PNG_MAGIC: &[u8; 8] = b"\x89PNG\r\n\x1a\n";
 
@@ -172,6 +175,9 @@ pub struct ScreenshotArtifact {
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq, Default)]
 pub struct ScreenshotBundle {
     pub before: Option<ScreenshotArtifact>,
+    /// The before captures of the second and later pins, when their digests differ from the first.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub additional_before: Vec<ScreenshotArtifact>,
     pub after: Option<ScreenshotArtifact>,
 }
 
@@ -206,6 +212,8 @@ pub struct VerifierReceipt {
     pub criteria_results: Vec<CriterionResult>,
     pub before_capture_digest: String,
     pub after_capture_digest: Option<String>,
+    /// The sha256 of the bundle's `transcript.jsonl` bytes.
+    pub transcript_sha256: String,
     pub receipt_sha256: String,
 }
 
@@ -237,6 +245,8 @@ pub struct SwarfExecutionReturn {
     pub request_id: String,
     pub correlation_id: String,
     pub idempotency_key: String,
+    /// The canonical payload digest of the intake request this run belongs to.
+    pub request_sha256: String,
     pub run_id: String,
     pub attempt: u64,
     pub max_repairs: u64,
@@ -269,11 +279,75 @@ pub struct PatchEvidenceInput {
     pub red_materialized: bool,
     pub latency_ms: u64,
 }
+/// A refusal: the code, the reason, and the next action for the caller.
+type Refusal = (&'static str, String, &'static str);
+
+/// A stop that leaves canonical state untouched. `run` prints it as a refusal document and exits 1.
+#[derive(Debug)]
+struct Stop {
+    code: String,
+    reason: String,
+    detail: Vec<(&'static str, String)>,
+}
+
+impl Stop {
+    fn new(code: &'static str, reason: impl Into<String>) -> Self {
+        Self {
+            code: code.to_owned(),
+            reason: reason.into(),
+            detail: Vec::new(),
+        }
+    }
+
+    fn with(mut self, name: &'static str, value: &str) -> Self {
+        self.detail.push((name, value.to_owned()));
+        self
+    }
+
+    fn io(what: &str, error: impl std::fmt::Display) -> Self {
+        Self::new("io_error", format!("{what}: {error}"))
+    }
+}
+
+/// Where a command persists its record. Each sink is optional.
+#[derive(Clone, Copy)]
+struct Sinks<'a> {
+    state: Option<&'a Path>,
+    outbox: Option<&'a Path>,
+    bundle: Option<&'a Path>,
+}
 
 fn sha256_hex(bytes: &[u8]) -> String {
     let mut hasher = Sha256::new();
     hasher.update(bytes);
     format!("{:x}", hasher.finalize())
+}
+
+/// JSON with object keys sorted at every level, so a digest does not depend on key order.
+fn canonical_json(value: &Value) -> String {
+    fn sorted(value: &Value) -> Value {
+        match value {
+            Value::Object(map) => {
+                let ordered: BTreeMap<&String, &Value> = map.iter().collect();
+                Value::Object(
+                    ordered
+                        .into_iter()
+                        .map(|(key, item)| (key.clone(), sorted(item)))
+                        .collect(),
+                )
+            }
+            Value::Array(items) => Value::Array(items.iter().map(sorted).collect()),
+            other => other.clone(),
+        }
+    }
+    sorted(value).to_string()
+}
+
+/// The canonical payload digest of an intake request. Two requests with the same
+/// `idempotency_key` must have the same digest.
+fn handoff_digest(handoff: &SwarfCommentHandoff) -> Result<String, Stop> {
+    let value = serde_json::to_value(handoff).map_err(|e| Stop::io("Encoding handoff", e))?;
+    Ok(sha256_hex(canonical_json(&value).as_bytes()))
 }
 
 fn push_step(
@@ -299,7 +373,7 @@ fn verify_png_artifact(
     role: &str,
     path: &Path,
     expected_sha256: Option<&str>,
-) -> Result<ScreenshotArtifact, (&'static str, String, &'static str)> {
+) -> Result<ScreenshotArtifact, Refusal> {
     let bytes = fs::read(path).map_err(|_| {
         (
             "missing_screenshot_artifact",
@@ -352,11 +426,38 @@ fn is_opaque_id(value: &str) -> bool {
             .all(|b| b.is_ascii_alphanumeric() || matches!(b, b'.' | b'_' | b':' | b'-'))
 }
 
+/// An `idempotency_key` names a state file, so it must be an opaque id with no `..` and no
+/// trailing dot. `is_opaque_id` already refuses `/`, `\`, NUL, the empty string and a leading dot.
+fn is_state_key(value: &str) -> bool {
+    is_opaque_id(value) && !value.contains("..") && !value.ends_with('.')
+}
+
 fn is_hex_len(value: &str, len: usize) -> bool {
     value.len() == len
         && value
             .bytes()
             .all(|b| matches!(b, b'0'..=b'9' | b'a'..=b'f'))
+}
+
+fn is_run_id(value: &str) -> bool {
+    value
+        .strip_prefix("swarf-run-")
+        .is_some_and(|hex| is_hex_len(hex, 16))
+}
+
+fn is_event_id(value: &str) -> bool {
+    value
+        .strip_prefix("evt-")
+        .is_some_and(|hex| is_hex_len(hex, 16))
+}
+
+/// The screenshot file names a bundle may hold: `before`, `before-<n>` and `after`.
+fn is_screenshot_role(value: &str) -> bool {
+    value == "before"
+        || value == "after"
+        || value
+            .strip_prefix("before-")
+            .is_some_and(|n| !n.is_empty() && n.len() <= 4 && n.bytes().all(|b| b.is_ascii_digit()))
 }
 
 fn is_safe_relative_path(value: &str) -> bool {
@@ -374,6 +475,88 @@ fn is_safe_relative_path(value: &str) -> bool {
     value
         .split('/')
         .all(|seg| !seg.is_empty() && seg != "." && seg != "..")
+}
+
+/// Directories no grant can open for writes: policies, migrations, auth and security code, and
+/// repository plumbing. Compared in lower case, because macOS file systems fold case.
+const PROTECTED_DIRECTORIES: &[&str] = &[
+    "app/policies/",
+    "database/migrations/",
+    "app/http/middleware/",
+    "app/http/controllers/auth/",
+    "app/actions/fortify/",
+    "app/auth/",
+    "app/security/",
+    ".git/",
+    ".github/",
+];
+
+const PROTECTED_FILES: &[&str] = &[
+    "config/auth.php",
+    "config/sanctum.php",
+    "config/fortify.php",
+    "config/session.php",
+    "config/cors.php",
+    "config/hashing.php",
+    "routes/auth.php",
+    "app/providers/authserviceprovider.php",
+    "app/providers/fortifyserviceprovider.php",
+];
+
+/// Why `path` is protected, whatever the grant's `allowed_files` say. `None` when it is not.
+fn builtin_protection(path: &str) -> Option<&'static str> {
+    let lower = path.to_ascii_lowercase();
+    if PROTECTED_DIRECTORIES
+        .iter()
+        .any(|dir| lower.starts_with(dir) || lower == dir.trim_end_matches('/'))
+    {
+        return Some("a guarded policy, migration, auth or repository directory");
+    }
+    if PROTECTED_FILES.contains(&lower.as_str()) {
+        return Some("a guarded auth or security file");
+    }
+    if lower.split('/').any(|segment| segment == "migrations") {
+        return Some("a migration");
+    }
+    let name = lower.rsplit('/').next().unwrap_or_default();
+    if name == ".env" || name.starts_with(".env.") {
+        return Some("an environment file");
+    }
+    None
+}
+
+/// The test oracle: every path a criterion's `check_command` names.
+fn oracle_paths(handoff: &SwarfCommentHandoff) -> BTreeSet<String> {
+    handoff
+        .criteria
+        .iter()
+        .filter_map(|criterion| criterion.check_command.as_deref())
+        .flat_map(str::split_whitespace)
+        .map(|token| token.trim_matches(|c| c == '\'' || c == '"'))
+        .map(|token| token.split(':').next().unwrap_or_default())
+        .filter(|token| token.contains('/') && is_safe_relative_path(token))
+        .map(str::to_ascii_lowercase)
+        .collect()
+}
+
+/// Why this handoff protects `path`: a built-in rule, `grant.protected_files`, or the test oracle.
+fn protection(handoff: &SwarfCommentHandoff, path: &str) -> Option<&'static str> {
+    if let Some(reason) = builtin_protection(path) {
+        return Some(reason);
+    }
+    let lower = path.to_ascii_lowercase();
+    if handoff
+        .grant
+        .protected_files
+        .iter()
+        .any(|protected| protected.to_ascii_lowercase() == lower)
+    {
+        return Some("listed in grant.protected_files");
+    }
+    if oracle_paths(handoff).contains(&lower) {
+        return Some("part of the test oracle a criterion runs");
+    }
+    None
 }
 
 fn origin_pins(handoff: &SwarfCommentHandoff) -> Vec<OriginPin> {
@@ -399,101 +582,200 @@ fn deterministic_run_id(handoff: &SwarfCommentHandoff) -> String {
     format!("swarf-run-{}", &digest[..16])
 }
 
-struct ReturnBuildArgs<'a> {
-    run_id: String,
-    attempt: u64,
-    status: &'a str,
-    refusal_code: Option<&'a str>,
-    refusal_reason: Option<String>,
-    next_action: &'a str,
-    verified_revision: Option<String>,
-    loop_stages: LoopStages,
-    patch: Option<PatchSummary>,
-    screenshot_artifacts: ScreenshotBundle,
-    run_transcript: Vec<TranscriptStep>,
-    verdict: &'a str,
-    criteria_results: Vec<CriterionResult>,
-    after_capture_digest: Option<String>,
-    latency_ms: u64,
+/// Whether a status and a verdict can stand together in one record.
+fn coherent(status: &str, verdict: &str) -> bool {
+    match status {
+        "verified" => verdict == "PASS",
+        "failed" => verdict == "FAIL",
+        "refused" => matches!(verdict, "FAIL" | "BLOCKED"),
+        "not_run" | "attached_only" | "interrupted" | "cancelled" => verdict == "NOT_RUN",
+        _ => false,
+    }
 }
 
-fn build_return(handoff: &SwarfCommentHandoff, args: ReturnBuildArgs<'_>) -> SwarfExecutionReturn {
-    let before_digest = handoff
-        .pins
-        .first()
-        .map(|p| p.capture_digest.clone())
-        .unwrap_or_default();
-    let diff_ref = args.patch.as_ref().map(|p| p.diff_sha256.as_str());
-    let receipt_payload = serde_json::json!({
-        "run_id": &args.run_id,
-        "status": args.status,
-        "verdict": args.verdict,
-        "base_revision": &handoff.project.base_revision,
-        "diff_sha256": diff_ref,
-        "criteria_results": &args.criteria_results,
-        "screenshot_artifacts": &args.screenshot_artifacts,
-        "run_transcript": &args.run_transcript,
-    });
-    let receipt_sha256 = sha256_hex(receipt_payload.to_string().as_bytes());
-    let pins = origin_pins(handoff);
+/// The bytes of a bundle's `transcript.jsonl`: one compact JSON step per line.
+fn transcript_jsonl(steps: &[TranscriptStep]) -> Result<String, Stop> {
+    let mut text = String::new();
+    for step in steps {
+        text.push_str(&serde_json::to_string(step).map_err(|e| Stop::io("Encoding step", e))?);
+        text.push('\n');
+    }
+    Ok(text)
+}
+
+/// The receipt digest: every field of the record except the digest itself and the outbox event
+/// derived from it. `transcript_sha256` is inside, so the receipt covers `transcript.jsonl`.
+fn receipt_digest(record: &SwarfExecutionReturn) -> Result<String, Stop> {
+    let mut value = serde_json::to_value(record).map_err(|e| Stop::io("Encoding record", e))?;
+    if let Some(map) = value.as_object_mut() {
+        map.remove("outbox_event");
+    }
+    if let Some(receipt) = value
+        .get_mut("verifier_receipt")
+        .and_then(Value::as_object_mut)
+    {
+        receipt.remove("receipt_sha256");
+    }
+    Ok(sha256_hex(canonical_json(&value).as_bytes()))
+}
+
+fn expected_outbox(record: &SwarfExecutionReturn) -> OutboxEvent {
+    let receipt = &record.verifier_receipt.receipt_sha256;
     let event_id = format!(
         "evt-{}",
         &sha256_hex(
             format!(
                 "{}:{}:{}:{}",
-                args.run_id, args.attempt, args.status, receipt_sha256
+                record.run_id, record.attempt, record.status, receipt
             )
             .as_bytes()
         )[..16]
     );
-    let outbox_event = OutboxEvent {
+    OutboxEvent {
         schema: OUTBOX_SCHEMA.to_owned(),
         event_id,
-        correlation_id: handoff.correlation_id.clone(),
-        idempotency_key: handoff.idempotency_key.clone(),
-        origin_pins: pins.clone(),
-        status: args.status.to_owned(),
-        verdict: args.verdict.to_owned(),
-        receipt_sha256: receipt_sha256.clone(),
-    };
+        correlation_id: record.correlation_id.clone(),
+        idempotency_key: record.idempotency_key.clone(),
+        origin_pins: record.origin_pins.clone(),
+        status: record.status.clone(),
+        verdict: record.verifier_receipt.verdict.clone(),
+        receipt_sha256: receipt.clone(),
+    }
+}
+
+/// Recompute the transcript digest, the receipt and the outbox event. Every command calls this
+/// after its last change to a record and before it writes the record anywhere.
+fn seal(record: &mut SwarfExecutionReturn) -> Result<(), Stop> {
+    if !coherent(&record.status, &record.verifier_receipt.verdict) {
+        return Err(Stop::new(
+            "incoherent_record",
+            format!(
+                "Status '{}' cannot carry verdict '{}'.",
+                record.status, record.verifier_receipt.verdict
+            ),
+        ));
+    }
+    record.verifier_receipt.transcript_sha256 =
+        sha256_hex(transcript_jsonl(&record.run_transcript)?.as_bytes());
+    record.verifier_receipt.receipt_sha256 = receipt_digest(record)?;
+    record.outbox_event = expected_outbox(record);
+    Ok(())
+}
+
+/// What is wrong with a sealed record, or `None` when its ids, status, receipt and outbox agree.
+fn record_fault(record: &SwarfExecutionReturn) -> Result<Option<String>, Stop> {
+    if !is_state_key(&record.idempotency_key) {
+        return Ok(Some("idempotency_key is not an opaque id".to_owned()));
+    }
+    if !is_run_id(&record.run_id) {
+        return Ok(Some("run_id is not a Swarf run id".to_owned()));
+    }
+    if !coherent(&record.status, &record.verifier_receipt.verdict) {
+        return Ok(Some(format!(
+            "status '{}' cannot carry verdict '{}'",
+            record.status, record.verifier_receipt.verdict
+        )));
+    }
+    let transcript = sha256_hex(transcript_jsonl(&record.run_transcript)?.as_bytes());
+    if transcript != record.verifier_receipt.transcript_sha256 {
+        return Ok(Some(
+            "transcript_sha256 does not match run_transcript".to_owned(),
+        ));
+    }
+    if receipt_digest(record)? != record.verifier_receipt.receipt_sha256 {
+        return Ok(Some("receipt_sha256 does not match the record".to_owned()));
+    }
+    if expected_outbox(record) != record.outbox_event {
+        return Ok(Some("outbox_event does not match the record".to_owned()));
+    }
+    Ok(None)
+}
+
+fn new_record(handoff: &SwarfCommentHandoff, request_sha256: &str) -> SwarfExecutionReturn {
+    let pins = origin_pins(handoff);
     SwarfExecutionReturn {
         contract: RETURN_CONTRACT.to_owned(),
         contract_version: RETURN_VERSION,
         request_id: handoff.request_id.clone(),
         correlation_id: handoff.correlation_id.clone(),
         idempotency_key: handoff.idempotency_key.clone(),
-        run_id: args.run_id,
-        attempt: args.attempt,
+        request_sha256: request_sha256.to_owned(),
+        run_id: deterministic_run_id(handoff),
+        attempt: 0,
         max_repairs: handoff.grant.budget.max_repairs,
-        origin_pins: pins,
-        status: args.status.to_owned(),
-        refusal_code: args.refusal_code.map(str::to_owned),
-        refusal_reason: args.refusal_reason,
-        next_action: args.next_action.to_owned(),
+        origin_pins: pins.clone(),
+        status: "not_run".to_owned(),
+        refusal_code: None,
+        refusal_reason: None,
+        next_action: String::new(),
         repository: handoff.project.repository.clone(),
         base_revision: handoff.project.base_revision.clone(),
-        verified_revision: args.verified_revision,
-        loop_stages: args.loop_stages,
-        patch: args.patch,
-        screenshot_artifacts: args.screenshot_artifacts,
-        run_transcript: args.run_transcript,
+        verified_revision: None,
+        loop_stages: LoopStages {
+            identify_checked: true,
+            red_materialized: false,
+            oracle_protected: true,
+            green_verified: false,
+        },
+        patch: None,
+        screenshot_artifacts: ScreenshotBundle::default(),
+        run_transcript: Vec::new(),
         verifier_receipt: VerifierReceipt {
             authority: "molly-verify".to_owned(),
-            verdict: args.verdict.to_owned(),
-            criteria_results: args.criteria_results,
-            before_capture_digest: before_digest,
-            after_capture_digest: args.after_capture_digest,
-            receipt_sha256,
+            verdict: "NOT_RUN".to_owned(),
+            criteria_results: Vec::new(),
+            before_capture_digest: handoff
+                .pins
+                .first()
+                .map(|p| p.capture_digest.clone())
+                .unwrap_or_default(),
+            after_capture_digest: None,
+            transcript_sha256: String::new(),
+            receipt_sha256: String::new(),
         },
-        outbox_event,
+        outbox_event: OutboxEvent {
+            schema: OUTBOX_SCHEMA.to_owned(),
+            event_id: String::new(),
+            correlation_id: handoff.correlation_id.clone(),
+            idempotency_key: handoff.idempotency_key.clone(),
+            origin_pins: pins,
+            status: String::new(),
+            verdict: String::new(),
+            receipt_sha256: String::new(),
+        },
         cost: CostSummary {
             paid_compute: false,
             model_calls: 0,
             tokens_in: 0,
             tokens_out: 0,
-            latency_ms: args.latency_ms,
+            latency_ms: 0,
         },
     }
+}
+
+/// Mark `record` refused and log the failed step.
+fn refuse(
+    record: &mut SwarfExecutionReturn,
+    verdict: &str,
+    stage: &str,
+    action: &str,
+    (code, reason, next): Refusal,
+) {
+    push_step(
+        &mut record.run_transcript,
+        stage,
+        action,
+        "fail",
+        &reason,
+        Vec::new(),
+    );
+    record.status = "refused".to_owned();
+    record.refusal_code = Some(code.to_owned());
+    record.refusal_reason = Some(reason);
+    record.next_action = next.to_owned();
+    record.verified_revision = None;
+    record.loop_stages.green_verified = false;
+    record.verifier_receipt.verdict = verdict.to_owned();
 }
 
 /// Parse and validate a `sifrious.swarf-comment-handoff` v1 JSON document (fail-closed).
@@ -525,7 +807,7 @@ pub fn parse_handoff(json_str: &str) -> Result<SwarfCommentHandoff, (String, Str
     }
     if !is_opaque_id(&handoff.request_id)
         || !is_opaque_id(&handoff.correlation_id)
-        || !is_opaque_id(&handoff.idempotency_key)
+        || !is_state_key(&handoff.idempotency_key)
         || !is_opaque_id(&handoff.project.project_id)
         || !is_opaque_id(&handoff.grant.grant_id)
     {
@@ -608,17 +890,11 @@ pub fn parse_handoff(json_str: &str) -> Result<SwarfCommentHandoff, (String, Str
             ));
         }
     }
-    let protected: HashSet<&str> = handoff
-        .grant
-        .protected_files
-        .iter()
-        .map(String::as_str)
-        .collect();
     for allowed in &handoff.grant.allowed_files {
-        if protected.contains(allowed.as_str()) {
+        if let Some(why) = protection(&handoff, allowed) {
             return Err((
                 "swarf_protected_overlap".to_owned(),
-                format!("Allowed file '{allowed}' overlaps protected_files."),
+                format!("Allowed file '{allowed}' is protected: {why}."),
             ));
         }
     }
@@ -647,6 +923,15 @@ pub fn parse_handoff(json_str: &str) -> Result<SwarfCommentHandoff, (String, Str
                     ),
                 ));
             }
+            if let Some(why) = protection(&handoff, &cand.file) {
+                return Err((
+                    "swarf_protected_candidate".to_owned(),
+                    format!(
+                        "Source candidate '{}' on pin '{}' is protected: {why}.",
+                        cand.file, pin.pin_id
+                    ),
+                ));
+            }
         }
         if pin.image_available {
             let has_capture = handoff.evidence_refs.iter().any(|r| {
@@ -667,92 +952,199 @@ pub fn parse_handoff(json_str: &str) -> Result<SwarfCommentHandoff, (String, Str
     Ok(handoff)
 }
 
-fn state_path(state_dir: &Path, idempotency_key: &str) -> PathBuf {
-    state_dir
-        .join("swarf-handoff")
-        .join(format!("{idempotency_key}.json"))
+/// The state file for `key`, refused unless it stays directly inside `<state>/swarf-handoff`.
+/// The key must be an opaque id, the joined path must keep the directory as its parent, the
+/// directory must not be a link out of the state directory, and the file must not be a link.
+fn state_file(state_dir: &Path, key: &str) -> Result<PathBuf, Stop> {
+    if !is_state_key(key) {
+        return Err(Stop::new(
+            "invalid_idempotency_key",
+            "The idempotency key must be an opaque id: letters, digits, '.', '_', ':' and '-', starting with a letter or digit, with no '..', path separator or NUL.",
+        ));
+    }
+    let escape = || {
+        Stop::new(
+            "state_path_escape",
+            "The state record would resolve outside the state directory.",
+        )
+    };
+    let dir = state_dir.join("swarf-handoff");
+    let name = format!("{key}.json");
+    let path = dir.join(&name);
+    if path.parent() != Some(dir.as_path())
+        || path.file_name().and_then(|n| n.to_str()) != Some(name.as_str())
+    {
+        return Err(escape());
+    }
+    if dir.exists() {
+        let root = fs::canonicalize(state_dir).map_err(|e| Stop::io("Resolving state dir", e))?;
+        let real = fs::canonicalize(&dir).map_err(|e| Stop::io("Resolving state dir", e))?;
+        if real.parent() != Some(root.as_path()) {
+            return Err(escape());
+        }
+    }
+    if fs::symlink_metadata(&path).is_ok_and(|meta| meta.file_type().is_symlink()) {
+        return Err(escape());
+    }
+    Ok(path)
 }
 
-fn read_state(
-    state_dir: &Path,
-    idempotency_key: &str,
-) -> Result<Option<SwarfExecutionReturn>, String> {
-    let path = state_path(state_dir, idempotency_key);
+fn read_state(state_dir: &Path, key: &str) -> Result<Option<SwarfExecutionReturn>, Stop> {
+    let path = state_file(state_dir, key)?;
     if !path.is_file() {
         return Ok(None);
     }
-    let text = fs::read_to_string(&path).map_err(|e| format!("Failed reading state: {e}"))?;
-    let rec: SwarfExecutionReturn =
-        serde_json::from_str(&text).map_err(|e| format!("Corrupt state record: {e}"))?;
-    Ok(Some(rec))
-}
-
-fn write_state(state_dir: &Path, record: &SwarfExecutionReturn) -> Result<(), String> {
-    let path = state_path(state_dir, &record.idempotency_key);
-    if let Some(parent) = path.parent() {
-        fs::create_dir_all(parent).map_err(|e| format!("Failed creating state dir: {e}"))?;
+    let invalid = |why: String| {
+        Stop::new(
+            "state_record_invalid",
+            format!("The state record for '{key}' is not usable: {why}."),
+        )
+    };
+    let text = fs::read_to_string(&path).map_err(|e| Stop::io("Reading state", e))?;
+    let record: SwarfExecutionReturn =
+        serde_json::from_str(&text).map_err(|e| invalid(format!("it does not parse ({e})")))?;
+    if record.idempotency_key != key {
+        return Err(invalid(
+            "its idempotency_key differs from the key it is stored under".to_owned(),
+        ));
     }
-    let text = serde_json::to_string_pretty(record).map_err(|e| e.to_string())?;
-    fs::write(&path, text).map_err(|e| format!("Failed writing state: {e}"))
+    if let Some(fault) = record_fault(&record)? {
+        return Err(invalid(fault));
+    }
+    Ok(Some(record))
 }
 
-fn write_outbox(outbox_dir: Option<&Path>, event: &OutboxEvent) -> Result<(), String> {
+fn write_state(state_dir: &Path, record: &SwarfExecutionReturn) -> Result<(), Stop> {
+    // Refuse a bad key before any directory is created.
+    state_file(state_dir, &record.idempotency_key)?;
+    fs::create_dir_all(state_dir.join("swarf-handoff"))
+        .map_err(|e| Stop::io("Creating state dir", e))?;
+    let path = state_file(state_dir, &record.idempotency_key)?;
+    let text = serde_json::to_string_pretty(record).map_err(|e| Stop::io("Encoding state", e))?;
+    // A new file, then a rename: neither step follows a link planted at the destination.
+    let temporary = path.with_extension("json.tmp");
+    let _ = fs::remove_file(&temporary);
+    let mut file = fs::OpenOptions::new()
+        .write(true)
+        .create_new(true)
+        .open(&temporary)
+        .map_err(|e| Stop::io("Writing state", e))?;
+    file.write_all(text.as_bytes())
+        .map_err(|e| Stop::io("Writing state", e))?;
+    drop(file);
+    fs::rename(&temporary, &path).map_err(|e| Stop::io("Writing state", e))
+}
+
+fn write_outbox(outbox_dir: Option<&Path>, event: &OutboxEvent) -> Result<(), Stop> {
     let Some(dir) = outbox_dir else {
         return Ok(());
     };
-    fs::create_dir_all(dir).map_err(|e| format!("Failed creating outbox dir: {e}"))?;
+    if !is_event_id(&event.event_id) {
+        return Err(Stop::new(
+            "outbox_path_escape",
+            "The outbox event id is not a Swarf event id.",
+        ));
+    }
+    fs::create_dir_all(dir).map_err(|e| Stop::io("Creating outbox dir", e))?;
     let path = dir.join(format!("{}.json", event.event_id));
-    let text = serde_json::to_string_pretty(event).map_err(|e| e.to_string())?;
-    fs::write(&path, text).map_err(|e| format!("Failed writing outbox event: {e}"))
+    let text = serde_json::to_string_pretty(event).map_err(|e| Stop::io("Encoding event", e))?;
+    fs::write(&path, text).map_err(|e| Stop::io("Writing outbox event", e))
 }
 
-fn write_bundle(bundle_dir: Option<&Path>, record: &SwarfExecutionReturn) -> Result<(), String> {
+fn bundle_screenshots(record: &SwarfExecutionReturn) -> Vec<&ScreenshotArtifact> {
+    let shots = &record.screenshot_artifacts;
+    shots
+        .before
+        .iter()
+        .chain(shots.additional_before.iter())
+        .chain(shots.after.iter())
+        .collect()
+}
+
+fn write_bundle(bundle_dir: Option<&Path>, record: &SwarfExecutionReturn) -> Result<(), Stop> {
     let Some(dir) = bundle_dir else {
         return Ok(());
     };
-    fs::create_dir_all(dir).map_err(|e| format!("Failed creating bundle dir: {e}"))?;
+    fs::create_dir_all(dir).map_err(|e| Stop::io("Creating bundle dir", e))?;
 
-    let result_text = serde_json::to_string_pretty(record).map_err(|e| e.to_string())?;
+    let result_text =
+        serde_json::to_string_pretty(record).map_err(|e| Stop::io("Encoding result", e))?;
     fs::write(dir.join("result.json"), format!("{result_text}\n"))
-        .map_err(|e| format!("Failed writing bundle result.json: {e}"))?;
-
-    let mut lines = Vec::with_capacity(record.run_transcript.len());
-    for step in &record.run_transcript {
-        lines.push(serde_json::to_string(step).map_err(|e| e.to_string())?);
-    }
-    let transcript_text = if lines.is_empty() {
-        String::new()
-    } else {
-        format!("{}\n", lines.join("\n"))
-    };
-    fs::write(dir.join("transcript.jsonl"), transcript_text)
-        .map_err(|e| format!("Failed writing bundle transcript.jsonl: {e}"))?;
-
-    let outbox_text =
-        serde_json::to_string_pretty(&record.outbox_event).map_err(|e| e.to_string())?;
+        .map_err(|e| Stop::io("Writing bundle result.json", e))?;
+    fs::write(
+        dir.join("transcript.jsonl"),
+        transcript_jsonl(&record.run_transcript)?,
+    )
+    .map_err(|e| Stop::io("Writing bundle transcript.jsonl", e))?;
+    let outbox_text = serde_json::to_string_pretty(&record.outbox_event)
+        .map_err(|e| Stop::io("Encoding event", e))?;
     fs::write(dir.join("outbox-event.json"), format!("{outbox_text}\n"))
-        .map_err(|e| format!("Failed writing bundle outbox-event.json: {e}"))?;
+        .map_err(|e| Stop::io("Writing bundle outbox-event.json", e))?;
 
-    let shots = [
-        record.screenshot_artifacts.before.as_ref(),
-        record.screenshot_artifacts.after.as_ref(),
-    ];
-    for shot in shots.into_iter().flatten() {
-        let shot_dir = dir.join("screenshots");
-        fs::create_dir_all(&shot_dir)
-            .map_err(|e| format!("Failed creating screenshots dir: {e}"))?;
-        let dest = shot_dir.join(format!("{}.png", shot.role));
-        fs::copy(&shot.path, &dest)
-            .map_err(|e| format!("Failed copying screenshot '{}': {e}", shot.path))?;
+    let shot_dir = dir.join("screenshots");
+    let shots = bundle_screenshots(record);
+    let mut kept = BTreeSet::new();
+    for shot in &shots {
+        if !is_screenshot_role(&shot.role) {
+            return Err(Stop::new(
+                "bundle_path_escape",
+                format!("Screenshot role '{}' is not a bundle file name.", shot.role),
+            ));
+        }
+        fs::create_dir_all(&shot_dir).map_err(|e| Stop::io("Creating screenshots dir", e))?;
+        let name = format!("{}.png", shot.role);
+        let dest = shot_dir.join(&name);
+        kept.insert(name);
+        // A copy already in the bundle stays when its bytes still match the record.
+        if fs::read(&dest).is_ok_and(|bytes| sha256_hex(&bytes) == shot.sha256) {
+            continue;
+        }
+        let bytes = fs::read(&shot.path)
+            .map_err(|e| Stop::io(&format!("Reading screenshot '{}'", shot.path), e))?;
+        if sha256_hex(&bytes) != shot.sha256 {
+            return Err(Stop::new(
+                "screenshot_digest_mismatch",
+                format!("Screenshot '{}' changed after it was verified.", shot.path),
+            ));
+        }
+        fs::write(&dest, bytes).map_err(|e| Stop::io("Writing bundle screenshot", e))?;
+    }
+    // Drop screenshots of an earlier attempt that the record no longer names.
+    if let Ok(entries) = fs::read_dir(&shot_dir) {
+        for entry in entries.flatten() {
+            let name = entry.file_name().to_string_lossy().into_owned();
+            let stale = name
+                .strip_suffix(".png")
+                .is_some_and(|role| is_screenshot_role(role) && !kept.contains(&name));
+            if stale {
+                let _ = fs::remove_file(entry.path());
+            }
+        }
     }
 
     Ok(())
 }
 
-fn gate_write_execution(
-    handoff: &SwarfCommentHandoff,
-    workspace: Option<&Path>,
-) -> Result<(), (&'static str, String, &'static str)> {
+/// Seal `record`, write it to the sinks, and return it as the command's output.
+fn finish(
+    mut record: SwarfExecutionReturn,
+    persist_state: bool,
+    sinks: Sinks<'_>,
+    exit_code: u8,
+) -> Result<(Value, u8), Stop> {
+    seal(&mut record)?;
+    if persist_state && let Some(dir) = sinks.state {
+        write_state(dir, &record)?;
+    }
+    write_outbox(sinks.outbox, &record.outbox_event)?;
+    write_bundle(sinks.bundle, &record)?;
+    let value = serde_json::to_value(&record).map_err(|e| Stop::io("Encoding record", e))?;
+    Ok((value, exit_code))
+}
+
+/// The grant and pin gates that need no workspace: executor, write authorization, bounded
+/// scope, pin revision, and a confirmed scope backed by a candidate of that scope.
+fn gate_grant(handoff: &SwarfCommentHandoff) -> Result<(), Refusal> {
     if !matches!(
         handoff.grant.authorized_executor.as_str(),
         "molly" | "merry_then_molly"
@@ -792,68 +1184,523 @@ fn gate_write_execution(
                 "Recapture the screen on the current repository revision.",
             ));
         }
-        match pin.confirmed_scope.as_deref() {
-            Some("usage" | "definition") => {}
-            _ => {
-                return Err((
-                    "unresolved_write_scope",
-                    format!(
-                        "Pin '{}' lacks a confirmed usage or definition scope; Molly refuses unresolved writes.",
-                        pin.pin_id
-                    ),
-                    "Confirm usage vs definition scope in Swarf or run Merry investigation first.",
-                ));
-            }
-        }
-        if let Some(root) = workspace {
-            for cand in &pin.source_candidates {
-                let full = root.join(&cand.file);
-                let bytes = fs::read(&full).map_err(|_| {
-                    (
-                        "missing_source_file",
-                        format!(
-                            "Workspace is missing candidate source file '{}'.",
-                            cand.file
-                        ),
-                        "Verify repository checkout and re-resolve pin source mapping.",
-                    )
-                })?;
-                let actual = sha256_hex(&bytes);
-                if actual != cand.sha256 {
-                    return Err((
-                        "source_digest_mismatch",
-                        format!(
-                            "Workspace file '{}' digest does not match pin sha256 (stale capture or tampering).",
-                            cand.file
-                        ),
-                        "Recapture on a clean checkout matching the pinned base_revision.",
-                    ));
-                }
-            }
+        let Some(scope @ ("usage" | "definition")) = pin.confirmed_scope.as_deref() else {
+            return Err((
+                "unresolved_write_scope",
+                format!(
+                    "Pin '{}' lacks a confirmed usage or definition scope; Molly refuses unresolved writes.",
+                    pin.pin_id
+                ),
+                "Confirm usage vs definition scope in Swarf or run Merry investigation first.",
+            ));
+        };
+        if !pin.source_candidates.iter().any(|c| c.scope == scope) {
+            return Err((
+                "confirmed_scope_without_candidate",
+                format!(
+                    "Pin '{}' confirms scope '{scope}' but has no source candidate of that scope.",
+                    pin.pin_id
+                ),
+                "Resolve a source candidate for the confirmed scope before dispatching Molly.",
+            ));
         }
     }
 
     Ok(())
 }
 
+/// Git in `cwd`, with the trimmed stdout of a command that succeeded. The repository variables
+/// of the calling process are dropped, so `cwd` alone selects the repository.
+fn git(cwd: &Path, args: &[&str]) -> Option<String> {
+    let output = Command::new("git")
+        .args(args)
+        .current_dir(cwd)
+        .env_remove("GIT_DIR")
+        .env_remove("GIT_WORK_TREE")
+        .env_remove("GIT_INDEX_FILE")
+        .env_remove("GIT_COMMON_DIR")
+        .output()
+        .ok()?;
+    output
+        .status
+        .success()
+        .then(|| String::from_utf8_lossy(&output.stdout).trim().to_owned())
+}
+
+/// The workspace gates: a Git checkout rooted at `--workspace`, `HEAD` at
+/// `project.base_revision`, every candidate file at its pinned digest, and, when
+/// `require_clean`, no change in the working tree.
+fn gate_workspace(
+    handoff: &SwarfCommentHandoff,
+    workspace: Option<&Path>,
+    require_clean: bool,
+) -> Result<(), Refusal> {
+    let Some(root) = workspace else {
+        return Err((
+            "workspace_required",
+            "No --workspace was given, so the source digests, HEAD revision and working tree were not checked.".to_owned(),
+            "Pass --workspace <dir> pointing at a checkout of project.base_revision.",
+        ));
+    };
+    let not_git = || {
+        (
+            "workspace_not_git_repository",
+            format!(
+                "Workspace '{}' is not the top level of a Git checkout.",
+                root.display()
+            ),
+            "Pass the top-level directory of a Git checkout of the target repository.",
+        )
+    };
+    let top = git(root, &["rev-parse", "--show-toplevel"]).ok_or_else(not_git)?;
+    let same_root = match (fs::canonicalize(root), fs::canonicalize(&top)) {
+        (Ok(given), Ok(found)) => given == found,
+        _ => false,
+    };
+    if !same_root {
+        return Err(not_git());
+    }
+    let head = git(root, &["rev-parse", "--verify", "--quiet", "HEAD^{commit}"])
+        .unwrap_or_default()
+        .to_ascii_lowercase();
+    if head != handoff.project.base_revision {
+        return Err((
+            "workspace_revision_mismatch",
+            format!(
+                "Workspace HEAD '{head}' is not project.base_revision '{}'.",
+                handoff.project.base_revision
+            ),
+            "Check out project.base_revision in the workspace, or recapture on the current revision.",
+        ));
+    }
+
+    for pin in &handoff.pins {
+        for cand in &pin.source_candidates {
+            let bytes = fs::read(root.join(&cand.file)).map_err(|_| {
+                (
+                    "missing_source_file",
+                    format!(
+                        "Workspace is missing candidate source file '{}'.",
+                        cand.file
+                    ),
+                    "Verify repository checkout and re-resolve pin source mapping.",
+                )
+            })?;
+            if sha256_hex(&bytes) != cand.sha256 {
+                return Err((
+                    "source_digest_mismatch",
+                    format!(
+                        "Workspace file '{}' digest does not match pin sha256 (stale capture or tampering).",
+                        cand.file
+                    ),
+                    "Recapture on a clean checkout matching the pinned base_revision.",
+                ));
+            }
+        }
+    }
+
+    if require_clean {
+        let status = git(root, &["status", "--porcelain", "--untracked-files=all"]);
+        if status.as_deref() != Some("") {
+            return Err((
+                "workspace_dirty",
+                "The patch claims repo_clean=true, but the workspace has uncommitted or untracked changes.".to_owned(),
+                "Commit, remove or revert the changes git status lists, then verify again.",
+            ));
+        }
+    }
+
+    Ok(())
+}
+
+/// Verify every before PNG and match each one to the pins whose `capture_digest` it has.
+/// Returns the artifacts by digest. A PNG that matches no pin is refused.
+fn verify_before_screenshots(
+    handoff: &SwarfCommentHandoff,
+    paths: &[PathBuf],
+) -> Result<BTreeMap<String, ScreenshotArtifact>, Refusal> {
+    let mut found = BTreeMap::new();
+    for path in paths {
+        let artifact = verify_png_artifact("before", path, None)?;
+        if !handoff
+            .pins
+            .iter()
+            .any(|pin| pin.capture_digest == artifact.sha256)
+        {
+            let expected: Vec<&str> = handoff
+                .pins
+                .iter()
+                .map(|pin| pin.capture_digest.as_str())
+                .collect();
+            return Err((
+                "screenshot_digest_mismatch",
+                format!(
+                    "Screenshot artifact (before) sha256 '{}' does not match expected '{}'.",
+                    artifact.sha256,
+                    expected.join("', '")
+                ),
+                "Re-verify or recapture the screenshot artifact matching the frozen digest.",
+            ));
+        }
+        found.insert(artifact.sha256.clone(), artifact);
+    }
+    Ok(found)
+}
+
+/// Put verified before artifacts in the record: the first pin's as `before`, each further
+/// distinct capture as `before-<pin number>`.
+fn place_before_screenshots(
+    handoff: &SwarfCommentHandoff,
+    found: &BTreeMap<String, ScreenshotArtifact>,
+    bundle: &mut ScreenshotBundle,
+) {
+    bundle.before = None;
+    bundle.additional_before.clear();
+    let mut placed = BTreeSet::new();
+    for (index, pin) in handoff.pins.iter().enumerate() {
+        let Some(artifact) = found.get(&pin.capture_digest) else {
+            continue;
+        };
+        if index == 0 {
+            bundle.before = Some(artifact.clone());
+            placed.insert(pin.capture_digest.as_str());
+        } else if placed.insert(pin.capture_digest.as_str()) {
+            bundle.additional_before.push(ScreenshotArtifact {
+                role: format!("before-{}", index + 1),
+                ..artifact.clone()
+            });
+        }
+    }
+}
+
+/// The first pin with `image_available=true` whose capture has no verified before PNG.
+fn pin_without_before<'a>(
+    handoff: &'a SwarfCommentHandoff,
+    found: &BTreeMap<String, ScreenshotArtifact>,
+) -> Option<&'a PinRef> {
+    handoff
+        .pins
+        .iter()
+        .find(|pin| pin.image_available && !found.contains_key(&pin.capture_digest))
+}
+
+fn missing_before(pin: &PinRef) -> Refusal {
+    (
+        "missing_screenshot_artifact",
+        format!(
+            "Pin '{}' has image_available=true, but no before PNG with its capture_digest was given.",
+            pin.pin_id
+        ),
+        "Pass --before-screenshot <png> for every pin whose image is available.",
+    )
+}
+
+fn log_before_screenshots(
+    transcript: &mut Vec<TranscriptStep>,
+    found: &BTreeMap<String, ScreenshotArtifact>,
+) {
+    for artifact in found.values() {
+        push_step(
+            transcript,
+            "evidence_verify",
+            "verify_before_screenshot",
+            "pass",
+            format!("Verified before PNG screenshot ({} bytes).", artifact.bytes),
+            vec![artifact.sha256.clone()],
+        );
+    }
+}
+
+/// Read a C-quoted Git path that starts at the opening quote. Returns the path and the text
+/// after the closing quote.
+fn unquote_git_path(text: &str) -> Result<(String, &str), String> {
+    let bytes = text.as_bytes();
+    let mut out = Vec::new();
+    let mut i = 1;
+    while i < bytes.len() {
+        match bytes[i] {
+            b'"' => {
+                return String::from_utf8(out)
+                    .map(|path| (path, &text[i + 1..]))
+                    .map_err(|_| "a quoted path is not UTF-8".to_owned());
+            }
+            b'\\' => {
+                i += 1;
+                let escaped = match bytes.get(i) {
+                    Some(b'a') => 7,
+                    Some(b'b') => 8,
+                    Some(b't') => b'\t',
+                    Some(b'n') => b'\n',
+                    Some(b'v') => 11,
+                    Some(b'f') => 12,
+                    Some(b'r') => b'\r',
+                    Some(b'"') => b'"',
+                    Some(b'\\') => b'\\',
+                    Some(b'0'..=b'3') => {
+                        let digits = bytes
+                            .get(i..i + 3)
+                            .filter(|d| d.iter().all(|b| (b'0'..=b'7').contains(b)))
+                            .ok_or("a quoted path has a bad octal escape")?;
+                        i += 2;
+                        (digits[0] - b'0') * 64 + (digits[1] - b'0') * 8 + (digits[2] - b'0')
+                    }
+                    _ => return Err("a quoted path has an unknown escape".to_owned()),
+                };
+                out.push(escaped);
+            }
+            byte => out.push(byte),
+        }
+        i += 1;
+    }
+    Err("a quoted path is not closed".to_owned())
+}
+
+/// The path of a `---` or `+++` header, without its `a/` or `b/` prefix. `None` for `/dev/null`.
+fn header_path(text: &str, prefix: &str) -> Result<Option<String>, String> {
+    let raw = if text.starts_with('"') {
+        unquote_git_path(text)?.0
+    } else {
+        text.split('\t').next().unwrap_or_default().to_owned()
+    };
+    if raw == "/dev/null" {
+        return Ok(None);
+    }
+    raw.strip_prefix(prefix)
+        .filter(|path| !path.is_empty())
+        .map(|path| Some(path.to_owned()))
+        .ok_or_else(|| format!("the header path '{raw}' does not start with '{prefix}'"))
+}
+
+/// The paths of a `diff --git a/<old> b/<new>` header. When an unquoted header can be split in
+/// more than one way and no split has equal halves, every reading is returned, so a path that
+/// hides behind a space is still checked.
+fn git_header_paths(rest: &str) -> Result<Vec<String>, String> {
+    let strip = |path: &str, prefix: &str| {
+        path.strip_prefix(prefix)
+            .filter(|p| !p.is_empty())
+            .map(str::to_owned)
+            .ok_or_else(|| format!("the diff --git path '{path}' does not start with '{prefix}'"))
+    };
+    if rest.starts_with('"') {
+        let (old, after) = unquote_git_path(rest)?;
+        let new = after
+            .strip_prefix(' ')
+            .ok_or("a diff --git header has one path")?;
+        let new = if new.starts_with('"') {
+            unquote_git_path(new)?.0
+        } else {
+            new.to_owned()
+        };
+        return Ok(vec![strip(&old, "a/")?, strip(&new, "b/")?]);
+    }
+    if let Some(at) = rest.find(" \"") {
+        let new = unquote_git_path(&rest[at + 1..])?.0;
+        return Ok(vec![strip(&rest[..at], "a/")?, strip(&new, "b/")?]);
+    }
+    let mut readings = Vec::new();
+    for (at, _) in rest.match_indices(" b/") {
+        if let (Ok(old), Ok(new)) = (strip(&rest[..at], "a/"), strip(&rest[at + 1..], "b/")) {
+            if old == new {
+                return Ok(vec![old]);
+            }
+            readings.push(old);
+            readings.push(new);
+        }
+    }
+    if readings.is_empty() {
+        return Err("a diff --git header does not name a/<path> b/<path>".to_owned());
+    }
+    Ok(readings)
+}
+
+/// The old and new line counts of a `@@ -l,s +l,s @@` hunk header.
+fn hunk_counts(line: &str) -> Option<(u64, u64)> {
+    let (ranges, _) = line.strip_prefix("@@ -")?.split_once(" @@")?;
+    let (old, new) = ranges.split_once(" +")?;
+    let count = |range: &str| match range.split_once(',') {
+        Some((start, count)) => {
+            start.parse::<u64>().ok()?;
+            count.parse::<u64>().ok()
+        }
+        None => range.parse::<u64>().ok().map(|_| 1),
+    };
+    Some((count(old)?, count(new)?))
+}
+
+/// Every path a unified diff changes, read from its `diff --git`, `---`, `+++`, rename and copy
+/// headers. The diff must be in `git diff` form with `a/` and `b/` prefixes. Hunk bodies are
+/// counted by their `@@` header, so a removed line that begins `-- ` is not read as a header
+/// and a header cannot hide inside a hunk. Anything this cannot read is an error.
+fn diff_paths(diff: &str) -> Result<BTreeSet<String>, String> {
+    let mut paths = BTreeSet::new();
+    let (mut old_left, mut new_left) = (0u64, 0u64);
+    for line in diff.lines() {
+        if old_left > 0 || new_left > 0 {
+            let (old, new) = match line.as_bytes().first() {
+                None | Some(b' ') => (1, 1),
+                Some(b'-') => (1, 0),
+                Some(b'+') => (0, 1),
+                Some(b'\\') => (0, 0),
+                Some(_) => return Err("a hunk is shorter than its @@ header says".to_owned()),
+            };
+            if old > old_left || new > new_left {
+                return Err("a hunk is longer than its @@ header says".to_owned());
+            }
+            old_left -= old;
+            new_left -= new;
+            continue;
+        }
+        if let Some(rest) = line.strip_prefix("diff --git ") {
+            paths.extend(git_header_paths(rest)?);
+        } else if line.starts_with("diff --cc ") || line.starts_with("diff --combined ") {
+            return Err("combined diffs are not supported".to_owned());
+        } else if let Some(rest) = line.strip_prefix("--- ") {
+            paths.extend(header_path(rest, "a/")?);
+        } else if let Some(rest) = line.strip_prefix("+++ ") {
+            paths.extend(header_path(rest, "b/")?);
+        } else if let Some(rest) = ["rename from ", "rename to ", "copy from ", "copy to "]
+            .iter()
+            .find_map(|header| line.strip_prefix(header))
+        {
+            paths.insert(if rest.starts_with('"') {
+                unquote_git_path(rest)?.0
+            } else {
+                rest.to_owned()
+            });
+        } else if line.starts_with("@@") {
+            if paths.is_empty() {
+                return Err("a hunk comes before any file header".to_owned());
+            }
+            (old_left, new_left) = hunk_counts(line).ok_or("a @@ hunk header cannot be read")?;
+        }
+    }
+    if old_left > 0 || new_left > 0 {
+        return Err("the last hunk is shorter than its @@ header says".to_owned());
+    }
+    Ok(paths)
+}
+
+/// The scope decision for a returned patch: the summary to record and the refusal, if any.
+struct ScopeDecision {
+    summary: PatchSummary,
+    refusal: Option<Refusal>,
+    oracle_protected: bool,
+}
+
+/// Decide the patch scope from the paths `diff_text` really changes. `touched_files` is only
+/// a claim: it must equal the diff's paths, and it can never widen or hide them.
+fn decide_scope(handoff: &SwarfCommentHandoff, patch: &PatchEvidenceInput) -> ScopeDecision {
+    let parsed = diff_paths(&patch.diff_text);
+    let diff_files: BTreeSet<String> = parsed.clone().unwrap_or_default();
+    let claimed: BTreeSet<String> = patch.touched_files.iter().cloned().collect();
+    let every: BTreeSet<&String> = diff_files.iter().chain(claimed.iter()).collect();
+
+    let protected: Vec<&str> = every
+        .iter()
+        .filter(|path| protection(handoff, path).is_some())
+        .map(|path| path.as_str())
+        .collect();
+    let allowed: HashSet<&str> = handoff
+        .grant
+        .allowed_files
+        .iter()
+        .map(String::as_str)
+        .collect();
+    let outside: Vec<&str> = every
+        .iter()
+        .filter(|path| !is_safe_relative_path(path) || !allowed.contains(path.as_str()))
+        .map(|path| path.as_str())
+        .collect();
+
+    let refusal: Option<Refusal> = if !protected.is_empty() {
+        Some((
+            "protected_file_edit",
+            format!(
+                "Patch modified a protected file (test oracle or guarded policy): {}.",
+                protected.join(", ")
+            ),
+            "Revert edits to protected files and produce a scoped source patch.",
+        ))
+    } else if let Err(why) = &parsed {
+        Some((
+            "invalid_diff",
+            format!("diff_text is not a readable git unified diff: {why}."),
+            "Return the patch as git diff output with a/ and b/ path prefixes.",
+        ))
+    } else if diff_files.is_empty() {
+        Some((
+            "empty_diff",
+            "diff_text changes no file, so there is nothing to verify.".to_owned(),
+            "Return the unified diff of the source change.",
+        ))
+    } else if !outside.is_empty() {
+        Some((
+            "out_of_scope_edit",
+            format!(
+                "Patch touched files outside grant.allowed_files: {}.",
+                outside.join(", ")
+            ),
+            "Constrain edits strictly to grant.allowed_files.",
+        ))
+    } else if claimed != diff_files {
+        Some((
+            "touched_files_mismatch",
+            "touched_files does not list exactly the files diff_text changes.".to_owned(),
+            "List in touched_files every file the diff changes, and no other.",
+        ))
+    } else {
+        None
+    };
+
+    ScopeDecision {
+        summary: PatchSummary {
+            diff_sha256: sha256_hex(patch.diff_text.as_bytes()),
+            touched_files: if diff_files.is_empty() {
+                claimed.iter().cloned().collect()
+            } else {
+                diff_files.iter().cloned().collect()
+            },
+            within_allowed_scope: outside.is_empty() && parsed.is_ok(),
+            protected_files_untouched: protected.is_empty(),
+            repo_clean: patch.repo_clean,
+        },
+        oracle_protected: protected.is_empty(),
+        refusal,
+    }
+}
+
+fn payload_mismatch(key: &str) -> Stop {
+    Stop::new(
+        "idempotency_payload_mismatch",
+        format!(
+            "A run already exists for idempotency_key '{key}' with a different request payload."
+        ),
+    )
+    .with("idempotency_key", key)
+}
+
 fn intake(
     handoff: &SwarfCommentHandoff,
     workspace: Option<&Path>,
-    before_png: Option<&Path>,
-    state_dir: Option<&Path>,
-    outbox_dir: Option<&Path>,
-    bundle_dir: Option<&Path>,
-) -> Result<(SwarfExecutionReturn, u8), String> {
-    if let Some(dir) = state_dir
+    before_pngs: &[PathBuf],
+    sinks: Sinks<'_>,
+) -> Result<(Value, u8), Stop> {
+    let request_sha256 = handoff_digest(handoff)?;
+    if let Some(dir) = sinks.state
         && let Some(existing) = read_state(dir, &handoff.idempotency_key)?
     {
-        return Ok((existing, 0));
+        if existing.request_sha256 != request_sha256 {
+            return Err(payload_mismatch(&handoff.idempotency_key).with("run_id", &existing.run_id));
+        }
+        // The same request again: the canonical record, and no second run.
+        let exit_code = u8::from(matches!(existing.status.as_str(), "refused" | "failed"));
+        let value = serde_json::to_value(&existing).map_err(|e| Stop::io("Encoding record", e))?;
+        return Ok((value, exit_code));
     }
 
-    let run_id = deterministic_run_id(handoff);
-    let mut transcript = Vec::new();
+    let mut record = new_record(handoff, &request_sha256);
     push_step(
-        &mut transcript,
+        &mut record.run_transcript,
         "intake",
         "validate_handoff",
         "pass",
@@ -864,500 +1711,317 @@ fn intake(
         Vec::new(),
     );
 
-    let mut screenshots = ScreenshotBundle::default();
-    if let Some(path) = before_png {
-        let expected = handoff.pins.first().map(|p| p.capture_digest.as_str());
-        match verify_png_artifact("before", path, expected) {
-            Ok(art) => {
-                push_step(
-                    &mut transcript,
-                    "evidence_verify",
-                    "verify_before_screenshot",
-                    "pass",
-                    format!("Verified before PNG screenshot ({} bytes).", art.bytes),
-                    vec![art.sha256.clone()],
-                );
-                screenshots.before = Some(art);
-            }
-            Err((code, reason, next)) => {
-                push_step(
-                    &mut transcript,
-                    "evidence_verify",
-                    "verify_before_screenshot",
-                    "fail",
-                    &reason,
-                    Vec::new(),
-                );
-                let rec = build_return(
-                    handoff,
-                    ReturnBuildArgs {
-                        run_id,
-                        attempt: 0,
-                        status: "refused",
-                        refusal_code: Some(code),
-                        refusal_reason: Some(reason),
-                        next_action: next,
-                        verified_revision: None,
-                        loop_stages: LoopStages {
-                            identify_checked: true,
-                            red_materialized: false,
-                            oracle_protected: true,
-                            green_verified: false,
-                        },
-                        patch: None,
-                        screenshot_artifacts: screenshots,
-                        run_transcript: transcript,
-                        verdict: "BLOCKED",
-                        criteria_results: Vec::new(),
-                        after_capture_digest: None,
-                        latency_ms: 0,
-                    },
-                );
-                if let Some(dir) = state_dir {
-                    write_state(dir, &rec)?;
-                }
-                write_outbox(outbox_dir, &rec.outbox_event)?;
-                write_bundle(bundle_dir, &rec)?;
-                return Ok((rec, 1));
-            }
+    // A refused or attach-only intake is never stored, so the next intake is evaluated again.
+    let found = match verify_before_screenshots(handoff, before_pngs) {
+        Ok(found) => found,
+        Err(refusal) => {
+            refuse(
+                &mut record,
+                "BLOCKED",
+                "evidence_verify",
+                "verify_before_screenshot",
+                refusal,
+            );
+            return finish(record, false, sinks, 1);
         }
-    }
+    };
+    log_before_screenshots(&mut record.run_transcript, &found);
+    place_before_screenshots(handoff, &found, &mut record.screenshot_artifacts);
 
-    let (record, exit_code) = if !handoff.explicit_dispatch
-        || handoff.execution_mode == "attach_only"
-    {
+    if !handoff.explicit_dispatch || handoff.execution_mode == "attach_only" {
         push_step(
-            &mut transcript,
+            &mut record.run_transcript,
             "dispatch_gate",
             "explicit_dispatch_check",
             "skipped",
             "Attach-only or explicit_dispatch=false; execution skipped.",
             Vec::new(),
         );
-        (
-            build_return(
-                handoff,
-                ReturnBuildArgs {
-                    run_id,
-                    attempt: 0,
-                    status: "attached_only",
-                    refusal_code: None,
-                    refusal_reason: None,
-                    next_action: "Explicitly dispatch Implement when ready; saving or attaching never executes.",
-                    verified_revision: None,
-                    loop_stages: LoopStages {
-                        identify_checked: false,
-                        red_materialized: false,
-                        oracle_protected: true,
-                        green_verified: false,
-                    },
-                    patch: None,
-                    screenshot_artifacts: screenshots,
-                    run_transcript: transcript,
-                    verdict: "NOT_RUN",
-                    criteria_results: Vec::new(),
-                    after_capture_digest: None,
-                    latency_ms: 0,
-                },
-            ),
-            0,
-        )
-    } else if let Err((code, reason, next)) = gate_write_execution(handoff, workspace) {
-        push_step(
-            &mut transcript,
-            "pre_exec_gate",
-            "verify_scope_and_workspace",
-            "fail",
-            &reason,
-            Vec::new(),
-        );
-        (
-            build_return(
-                handoff,
-                ReturnBuildArgs {
-                    run_id,
-                    attempt: 0,
-                    status: "refused",
-                    refusal_code: Some(code),
-                    refusal_reason: Some(reason),
-                    next_action: next,
-                    verified_revision: None,
-                    loop_stages: LoopStages {
-                        identify_checked: true,
-                        red_materialized: false,
-                        oracle_protected: true,
-                        green_verified: false,
-                    },
-                    patch: None,
-                    screenshot_artifacts: screenshots,
-                    run_transcript: transcript,
-                    verdict: "BLOCKED",
-                    criteria_results: Vec::new(),
-                    after_capture_digest: None,
-                    latency_ms: 0,
-                },
-            ),
-            1,
-        )
-    } else {
-        push_step(
-            &mut transcript,
-            "pre_exec_gate",
-            "verify_scope_and_workspace",
-            "pass",
-            "Verified grant, confirmed scope, revision, and workspace source digests.",
-            Vec::new(),
-        );
-        (
-            build_return(
-                handoff,
-                ReturnBuildArgs {
-                    run_id,
-                    attempt: 1,
-                    status: "not_run",
-                    refusal_code: None,
-                    refusal_reason: None,
-                    next_action: "Bounded Molly intake accepted; execute RED->GREEN patch and submit to verify-return.",
-                    verified_revision: Some(handoff.project.base_revision.clone()),
-                    loop_stages: LoopStages {
-                        identify_checked: true,
-                        red_materialized: false,
-                        oracle_protected: true,
-                        green_verified: false,
-                    },
-                    patch: None,
-                    screenshot_artifacts: screenshots,
-                    run_transcript: transcript,
-                    verdict: "NOT_RUN",
-                    criteria_results: Vec::new(),
-                    after_capture_digest: None,
-                    latency_ms: 0,
-                },
-            ),
-            0,
-        )
-    };
-
-    if let Some(dir) = state_dir {
-        write_state(dir, &record)?;
+        record.status = "attached_only".to_owned();
+        record.loop_stages.identify_checked = false;
+        record.next_action =
+            "Explicitly dispatch Implement when ready; saving or attaching never executes."
+                .to_owned();
+        return finish(record, false, sinks, 0);
     }
-    write_outbox(outbox_dir, &record.outbox_event)?;
-    write_bundle(bundle_dir, &record)?;
-    Ok((record, exit_code))
+
+    let gates = gate_grant(handoff)
+        .and_then(|()| {
+            pin_without_before(handoff, &found).map_or(Ok(()), |pin| Err(missing_before(pin)))
+        })
+        .and_then(|()| gate_workspace(handoff, workspace, false));
+    if let Err(refusal) = gates {
+        refuse(
+            &mut record,
+            "BLOCKED",
+            "pre_exec_gate",
+            "verify_scope_and_workspace",
+            refusal,
+        );
+        return finish(record, false, sinks, 1);
+    }
+
+    push_step(
+        &mut record.run_transcript,
+        "pre_exec_gate",
+        "verify_scope_and_workspace",
+        "pass",
+        "Verified grant, confirmed scope, before screenshots, workspace HEAD, and workspace source digests.",
+        Vec::new(),
+    );
+    record.attempt = 1;
+    record.next_action =
+        "Bounded Molly intake accepted; execute RED->GREEN patch and submit to verify-return."
+            .to_owned();
+    record.verified_revision = Some(handoff.project.base_revision.clone());
+    finish(record, true, sinks, 0)
 }
 
-#[allow(clippy::too_many_arguments)]
+/// The evidence gates of `verify-return` that follow the scope decision: every required
+/// screenshot is present, the after PNG differs from every capture, and each PASS carries a
+/// sha256 evidence digest.
+fn gate_evidence(
+    handoff: &SwarfCommentHandoff,
+    patch: &PatchEvidenceInput,
+    found: &BTreeMap<String, ScreenshotArtifact>,
+    after: Option<&ScreenshotArtifact>,
+) -> Result<(), Refusal> {
+    if let Some(pin) = pin_without_before(handoff, found) {
+        return Err(missing_before(pin));
+    }
+    let first_digest = handoff
+        .pins
+        .first()
+        .map(|pin| pin.capture_digest.as_str())
+        .unwrap_or_default();
+    if patch.before_capture_digest != first_digest {
+        return Err((
+            "before_capture_digest_mismatch",
+            "patch.before_capture_digest is not the capture_digest of the first pin.".to_owned(),
+            "Return the before_capture_digest the intake receipt reported.",
+        ));
+    }
+    if handoff.pins.iter().any(|pin| pin.image_available) {
+        if patch.after_capture_digest.is_none() {
+            return Err((
+                "missing_after_capture_digest",
+                "A visual change needs patch.after_capture_digest; it is null.".to_owned(),
+                "Capture the screen after the patch and return its sha256.",
+            ));
+        }
+        if after.is_none() {
+            return Err((
+                "missing_screenshot_artifact",
+                "A visual change needs an after PNG; no --after-screenshot was given.".to_owned(),
+                "Pass --after-screenshot <png> captured after the patch.",
+            ));
+        }
+    }
+    for result in &patch.criteria_results {
+        if result.status == "PASS"
+            && let Some(digest) = &result.evidence_digest
+            && !is_hex_len(digest, 64)
+        {
+            return Err((
+                "invalid_evidence_digest",
+                format!(
+                    "Criterion '{}' reports PASS with an evidence_digest that is not 64 lowercase hex characters.",
+                    result.id
+                ),
+                "Return the sha256 of the independent check's evidence for every PASS.",
+            ));
+        }
+    }
+    Ok(())
+}
+
+/// Verify the after PNG. It needs a declared digest, must match it, and must differ from every
+/// pinned capture: a before image is not evidence of a change.
+fn verify_after_screenshot(
+    handoff: &SwarfCommentHandoff,
+    patch: &PatchEvidenceInput,
+    path: &Path,
+) -> Result<ScreenshotArtifact, Refusal> {
+    let Some(expected) = patch.after_capture_digest.as_deref() else {
+        return Err((
+            "missing_after_capture_digest",
+            "An after PNG was given, but patch.after_capture_digest is null.".to_owned(),
+            "Return the sha256 of the after capture in patch.after_capture_digest.",
+        ));
+    };
+    let artifact = verify_png_artifact("after", path, Some(expected))?;
+    if handoff
+        .pins
+        .iter()
+        .any(|pin| pin.capture_digest == artifact.sha256)
+    {
+        return Err((
+            "after_screenshot_unchanged",
+            "The after PNG has the digest of a before capture, so it shows no change.".to_owned(),
+            "Capture the screen again after the patch is applied.",
+        ));
+    }
+    Ok(artifact)
+}
+
 fn verify_return(
     handoff: &SwarfCommentHandoff,
     patch: &PatchEvidenceInput,
     workspace: Option<&Path>,
-    before_png: Option<&Path>,
+    before_pngs: &[PathBuf],
     after_png: Option<&Path>,
-    state_dir: Option<&Path>,
-    outbox_dir: Option<&Path>,
-    bundle_dir: Option<&Path>,
-) -> Result<(SwarfExecutionReturn, u8), String> {
-    let existing = match state_dir {
+    sinks: Sinks<'_>,
+) -> Result<(Value, u8), Stop> {
+    let request_sha256 = handoff_digest(handoff)?;
+    let existing = match sinks.state {
         Some(dir) => read_state(dir, &handoff.idempotency_key)?,
         None => None,
     };
-    let run_id = existing
-        .as_ref()
-        .map(|r| r.run_id.clone())
-        .unwrap_or_else(|| deterministic_run_id(handoff));
-    let attempt = existing.as_ref().map(|r| r.attempt.max(1)).unwrap_or(1);
-    let mut transcript = existing
-        .as_ref()
-        .map(|r| r.run_transcript.clone())
-        .unwrap_or_default();
-    let mut screenshots = existing
-        .as_ref()
-        .map(|r| r.screenshot_artifacts.clone())
-        .unwrap_or_default();
+    if let Some(known) = &existing {
+        if known.request_sha256 != request_sha256 {
+            return Err(payload_mismatch(&handoff.idempotency_key).with("run_id", &known.run_id));
+        }
+        if !matches!(known.status.as_str(), "not_run" | "failed" | "refused") {
+            return Err(lifecycle_stop("verify-return", known));
+        }
+    }
+    // A refusal is stored only for a run that intake already accepted.
+    let known_run = existing.is_some();
 
-    if let Err((code, reason, next)) = gate_write_execution(handoff, workspace) {
-        push_step(
-            &mut transcript,
+    let carried_before: Vec<PathBuf> = existing
+        .iter()
+        .flat_map(bundle_screenshots)
+        .filter(|shot| shot.role != "after")
+        .map(|shot| PathBuf::from(&shot.path))
+        .collect();
+    let mut record = existing.unwrap_or_else(|| new_record(handoff, &request_sha256));
+    record.attempt = record.attempt.max(1);
+    record.refusal_code = None;
+    record.refusal_reason = None;
+    record.verified_revision = None;
+    record.patch = None;
+    record.screenshot_artifacts = ScreenshotBundle::default();
+    record.loop_stages = LoopStages {
+        identify_checked: true,
+        red_materialized: patch.red_materialized,
+        oracle_protected: true,
+        green_verified: false,
+    };
+    record.verifier_receipt.criteria_results = Vec::new();
+    record.verifier_receipt.after_capture_digest = None;
+    record.cost.latency_ms = patch.latency_ms;
+
+    if let Err(refusal) = gate_grant(handoff) {
+        refuse(
+            &mut record,
+            "BLOCKED",
             "verify_gate",
-            "recheck_workspace",
-            "fail",
-            &reason,
-            Vec::new(),
+            "recheck_grant",
+            refusal,
         );
-        let rec = build_return(
-            handoff,
-            ReturnBuildArgs {
-                run_id,
-                attempt,
-                status: "refused",
-                refusal_code: Some(code),
-                refusal_reason: Some(reason),
-                next_action: next,
-                verified_revision: None,
-                loop_stages: LoopStages {
-                    identify_checked: true,
-                    red_materialized: patch.red_materialized,
-                    oracle_protected: true,
-                    green_verified: false,
-                },
-                patch: None,
-                screenshot_artifacts: screenshots,
-                run_transcript: transcript,
-                verdict: "BLOCKED",
-                criteria_results: Vec::new(),
-                after_capture_digest: patch.after_capture_digest.clone(),
-                latency_ms: patch.latency_ms,
-            },
-        );
-        if let Some(dir) = state_dir {
-            write_state(dir, &rec)?;
-        }
-        write_outbox(outbox_dir, &rec.outbox_event)?;
-        write_bundle(bundle_dir, &rec)?;
-        return Ok((rec, 1));
+        return finish(record, known_run, sinks, 1);
     }
 
-    if let Some(path) = before_png {
-        let expected = handoff.pins.first().map(|p| p.capture_digest.as_str());
-        match verify_png_artifact("before", path, expected) {
-            Ok(art) => {
-                push_step(
-                    &mut transcript,
-                    "evidence_verify",
-                    "verify_before_screenshot",
-                    "pass",
-                    format!("Verified before PNG screenshot ({} bytes).", art.bytes),
-                    vec![art.sha256.clone()],
-                );
-                screenshots.before = Some(art);
-            }
-            Err((code, reason, next)) => {
-                push_step(
-                    &mut transcript,
-                    "evidence_verify",
-                    "verify_before_screenshot",
-                    "fail",
-                    &reason,
-                    Vec::new(),
-                );
-                let rec = build_return(
-                    handoff,
-                    ReturnBuildArgs {
-                        run_id,
-                        attempt,
-                        status: "refused",
-                        refusal_code: Some(code),
-                        refusal_reason: Some(reason),
-                        next_action: next,
-                        verified_revision: None,
-                        loop_stages: LoopStages {
-                            identify_checked: true,
-                            red_materialized: patch.red_materialized,
-                            oracle_protected: true,
-                            green_verified: false,
-                        },
-                        patch: None,
-                        screenshot_artifacts: screenshots,
-                        run_transcript: transcript,
-                        verdict: "FAIL",
-                        criteria_results: patch.criteria_results.clone(),
-                        after_capture_digest: patch.after_capture_digest.clone(),
-                        latency_ms: patch.latency_ms,
-                    },
-                );
-                if let Some(dir) = state_dir {
-                    write_state(dir, &rec)?;
-                }
-                write_outbox(outbox_dir, &rec.outbox_event)?;
-                write_bundle(bundle_dir, &rec)?;
-                return Ok((rec, 1));
-            }
+    // Before PNGs given now replace the ones intake verified; either way the bytes are read again.
+    let before_paths = if before_pngs.is_empty() {
+        carried_before.as_slice()
+    } else {
+        before_pngs
+    };
+    let found = match verify_before_screenshots(handoff, before_paths) {
+        Ok(found) => found,
+        Err(refusal) => {
+            refuse(
+                &mut record,
+                "FAIL",
+                "evidence_verify",
+                "verify_before_screenshot",
+                refusal,
+            );
+            return finish(record, known_run, sinks, 1);
         }
-    }
+    };
+    log_before_screenshots(&mut record.run_transcript, &found);
+    place_before_screenshots(handoff, &found, &mut record.screenshot_artifacts);
 
     if let Some(path) = after_png {
-        match verify_png_artifact("after", path, patch.after_capture_digest.as_deref()) {
-            Ok(art) => {
+        match verify_after_screenshot(handoff, patch, path) {
+            Ok(artifact) => {
                 push_step(
-                    &mut transcript,
+                    &mut record.run_transcript,
                     "evidence_verify",
                     "verify_after_screenshot",
                     "pass",
-                    format!("Verified after PNG screenshot ({} bytes).", art.bytes),
-                    vec![art.sha256.clone()],
+                    format!("Verified after PNG screenshot ({} bytes).", artifact.bytes),
+                    vec![artifact.sha256.clone()],
                 );
-                screenshots.after = Some(art);
+                record.verifier_receipt.after_capture_digest = Some(artifact.sha256.clone());
+                record.screenshot_artifacts.after = Some(artifact);
             }
-            Err((code, reason, next)) => {
-                push_step(
-                    &mut transcript,
+            Err(refusal) => {
+                refuse(
+                    &mut record,
+                    "FAIL",
                     "evidence_verify",
                     "verify_after_screenshot",
-                    "fail",
-                    &reason,
-                    Vec::new(),
+                    refusal,
                 );
-                let rec = build_return(
-                    handoff,
-                    ReturnBuildArgs {
-                        run_id,
-                        attempt,
-                        status: "refused",
-                        refusal_code: Some(code),
-                        refusal_reason: Some(reason),
-                        next_action: next,
-                        verified_revision: None,
-                        loop_stages: LoopStages {
-                            identify_checked: true,
-                            red_materialized: patch.red_materialized,
-                            oracle_protected: true,
-                            green_verified: false,
-                        },
-                        patch: None,
-                        screenshot_artifacts: screenshots,
-                        run_transcript: transcript,
-                        verdict: "FAIL",
-                        criteria_results: patch.criteria_results.clone(),
-                        after_capture_digest: patch.after_capture_digest.clone(),
-                        latency_ms: patch.latency_ms,
-                    },
-                );
-                if let Some(dir) = state_dir {
-                    write_state(dir, &rec)?;
-                }
-                write_outbox(outbox_dir, &rec.outbox_event)?;
-                write_bundle(bundle_dir, &rec)?;
-                return Ok((rec, 1));
+                return finish(record, known_run, sinks, 1);
             }
         }
     }
 
-    let allowed: HashSet<&str> = handoff
-        .grant
-        .allowed_files
-        .iter()
-        .map(String::as_str)
-        .collect();
-    let protected: HashSet<&str> = handoff
-        .grant
-        .protected_files
-        .iter()
-        .map(String::as_str)
-        .collect();
-
-    let mut protected_untouched = true;
-    let mut within_allowed = true;
-    for file in &patch.touched_files {
-        if !is_safe_relative_path(file) || !allowed.contains(file.as_str()) {
-            within_allowed = false;
-        }
-        if protected.contains(file.as_str()) {
-            protected_untouched = false;
-        }
+    let scope = decide_scope(handoff, patch);
+    let diff_sha256 = scope.summary.diff_sha256.clone();
+    record.patch = Some(scope.summary);
+    record.loop_stages.oracle_protected = scope.oracle_protected;
+    if let Some(refusal) = scope.refusal {
+        let (stage, action) = if scope.oracle_protected {
+            ("scope_guard", "check_patch_bounds")
+        } else {
+            ("oracle_guard", "check_protected_files")
+        };
+        refuse(&mut record, "FAIL", stage, action, refusal);
+        return finish(record, known_run, sinks, 1);
     }
-
-    let diff_sha256 = sha256_hex(patch.diff_text.as_bytes());
-    let summary = PatchSummary {
-        diff_sha256: diff_sha256.clone(),
-        touched_files: patch.touched_files.clone(),
-        within_allowed_scope: within_allowed,
-        protected_files_untouched: protected_untouched,
-        repo_clean: patch.repo_clean,
-    };
-
-    if !protected_untouched {
-        push_step(
-            &mut transcript,
-            "oracle_guard",
-            "check_protected_files",
-            "fail",
-            "Patch touched a protected file.",
-            vec![diff_sha256],
-        );
-        let rec = build_return(
-            handoff,
-            ReturnBuildArgs {
-                run_id,
-                attempt,
-                status: "refused",
-                refusal_code: Some("protected_file_edit"),
-                refusal_reason: Some(
-                    "Patch modified a protected file (test oracle or guarded policy).".to_owned(),
-                ),
-                next_action: "Revert edits to protected files and produce a scoped source patch.",
-                verified_revision: None,
-                loop_stages: LoopStages {
-                    identify_checked: true,
-                    red_materialized: patch.red_materialized,
-                    oracle_protected: false,
-                    green_verified: false,
-                },
-                patch: Some(summary),
-                screenshot_artifacts: screenshots,
-                run_transcript: transcript,
-                verdict: "FAIL",
-                criteria_results: patch.criteria_results.clone(),
-                after_capture_digest: patch.after_capture_digest.clone(),
-                latency_ms: patch.latency_ms,
-            },
-        );
-        if let Some(dir) = state_dir {
-            write_state(dir, &rec)?;
-        }
-        write_outbox(outbox_dir, &rec.outbox_event)?;
-        write_bundle(bundle_dir, &rec)?;
-        return Ok((rec, 1));
-    }
-
-    if !within_allowed {
-        push_step(
-            &mut transcript,
-            "scope_guard",
-            "check_allowed_files",
-            "fail",
-            "Patch touched files outside allowed_files.",
-            vec![diff_sha256],
-        );
-        let rec = build_return(
-            handoff,
-            ReturnBuildArgs {
-                run_id,
-                attempt,
-                status: "refused",
-                refusal_code: Some("out_of_scope_edit"),
-                refusal_reason: Some("Patch touched files outside grant.allowed_files.".to_owned()),
-                next_action: "Constrain edits strictly to grant.allowed_files.",
-                verified_revision: None,
-                loop_stages: LoopStages {
-                    identify_checked: true,
-                    red_materialized: patch.red_materialized,
-                    oracle_protected: true,
-                    green_verified: false,
-                },
-                patch: Some(summary),
-                screenshot_artifacts: screenshots,
-                run_transcript: transcript,
-                verdict: "FAIL",
-                criteria_results: patch.criteria_results.clone(),
-                after_capture_digest: patch.after_capture_digest.clone(),
-                latency_ms: patch.latency_ms,
-            },
-        );
-        if let Some(dir) = state_dir {
-            write_state(dir, &rec)?;
-        }
-        write_outbox(outbox_dir, &rec.outbox_event)?;
-        write_bundle(bundle_dir, &rec)?;
-        return Ok((rec, 1));
-    }
-
     push_step(
-        &mut transcript,
+        &mut record.run_transcript,
         "scope_guard",
         "check_patch_bounds",
         "pass",
-        "Patch is within allowed_files and leaves protected_files untouched.",
+        "The files diff_text changes are within allowed_files and leave protected files untouched.",
         vec![diff_sha256],
+    );
+
+    let after = record.screenshot_artifacts.after.clone();
+    if let Err(refusal) = gate_evidence(handoff, patch, &found, after.as_ref()) {
+        refuse(
+            &mut record,
+            "FAIL",
+            "evidence_verify",
+            "check_required_evidence",
+            refusal,
+        );
+        return finish(record, known_run, sinks, 1);
+    }
+
+    if let Err(refusal) = gate_workspace(handoff, workspace, patch.repo_clean) {
+        refuse(
+            &mut record,
+            "BLOCKED",
+            "verify_gate",
+            "recheck_workspace",
+            refusal,
+        );
+        return finish(record, known_run, sinks, 1);
+    }
+    push_step(
+        &mut record.run_transcript,
+        "verify_gate",
+        "recheck_workspace",
+        "pass",
+        "Workspace HEAD, source digests and working tree match the handoff.",
+        Vec::new(),
     );
 
     let result_map: BTreeMap<&str, &CriterionResult> = patch
@@ -1398,7 +2062,9 @@ fn verify_return(
                 "failed",
                 "FAIL",
                 Some("verification_precondition_failed"),
-                Some("Independent verification requires materialized RED and a clean target repository.".to_owned()),
+                Some(
+                    "Independent verification requires materialized RED and a clean target repository.",
+                ),
                 "Ensure meaningful RED and clean target repo state before verification.",
                 false,
                 1,
@@ -1408,10 +2074,7 @@ fn verify_return(
                 "failed",
                 "FAIL",
                 Some("criteria_failed"),
-                Some(
-                    "One or more frozen acceptance criteria failed independent verification."
-                        .to_owned(),
-                ),
+                Some("One or more frozen acceptance criteria failed independent verification."),
                 "Inspect failed criteria and retry within bounded repair budget.",
                 false,
                 1,
@@ -1421,7 +2084,9 @@ fn verify_return(
                 "not_run",
                 "NOT_RUN",
                 Some("missing_criterion_evidence"),
-                Some("One or more frozen acceptance criteria lack independent verification evidence; execution completion is not acceptance.".to_owned()),
+                Some(
+                    "One or more frozen acceptance criteria lack independent verification evidence; execution completion is not acceptance.",
+                ),
                 "Run missing independent criterion checks before projecting PASS.",
                 false,
                 1,
@@ -1439,7 +2104,7 @@ fn verify_return(
         };
 
     push_step(
-        &mut transcript,
+        &mut record.run_transcript,
         "independent_verify",
         "evaluate_criteria",
         if green_ok { "pass" } else { "fail" },
@@ -1453,49 +2118,70 @@ fn verify_return(
             .collect(),
     );
 
-    let rec = build_return(
-        handoff,
-        ReturnBuildArgs {
-            run_id,
-            attempt,
-            status,
-            refusal_code,
-            refusal_reason,
-            next_action,
-            verified_revision: Some(handoff.project.base_revision.clone()),
-            loop_stages: LoopStages {
-                identify_checked: true,
-                red_materialized: patch.red_materialized,
-                oracle_protected: true,
-                green_verified: green_ok,
-            },
-            patch: Some(summary),
-            screenshot_artifacts: screenshots,
-            run_transcript: transcript,
-            verdict,
-            criteria_results: normalized_results,
-            after_capture_digest: patch.after_capture_digest.clone(),
-            latency_ms: patch.latency_ms,
-        },
-    );
-
-    if let Some(dir) = state_dir {
-        write_state(dir, &rec)?;
-    }
-    write_outbox(outbox_dir, &rec.outbox_event)?;
-    write_bundle(bundle_dir, &rec)?;
-    Ok((rec, exit_code))
+    record.status = status.to_owned();
+    record.refusal_code = refusal_code.map(str::to_owned);
+    record.refusal_reason = refusal_reason.map(str::to_owned);
+    record.next_action = next_action.to_owned();
+    record.verified_revision = Some(handoff.project.base_revision.clone());
+    record.loop_stages.green_verified = green_ok;
+    record.verifier_receipt.verdict = verdict.to_owned();
+    record.verifier_receipt.criteria_results = normalized_results;
+    finish(record, true, sinks, exit_code)
 }
 
+/// The stop for a command the run's status does not allow. Nothing is written.
+fn lifecycle_stop(action: &str, record: &SwarfExecutionReturn) -> Stop {
+    let (code, reason) = if record.status == "cancelled" {
+        (
+            "run_cancelled",
+            format!("The run is cancelled, so {action} is refused. Cancelled is final."),
+        )
+    } else {
+        (
+            "invalid_lifecycle_transition",
+            format!(
+                "{action} is not allowed while the run is '{}'.",
+                record.status
+            ),
+        )
+    };
+    Stop::new(code, reason)
+        .with("idempotency_key", &record.idempotency_key)
+        .with("run_id", &record.run_id)
+        .with("current_status", &record.status)
+        .with("current_verdict", &record.verifier_receipt.verdict)
+}
+
+/// Move a stored run through `interrupt`, `resume`, `cancel` or `retry`.
+///
+/// `verified` and `cancelled` are final. `interrupt` takes a `not_run` run and `resume` returns
+/// it to `not_run`, so the verdict stays `NOT_RUN` across both. `retry` and `cancel` take
+/// `not_run`, `failed` and `refused` runs; `cancel` also takes an `interrupted` one.
 fn transition_state(
     action: &str,
-    state_dir: &Path,
     key: &str,
-    outbox_dir: Option<&Path>,
-    bundle_dir: Option<&Path>,
-) -> Result<(SwarfExecutionReturn, u8), String> {
-    let mut rec = read_state(state_dir, key)?
-        .ok_or_else(|| format!("No canonical Swarf run found for idempotency_key '{key}'."))?;
+    state_dir: &Path,
+    sinks: Sinks<'_>,
+) -> Result<(Value, u8), Stop> {
+    let mut rec = read_state(state_dir, key)?.ok_or_else(|| {
+        Stop::new(
+            "run_not_found",
+            format!("No canonical Swarf run found for idempotency_key '{key}'."),
+        )
+    })?;
+
+    let allowed = match action {
+        "interrupt" => matches!(rec.status.as_str(), "not_run"),
+        "resume" => matches!(rec.status.as_str(), "interrupted"),
+        "cancel" => matches!(
+            rec.status.as_str(),
+            "not_run" | "interrupted" | "failed" | "refused"
+        ),
+        _ => matches!(rec.status.as_str(), "not_run" | "failed" | "refused"),
+    };
+    if !allowed {
+        return Err(lifecycle_stop(action, &rec));
+    }
 
     let exit_code = match action {
         "interrupt" => {
@@ -1514,24 +2200,23 @@ fn transition_state(
             0
         }
         "resume" => {
-            if rec.status == "interrupted" {
-                rec.status = "not_run".to_owned();
-                rec.next_action =
-                    "Resumed interrupted run under original run_id and correlation_id.".to_owned();
-                push_step(
-                    &mut rec.run_transcript,
-                    "lifecycle",
-                    "resume",
-                    "pass",
-                    "Resumed interrupted run without duplicate work.",
-                    Vec::new(),
-                );
-            }
+            rec.status = "not_run".to_owned();
+            rec.next_action =
+                "Resumed interrupted run under original run_id and correlation_id.".to_owned();
+            push_step(
+                &mut rec.run_transcript,
+                "lifecycle",
+                "resume",
+                "pass",
+                "Resumed interrupted run without duplicate work.",
+                Vec::new(),
+            );
             0
         }
         "cancel" => {
             rec.status = "cancelled".to_owned();
             rec.verifier_receipt.verdict = "NOT_RUN".to_owned();
+            rec.loop_stages.green_verified = false;
             rec.next_action = "Run cancelled; originating Swarf pin history retained.".to_owned();
             push_step(
                 &mut rec.run_transcript,
@@ -1543,7 +2228,7 @@ fn transition_state(
             );
             0
         }
-        "retry" => {
+        _ => {
             if rec.attempt > rec.max_repairs {
                 rec.status = "refused".to_owned();
                 rec.refusal_code = Some("budget_exhausted".to_owned());
@@ -1564,10 +2249,17 @@ fn transition_state(
                 );
                 1
             } else {
+                // A queued attempt has no verdict yet: the last attempt's results leave the record.
                 rec.attempt += 1;
                 rec.status = "not_run".to_owned();
                 rec.refusal_code = None;
                 rec.refusal_reason = None;
+                rec.patch = None;
+                rec.screenshot_artifacts.after = None;
+                rec.loop_stages.green_verified = false;
+                rec.verifier_receipt.verdict = "NOT_RUN".to_owned();
+                rec.verifier_receipt.criteria_results = Vec::new();
+                rec.verifier_receipt.after_capture_digest = None;
                 rec.next_action = format!(
                     "Retry attempt {} queued under same correlation_id.",
                     rec.attempt
@@ -1583,15 +2275,183 @@ fn transition_state(
                 0
             }
         }
-        _ => return Err(format!("Unknown swarf-handoff action '{action}'.")),
     };
 
-    rec.outbox_event.status = rec.status.clone();
-    rec.outbox_event.verdict = rec.verifier_receipt.verdict.clone();
-    write_state(state_dir, &rec)?;
-    write_outbox(outbox_dir, &rec.outbox_event)?;
-    write_bundle(bundle_dir, &rec)?;
-    Ok((rec, exit_code))
+    finish(rec, true, sinks, exit_code)
+}
+
+/// Check a bundle directory against its own receipt, and against the state record when
+/// `state_dir` is given. A check that could not run is `not_run`, never `pass`.
+fn verify_bundle(bundle: &Path, state_dir: Option<&Path>) -> Result<(Value, u8), Stop> {
+    let mut checks: Vec<(&str, &str, String)> = Vec::new();
+    let read = |name: &str| {
+        fs::read(bundle.join(name)).map_err(|e| format!("{name} cannot be read ({e})"))
+    };
+
+    let record = read("result.json").and_then(|bytes| {
+        serde_json::from_slice::<SwarfExecutionReturn>(&bytes)
+            .map_err(|e| format!("result.json is not an execution return ({e})"))
+    });
+    let record = match record {
+        Ok(record) => record,
+        Err(why) => {
+            checks.push(("receipt", "fail", why));
+            for name in ["transcript", "outbox_event", "screenshots", "state"] {
+                checks.push((name, "not_run", "result.json could not be read.".to_owned()));
+            }
+            return Ok(bundle_report(None, &checks));
+        }
+    };
+
+    match record_fault(&record)? {
+        None => checks.push((
+            "receipt",
+            "pass",
+            "receipt_sha256 matches result.json, and status, verdict and ids agree.".to_owned(),
+        )),
+        Some(fault) => checks.push(("receipt", "fail", format!("In result.json, {fault}."))),
+    }
+
+    match read("transcript.jsonl") {
+        Ok(bytes) if sha256_hex(&bytes) == record.verifier_receipt.transcript_sha256 => checks
+            .push((
+                "transcript",
+                "pass",
+                "transcript.jsonl has the digest the receipt binds.".to_owned(),
+            )),
+        Ok(_) => checks.push((
+            "transcript",
+            "fail",
+            "transcript.jsonl does not have the transcript_sha256 in the receipt.".to_owned(),
+        )),
+        Err(why) => checks.push(("transcript", "fail", why)),
+    }
+
+    let event = read("outbox-event.json").and_then(|bytes| {
+        serde_json::from_slice::<OutboxEvent>(&bytes)
+            .map_err(|e| format!("outbox-event.json is not an outbox event ({e})"))
+    });
+    match event {
+        Ok(event) if event == record.outbox_event => checks.push((
+            "outbox_event",
+            "pass",
+            "outbox-event.json equals the event in result.json.".to_owned(),
+        )),
+        Ok(_) => checks.push((
+            "outbox_event",
+            "fail",
+            "outbox-event.json differs from the event in result.json.".to_owned(),
+        )),
+        Err(why) => checks.push(("outbox_event", "fail", why)),
+    }
+
+    let mut faults = Vec::new();
+    let mut expected = BTreeSet::new();
+    for shot in bundle_screenshots(&record) {
+        if !is_screenshot_role(&shot.role) {
+            faults.push(format!("role '{}' is not a bundle file name", shot.role));
+            continue;
+        }
+        let name = format!("{}.png", shot.role);
+        match fs::read(bundle.join("screenshots").join(&name)) {
+            Ok(bytes) => {
+                if !bytes.starts_with(PNG_MAGIC) {
+                    faults.push(format!("screenshots/{name} is not a PNG"));
+                } else if sha256_hex(&bytes) != shot.sha256 || bytes.len() != shot.bytes {
+                    faults.push(format!(
+                        "screenshots/{name} does not match its recorded sha256"
+                    ));
+                }
+            }
+            Err(_) => faults.push(format!("screenshots/{name} is missing")),
+        }
+        expected.insert(name);
+    }
+    if let Ok(entries) = fs::read_dir(bundle.join("screenshots")) {
+        for entry in entries.flatten() {
+            let name = entry.file_name().to_string_lossy().into_owned();
+            if !expected.contains(&name) {
+                faults.push(format!("screenshots/{name} is not named by result.json"));
+            }
+        }
+    }
+    if record.status == "verified"
+        && record
+            .screenshot_artifacts
+            .after
+            .as_ref()
+            .map(|a| &a.sha256)
+            != record.verifier_receipt.after_capture_digest.as_ref()
+    {
+        faults.push("the after screenshot is not the receipt's after_capture_digest".to_owned());
+    }
+    if faults.is_empty() {
+        checks.push((
+            "screenshots",
+            "pass",
+            format!(
+                "{} screenshot file(s) match the recorded digests.",
+                expected.len()
+            ),
+        ));
+    } else {
+        faults.sort();
+        checks.push(("screenshots", "fail", format!("{}.", faults.join("; "))));
+    }
+
+    match state_dir {
+        None => checks.push((
+            "state",
+            "not_run",
+            "No --state directory was given, so the bundle was not compared with the state record."
+                .to_owned(),
+        )),
+        Some(dir) => match read_state(dir, &record.idempotency_key) {
+            Ok(Some(stored)) if stored == record => checks.push((
+                "state",
+                "pass",
+                "The state record equals result.json.".to_owned(),
+            )),
+            Ok(Some(_)) => checks.push((
+                "state",
+                "fail",
+                "The state record differs from result.json.".to_owned(),
+            )),
+            Ok(None) => checks.push((
+                "state",
+                "fail",
+                "The state directory holds no record for this idempotency_key.".to_owned(),
+            )),
+            Err(stop) => checks.push(("state", "fail", stop.reason)),
+        },
+    }
+
+    Ok(bundle_report(Some(&record), &checks))
+}
+
+fn bundle_report(
+    record: Option<&SwarfExecutionReturn>,
+    checks: &[(&str, &str, String)],
+) -> (Value, u8) {
+    let valid = checks.iter().all(|(_, status, _)| *status != "fail");
+    let value = serde_json::json!({
+        "schema": BUNDLE_REPORT_SCHEMA,
+        "status": if valid { "valid" } else { "invalid" },
+        "idempotency_key": record.map(|r| r.idempotency_key.as_str()),
+        "run_id": record.map(|r| r.run_id.as_str()),
+        "run_status": record.map(|r| r.status.as_str()),
+        "verdict": record.map(|r| r.verifier_receipt.verdict.as_str()),
+        "receipt_sha256": record.map(|r| r.verifier_receipt.receipt_sha256.as_str()),
+        "checks": checks
+            .iter()
+            .map(|(name, status, detail)| serde_json::json!({
+                "name": name,
+                "status": status,
+                "detail": detail,
+            }))
+            .collect::<Vec<_>>(),
+    });
+    (value, u8::from(!valid))
 }
 
 fn redact_output(value: &Value, workspace: Option<&str>) -> Result<String, String> {
@@ -1602,10 +2462,30 @@ fn redact_output(value: &Value, workspace: Option<&str>) -> Result<String, Strin
     serde_json::to_string_pretty(&clean).map_err(|e| e.to_string())
 }
 
+/// The refusal document for a request that produced no run record.
+fn refusal_document(code: &str, reason: &str, detail: &[(&'static str, String)]) -> Value {
+    let mut value = serde_json::json!({
+        "contract": RETURN_CONTRACT,
+        "contract_version": RETURN_VERSION,
+        "status": "refused",
+        "refusal_code": code,
+        "refusal_reason": reason,
+        "cost": { "paid_compute": false, "model_calls": 0, "tokens_in": 0, "tokens_out": 0, "latency_ms": 0 },
+    });
+    if let Some(map) = value.as_object_mut() {
+        for (name, text) in detail {
+            map.insert((*name).to_owned(), Value::String(text.clone()));
+        }
+    }
+    value
+}
+
+const USAGE: &str = "Usage: molly-core swarf-handoff <intake|verify-return|interrupt|resume|cancel|retry|verify-bundle> ...";
+
 /// Entrypoint for `molly-core swarf-handoff <subcommand>`.
 pub fn run(args: &[&str]) -> Result<(String, u8), String> {
     let Some((&sub, rest)) = args.split_first() else {
-        return Err("Usage: molly-core swarf-handoff <intake|verify-return|interrupt|resume|cancel|retry> ...".to_owned());
+        return Err(USAGE.to_owned());
     };
 
     let parsed = parse(
@@ -1626,97 +2506,84 @@ pub fn run(args: &[&str]) -> Result<(String, u8), String> {
     )?;
     let workspace = parsed.value("workspace");
     let workspace_path = workspace.map(Path::new);
-    let state_path_opt = parsed.value("state").map(Path::new);
-    let outbox_path_opt = parsed.value("outbox").map(Path::new);
-    let bundle_path_opt = parsed.value("bundle").map(Path::new);
-    let before_png_opt = parsed.value("before-screenshot").map(Path::new);
-    let after_png_opt = parsed.value("after-screenshot").map(Path::new);
+    let sinks = Sinks {
+        state: parsed.value("state").map(Path::new),
+        outbox: parsed.value("outbox").map(Path::new),
+        bundle: parsed.value("bundle").map(Path::new),
+    };
+    let before_pngs: Vec<PathBuf> = parsed
+        .values("before-screenshot")
+        .into_iter()
+        .map(PathBuf::from)
+        .collect();
+    let after_png = parsed.value("after-screenshot").map(Path::new);
 
-    match sub {
-        "intake" => {
-            let input_path = parsed
-                .value("input")
-                .ok_or("swarf-handoff intake requires --input <handoff.json>")?;
-            let raw = fs::read_to_string(input_path)
-                .map_err(|e| format!("Could not read '{input_path}': {e}"))?;
-            match parse_handoff(&raw) {
-                Ok(handoff) => {
-                    let (rec, code) = intake(
-                        &handoff,
-                        workspace_path,
-                        before_png_opt,
-                        state_path_opt,
-                        outbox_path_opt,
-                        bundle_path_opt,
-                    )?;
-                    let val = serde_json::to_value(&rec).map_err(|e| e.to_string())?;
-                    Ok((redact_output(&val, workspace)?, code))
-                }
-                Err((code, reason)) => {
-                    let val = serde_json::json!({
-                        "contract": RETURN_CONTRACT,
-                        "contract_version": RETURN_VERSION,
-                        "status": "refused",
-                        "refusal_code": code,
-                        "refusal_reason": reason,
-                        "cost": { "paid_compute": false, "model_calls": 0, "tokens_in": 0, "tokens_out": 0, "latency_ms": 0 },
-                    });
-                    Ok((redact_output(&val, workspace)?, 1))
-                }
-            }
-        }
+    let read_handoff = |command: &str| -> Result<Result<SwarfCommentHandoff, Stop>, String> {
+        let input_path = parsed
+            .value("input")
+            .ok_or_else(|| format!("swarf-handoff {command} requires --input <handoff.json>"))?;
+        let raw = fs::read_to_string(input_path)
+            .map_err(|e| format!("Could not read '{input_path}': {e}"))?;
+        Ok(parse_handoff(&raw).map_err(|(code, reason)| Stop {
+            code,
+            reason,
+            detail: Vec::new(),
+        }))
+    };
+
+    let outcome = match sub {
+        "intake" => read_handoff(sub)?
+            .and_then(|handoff| intake(&handoff, workspace_path, &before_pngs, sinks)),
         "verify-return" => {
-            let input_path = parsed
-                .value("input")
-                .ok_or("swarf-handoff verify-return requires --input <handoff.json>")?;
+            let handoff = read_handoff(sub)?;
             let patch_path = parsed
                 .value("patch")
                 .ok_or("swarf-handoff verify-return requires --patch <patch.json>")?;
-            let raw = fs::read_to_string(input_path)
-                .map_err(|e| format!("Could not read '{input_path}': {e}"))?;
             let patch_raw = fs::read_to_string(patch_path)
                 .map_err(|e| format!("Could not read '{patch_path}': {e}"))?;
-            let handoff = match parse_handoff(&raw) {
-                Ok(h) => h,
-                Err((code, reason)) => {
-                    let val = serde_json::json!({
-                        "contract": RETURN_CONTRACT,
-                        "contract_version": RETURN_VERSION,
-                        "status": "refused",
-                        "refusal_code": code,
-                        "refusal_reason": reason,
-                    });
-                    return Ok((redact_output(&val, workspace)?, 1));
+            match handoff {
+                Ok(handoff) => {
+                    let patch: PatchEvidenceInput = serde_json::from_str(&patch_raw)
+                        .map_err(|e| format!("Invalid patch evidence JSON: {e}"))?;
+                    verify_return(
+                        &handoff,
+                        &patch,
+                        workspace_path,
+                        &before_pngs,
+                        after_png,
+                        sinks,
+                    )
                 }
-            };
-            let patch: PatchEvidenceInput = serde_json::from_str(&patch_raw)
-                .map_err(|e| format!("Invalid patch evidence JSON: {e}"))?;
-            let (rec, code) = verify_return(
-                &handoff,
-                &patch,
-                workspace_path,
-                before_png_opt,
-                after_png_opt,
-                state_path_opt,
-                outbox_path_opt,
-                bundle_path_opt,
-            )?;
-            let val = serde_json::to_value(&rec).map_err(|e| e.to_string())?;
-            Ok((redact_output(&val, workspace)?, code))
+                Err(stop) => Err(stop),
+            }
         }
         "interrupt" | "resume" | "cancel" | "retry" => {
-            let state_dir = state_path_opt
+            let state_dir = sinks
+                .state
                 .ok_or_else(|| format!("swarf-handoff {sub} requires --state <dir>"))?;
             let key = parsed
                 .value("key")
                 .ok_or_else(|| format!("swarf-handoff {sub} requires --key <idempotency_key>"))?;
-            let (rec, code) =
-                transition_state(sub, state_dir, key, outbox_path_opt, bundle_path_opt)?;
-            let val = serde_json::to_value(&rec).map_err(|e| e.to_string())?;
-            Ok((redact_output(&val, workspace)?, code))
+            transition_state(sub, key, state_dir, sinks)
         }
-        other => Err(format!(
-            "Unknown swarf-handoff subcommand '{other}'. Expected intake, verify-return, interrupt, resume, cancel, or retry."
-        )),
+        "verify-bundle" => {
+            let bundle = sinks
+                .bundle
+                .ok_or("swarf-handoff verify-bundle requires --bundle <dir>")?;
+            verify_bundle(bundle, sinks.state)
+        }
+        other => {
+            return Err(format!(
+                "Unknown swarf-handoff subcommand '{other}'. Expected intake, verify-return, interrupt, resume, cancel, retry, or verify-bundle."
+            ));
+        }
+    };
+
+    match outcome {
+        Ok((value, code)) => Ok((redact_output(&value, workspace)?, code)),
+        Err(stop) => {
+            let value = refusal_document(&stop.code, &stop.reason, &stop.detail);
+            Ok((redact_output(&value, workspace)?, 1))
+        }
     }
 }

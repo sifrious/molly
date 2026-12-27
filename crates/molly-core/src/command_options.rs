@@ -18,6 +18,15 @@ impl Parsed {
             .map(|(_, value)| value.as_str())
     }
 
+    /// Every value given for `--name`, in the order given.
+    pub fn values(&self, name: &str) -> Vec<&str> {
+        self.values
+            .iter()
+            .filter(|(known, _)| known == name)
+            .map(|(_, value)| value.as_str())
+            .collect()
+    }
+
     /// Whether `--name` was given.
     pub fn flag(&self, name: &str) -> bool {
         self.flags.iter().any(|known| known == name)

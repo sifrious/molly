@@ -137,6 +137,17 @@ const USAGE: &str = "Usage:
                                                    Like molly:bloom-contract: print the molly.task_contract.v1 contract and
                                                    write .molly/bloom-contract.json. The task comes from the application
                                                    database when it holds it, else from .molly/tasks.
+  molly-core swarf-handoff intake --input <handoff.json> [--workspace <dir>] [--before-screenshot <png>]...
+                 [--state <dir>] [--outbox <dir>] [--bundle <dir>] [--json]
+  molly-core swarf-handoff verify-return --input <handoff.json> --patch <patch.json> [--workspace <dir>]
+                 [--before-screenshot <png>]... [--after-screenshot <png>] [--state <dir>] [--outbox <dir>]
+                 [--bundle <dir>] [--json]
+  molly-core swarf-handoff interrupt|resume|cancel|retry --state <dir> --key <idempotency_key> [--outbox <dir>]
+                 [--bundle <dir>] [--json]
+  molly-core swarf-handoff verify-bundle --bundle <dir> [--state <dir>] [--json]
+                                                   Gate a Swarf comment handoff, verify the returned patch, and check a
+                                                   bundle against its receipt. Exit 0 accepted, verified or valid,
+                                                   1 refused or invalid. See docs/rust/swarf-handoff.md.
   molly-core turn ...                              Refused: message turns are not built (stop refused, turn_not_built, exit 2).
   molly-core --version";
 
