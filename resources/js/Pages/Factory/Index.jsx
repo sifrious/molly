@@ -1,0 +1,174 @@
+import { useRef } from 'react';
+import { Link, usePoll, useRemember } from '@inertiajs/react';
+import { Grad, Heading, Page, Plate, Problem } from '../../ui';
+import { elapsed, FROM_BOARD, StateChip, time } from '../../factory';
+
+export default function Factory({ factory }) {
+    const lanes = factory.states.filter((state) => state.lane);
+    const others = factory.states.filter((state) => ! state.lane);
+    const [lane, setLane] = useRemember(lanes[0].id, 'factory-lane');
+    const [other, setOther] = useRemember(others.find((state) => state.count > 0)?.id ?? others[0].id, 'factory-other');
+    usePoll(5000, { only: ['factory'] });
+
+    const shownOther = others.find((state) => state.id === other) ?? others[0];
+    const scope = factory.workspaces.find((workspace) => workspace.key === factory.scope);
+
+    return (
+        <Page title="Factory" wide>
+            <Heading
+                kicker={`${factory.total} ${factory.total === 1 ? 'card' : 'cards'} in ${factory.scope === null ? 'every workspace' : scope?.label ?? factory.scope}`}
+                lede="Every task Molly holds, by what its saved records show. The page reads the records again every 5 seconds and changes none of them. It starts no worker and resumes no run."
+            >
+                The <Grad>factory.</Grad>
+            </Heading>
+
+            {factory.error && <p className="notice errors" role="alert">{factory.error}</p>}
+            {factory.problems.map((problem) => <p key={problem.code} className="notice" role="status">{problem.text}</p>)}
+
+            <nav className="factory-scope" aria-label="Workspace">
+                <span className="label">Workspace</span>
+                <Link href={factory.allUrl} aria-current={factory.scope === null ? 'true' : undefined}>Every workspace</Link>
+                {factory.workspaces.map((workspace) => (
+                    <Link key={workspace.key} href={workspace.url} aria-current={factory.scope === workspace.key ? 'true' : undefined} title={workspace.key}>
+                        {workspace.label} <span className="muted">{workspace.origin === 'task' ? 'saved tasks' : 'loop runs'} {workspace.cards}</span>
+                    </Link>
+                ))}
+                <span className="muted factory-fresh">Read at <time dateTime={new Date(factory.observedAt).toISOString()}>{time(factory.observedAt)}</time> from {factory.cursor.records} records</span>
+            </nav>
+
+            <div className="stats four" role="group" aria-label="Cards in each lane">
+                {lanes.map((state) => (
+                    <a key={state.id} className={`stat factory-${state.id}`} href={`#lane-${state.id}`} onClick={() => setLane(state.id)}>
+                        <span className="stat-n">{state.count}</span><span className="stat-l">{state.label}</span>
+                    </a>
+                ))}
+            </div>
+
+            <div className="factory">
+                <div className="factory-main">
+                    <Tabs label="Lanes" states={lanes} selected={lane} select={setLane} prefix="lane" className="factory-lane-tabs" />
+                    <div className="factory-lanes">
+                        {lanes.map((state) => (
+                            <section key={state.id} id={`lane-${state.id}`} className="factory-lane" role="tabpanel" aria-labelledby={`lane-tab-${state.id}`} data-active={state.id === lane}>
+                                <div className="plate-head"><h2 className="label">{state.label}</h2><span>{state.count}</span></div>
+                                <Cards state={state} />
+                            </section>
+                        ))}
+                    </div>
+
+                    <section aria-labelledby="factory-others">
+                        <div className="group-head"><h2 className="label" id="factory-others">Other states</h2></div>
+                        <Tabs label="Other states" states={others} selected={shownOther.id} select={setOther} prefix="other" counts />
+                        <div id={`other-${shownOther.id}`} role="tabpanel" aria-labelledby={`other-tab-${shownOther.id}`} className="factory-other">
+                            <p className="soft">{shownOther.meaning}</p>
+                            <Cards state={shownOther} wide />
+                        </div>
+                    </section>
+                </div>
+
+                <aside className="factory-side" aria-label="Capacity">
+                    <Plate title="Capacity" rainbow>
+                        <ul className="records">
+                            <li><span className="name">Executing now</span><span className="value">{count(factory, 'executing')}</span></li>
+                            <li><span className="name">Waiting for a worker</span><span className="value">{factory.claimable.start}</span></li>
+                            <li><span className="name">May be retried</span><span className="value">{factory.claimable.retry}</span></li>
+                            <li><span className="name">Waiting for you</span><span className="value">{count(factory, 'needs_you')}</span></li>
+                        </ul>
+                        <p className="muted factory-note">The Factory only reads. Start a worker with <code>php artisan molly:worker</code>.</p>
+                    </Plate>
+                    <Plate title="What each state means">
+                        <dl className="factory-legend">
+                            {factory.states.map((state) => (
+                                <div key={state.id}><dt><StateChip id={state.id} label={state.label} /></dt><dd>{state.meaning}</dd></div>
+                            ))}
+                        </dl>
+                    </Plate>
+                </aside>
+            </div>
+        </Page>
+    );
+}
+
+const count = (factory, id) => factory.states.find((state) => state.id === id)?.count ?? 0;
+
+/** A row of tabs. The arrow keys, Home and End move between them. */
+function Tabs({ label, states, selected, select, prefix, counts = false, className = '' }) {
+    const refs = useRef({});
+    const move = (event, index) => {
+        const to = { ArrowRight: index + 1, ArrowLeft: index - 1, Home: 0, End: states.length - 1 }[event.key];
+        if (to === undefined) {
+            return;
+        }
+        event.preventDefault();
+        const next = states[(to + states.length) % states.length];
+        select(next.id);
+        refs.current[next.id]?.focus();
+    };
+
+    return (
+        <div className={`factory-tabs ${className}`} role="tablist" aria-label={label}>
+            {states.map((state, index) => (
+                <button
+                    key={state.id}
+                    ref={(element) => { refs.current[state.id] = element; }}
+                    type="button"
+                    role="tab"
+                    id={`${prefix}-tab-${state.id}`}
+                    aria-selected={state.id === selected}
+                    aria-controls={`${prefix}-${state.id}`}
+                    tabIndex={state.id === selected ? 0 : -1}
+                    onClick={() => select(state.id)}
+                    onKeyDown={(event) => move(event, index)}
+                >
+                    {state.label} <span className="muted">{state.count}</span>
+                    {counts && state.count === 0 && <span className="sr"> (no cards)</span>}
+                </button>
+            ))}
+        </div>
+    );
+}
+
+function Cards({ state, wide = false }) {
+    return (
+        <>
+            {state.cards.length === 0 && <p className="muted factory-empty">No cards.</p>}
+            <ul className={`factory-cards${wide ? ' wide' : ''}`}>
+                {state.cards.map((card) => <li key={card.id}><Card card={card} /></li>)}
+            </ul>
+            {state.moreUrl && <p className="factory-more"><Link href={state.moreUrl} preserveScroll>Show all {state.count}</Link> <span className="muted">Showing the first {state.cards.length}.</span></p>}
+        </>
+    );
+}
+
+/** Remember that a card was opened from the board, so its Back link returns here. */
+const opened = (card) => window.sessionStorage.setItem(FROM_BOARD, new URL(card.url, window.location.href).pathname);
+
+function Card({ card }) {
+    const heading = `card-${card.id}`;
+
+    return (
+        <article className={`factory-card factory-${card.state}`} aria-labelledby={heading}>
+            <header>
+                <span className="factory-id" title={card.taskId}>{card.ticket ?? card.localId}</span>
+                {card.category && <span className="chip">{card.category}</span>}
+                <StateChip id={card.state} label={card.stateLabel} />
+            </header>
+            <h3 id={heading}><Link href={card.url} onClick={() => opened(card)}>{card.title}</Link></h3>
+            <dl className="factory-facts">
+                <div><dt>Phase</dt><dd>{card.phase ?? 'Unknown'}</dd></div>
+                <div><dt>Attempt</dt><dd>{card.attempt ?? 'None yet'}{card.attempts > 1 ? ` (${card.attempts} runs)` : ''}</dd></div>
+                <div><dt>Elapsed</dt><dd>{elapsed(card)}</dd></div>
+                <div><dt>Worker</dt><dd>{card.worker ? `${card.worker.id}${card.worker.live ? '' : ' (lease ended)'}` : 'None'}</dd></div>
+            </dl>
+            {(card.approval || card.delivered.length > 0 || card.ticketStatus) && (
+                <p className="factory-marks">
+                    {card.approval && <span className={`chip factory-approval-${card.approval}`}>Approval: {card.approval}</span>}
+                    {card.delivered.map((kind) => <span key={kind} className="chip">{kind.replace('_', ' ')}</span>)}
+                    {card.ticketStatus && <span className="muted">Linear: {card.ticketStatus}</span>}
+                </p>
+            )}
+            {card.problems.map((problem) => <Problem key={problem.code} text={`${problem.code}: ${problem.text}`} />)}
+            <footer><Link href={`${card.url}#evidence`} onClick={() => opened(card)}>Evidence<span className="sr"> of {card.title}</span></Link></footer>
+        </article>
+    );
+}

@@ -1,0 +1,257 @@
+<?php
+
+namespace Sifrious\Molly\Actions;
+
+use DateTimeInterface;
+use Illuminate\Database\QueryException;
+use Illuminate\Support\Carbon;
+use RuntimeException;
+use Sifrious\Molly\Factory\FactoryRecord;
+use Sifrious\Molly\Factory\FactoryRecordKind as Kind;
+use Sifrious\Molly\Factory\FactoryRecords;
+use Sifrious\Molly\Models\LifecycleEventRow;
+use Sifrious\Molly\Models\Orb;
+use Sifrious\Molly\Models\Run;
+use Sifrious\Molly\Models\Task;
+use Sifrious\Molly\Models\TicketPass;
+use Sifrious\Molly\NeedsYou\Decisions;
+use Sifrious\Molly\Tickets\LinearSnapshot;
+use Sifrious\Molly\Work\LoopRun;
+use Sifrious\Molly\Work\Writer;
+
+/**
+ * Read the records the Factory shows, as docs/factory-contract.md names them: the saved tasks with
+ * their runs and events, the Orbs, the inbox decisions, and the molly-core run folders. It changes
+ * nothing. A lease token is never read into a record.
+ */
+class ReadFactoryRecords
+{
+    /** The newest saved tasks that are read. Every pending and running task is read too. */
+    public const TASKS = 300;
+
+    /** The newest molly-core run folders that are read. */
+    public const LOOP_RUNS = 200;
+
+    /** The keys of a run report that the board reads. The page of one task reads the whole report. */
+    private const REPORT = ['phase', 'error', 'recovery', 'authored_test', 'protected_test', 'verification_receipts', 'diff', 'execution_target', 'provider', 'model'];
+
+    public function __construct(
+        private ReadLoopRuns $runs,
+        private Decisions $decisions,
+        private DigestTaskFiles $digest,
+    ) {}
+
+    /** @return array{records: FactoryRecords, error: string|null} */
+    public function handle(): array
+    {
+        $records = [];
+        $error = null;
+        try {
+            $records = $this->saved();
+        } catch (QueryException) {
+            // A database without Molly's tables must not break the page. The run folders are still read.
+            $error = 'Saved tasks could not be read. Run php artisan migrate.';
+        }
+
+        foreach ($this->decisions->latest() as $decision) {
+            $records[] = new FactoryRecord(Kind::Decision, $decision);
+        }
+        array_push($records, ...$this->loopRuns());
+        array_push($records, ...$this->tickets($records));
+
+        return ['records' => FactoryRecords::of($records), 'error' => $error];
+    }
+
+    /**
+     * The whole report of the latest run of one saved task, for the page of that task.
+     *
+     * @return array<string, mixed>
+     */
+    public function report(string $runId): array
+    {
+        return Run::query()->find($runId)?->report ?? [];
+    }
+
+    /** @return list<FactoryRecord> */
+    private function saved(): array
+    {
+        $tasks = Task::query()->whereIn('status', ['pending', 'running'])->get()
+            ->concat(Task::query()->whereNotIn('status', ['pending', 'running'])->latest('updated_at')->limit(self::TASKS)->get());
+        $ids = $tasks->modelKeys();
+        $events = $ids === [] ? collect() : LifecycleEventRow::query()->whereIn('task_id', $ids)->orderBy('sequence')->get();
+
+        $records = [];
+        foreach ($tasks as $task) {
+            $approved = $events->last(fn (LifecycleEventRow $event): bool => $event->task_id === $task->id && in_array($event->type, ['approval_resolved', 'pull_request_opened'], true));
+            $records[] = new FactoryRecord(Kind::Task, [
+                ...$this->row($task->only(['id', 'nickname', 'workspace', 'paths', 'test_path', 'test_digest', 'allow_test_edits', 'status', 'worker_id', 'attempt_number', 'workspace_id', 'base_sha', 'branch', 'ticket', 'claimed_at', 'lease_expires_at', 'heartbeat_at', 'stop_requested_at', 'created_at', 'updated_at'])),
+                'prompt' => $task->redactedPrompt(),
+                // The files are read only when an approval depends on them, as ReadDisplayStatus does.
+                ...($approved?->type === 'approval_resolved' ? ['files_digest' => $this->filesDigest($task)] : []),
+            ]);
+        }
+
+        foreach ($ids === [] ? [] : Run::query()->whereIn('task_id', $ids)->oldest()->orderBy('id')->get() as $run) {
+            $records[] = new FactoryRecord(Kind::Run, [
+                ...$this->row($run->only(['id', 'task_id', 'workspace', 'status', 'workspace_id', 'base_sha', 'branch', 'ended_at', 'created_at', 'updated_at'])),
+                'report' => array_intersect_key($run->report ?? [], array_flip(self::REPORT)),
+                'agent' => $run->effective_config['config']['runtime']['agent'] ?? null,
+                'model' => $run->effective_config['config']['runtime']['model'] ?? null,
+            ]);
+        }
+
+        foreach ($events as $event) {
+            $records[] = new FactoryRecord(Kind::LifecycleEvent, $event->only(['sequence', 'event_id', 'workspace', 'type', 'task_id', 'run_id', 'occurred_at', 'payload']));
+        }
+
+        $finished = $events->where('type', 'verification_finished')->pluck('event_id')->all();
+        foreach ($finished === [] ? [] : TicketPass::query()->whereIn('event_id', $finished)->get() as $pass) {
+            $records[] = new FactoryRecord(Kind::TicketPass, $this->row($pass->only(['event_id', 'state', 'attempted_at', 'answer'])));
+        }
+
+        foreach (Orb::query()->orderBy('name')->get() as $orb) {
+            $records[] = new FactoryRecord(Kind::Orb, $this->row($orb->only(['id', 'name', 'provider', 'device', 'runtime', 'model', 'repository_path', 'health', 'health_reason', 'health_checked_at', 'heartbeat_at', 'current_task_id', 'reserved_attempt', 'reserved_at', 'revoked_at', 'revoked_reason', 'created_at', 'updated_at'])));
+        }
+
+        return $records;
+    }
+
+    /** @return list<FactoryRecord> */
+    private function loopRuns(): array
+    {
+        $directories = $this->runs->directories();
+        usort($directories, fn (string $a, string $b): int => [@filemtime($b.'/journal.jsonl'), $a] <=> [@filemtime($a.'/journal.jsonl'), $b]);
+
+        $records = [];
+        foreach (array_slice($directories, 0, self::LOOP_RUNS) as $directory) {
+            $id = basename($directory);
+            $records[] = new FactoryRecord(Kind::LoopTask, [
+                'run_id' => $id,
+                'directory' => $directory,
+                'task' => $this->json($directory.'/task.json') ?? [],
+                'model' => Writer::inWorkflow((string) @file_get_contents($directory.'/workflow.yaml')),
+            ]);
+
+            $lease = $this->json($directory.'/lease.json');
+            if ($lease !== null) {
+                $records[] = new FactoryRecord(Kind::LoopLease, ['run_id' => $id, 'lease' => array_diff_key($lease, ['token' => true]), 'process_alive' => $this->processAlive($lease)]);
+            }
+
+            foreach ($this->journalLines($directory.'/journal.jsonl') as $line => [$raw, $complete]) {
+                $records[] = new FactoryRecord(Kind::LoopJournalLine, ['run_id' => $id, 'line' => $line, 'raw' => $raw, 'complete' => $complete]);
+            }
+
+            foreach (['loop.json', 'loop-result.json'] as $name) {
+                $bytes = is_file($directory.'/'.$name) && ! is_link($directory.'/'.$name) ? @file_get_contents($directory.'/'.$name) : false;
+                $document = is_string($bytes) ? json_decode($bytes, true) : null;
+                if (is_array($document)) {
+                    $records[] = new FactoryRecord(Kind::LoopDocument, ['run_id' => $id, 'name' => $name, 'sha256' => hash('sha256', $bytes), 'document' => $document]);
+                }
+            }
+        }
+
+        return $records;
+    }
+
+    /**
+     * The issues of the Linear snapshot that a card names.
+     *
+     * @param  list<FactoryRecord>  $records
+     * @return list<FactoryRecord>
+     */
+    private function tickets(array $records): array
+    {
+        $keys = [];
+        foreach ($records as $record) {
+            $key = match ($record->kind) {
+                Kind::Task => $record->data['ticket'] ?? null,
+                Kind::LoopTask => LoopRun::ticket(is_string($record->data['task']['id'] ?? null) ? $record->data['task']['id'] : $record->data['run_id']),
+                default => null,
+            };
+            if (is_string($key)) {
+                $keys[$key] = true;
+            }
+        }
+        if ($keys === []) {
+            return [];
+        }
+
+        $tickets = [];
+        foreach (array_intersect_key(LinearSnapshot::projectIssues(), $keys) as $key => $issue) {
+            $tickets[] = new FactoryRecord(Kind::Ticket, [
+                'key' => (string) $key,
+                'title' => LinearSnapshot::plainTitle((string) ($issue['title'] ?? $key)),
+                'status' => $issue['status'] ?? null,
+                'url' => $issue['url'] ?? null,
+            ]);
+        }
+
+        return $tickets;
+    }
+
+    /**
+     * The lines of a journal, byte for byte, and whether each one ends with a newline. The bytes are
+     * kept as they are because each line is checked against the digest the next line names.
+     *
+     * @return list<array{0: string, 1: bool}>
+     */
+    private function journalLines(string $path): array
+    {
+        $text = is_file($path) && ! is_link($path) ? (string) @file_get_contents($path) : '';
+        if ($text === '') {
+            return [];
+        }
+
+        $lines = explode("\n", $text);
+        $tail = array_pop($lines);
+        $read = array_map(fn (string $line): array => [$line, true], $lines);
+
+        return $tail === '' ? $read : [...$read, [$tail, false]];
+    }
+
+    /**
+     * Whether the process that holds a lease still runs, as ReadLoopRuns checks it. Null when the
+     * lease names no process or this PHP cannot ask.
+     *
+     * @param  array<string, mixed>  $lease
+     */
+    private function processAlive(array $lease): ?bool
+    {
+        $pid = $lease['holder']['pid'] ?? null;
+        if (! is_int($pid) || $pid < 2 || ! function_exists('posix_kill')) {
+            return null;
+        }
+
+        // Error 1 is EPERM: the process exists and belongs to another user.
+        return posix_kill($pid, 0) || posix_get_last_error() === 1;
+    }
+
+    private function filesDigest(Task $task): ?string
+    {
+        try {
+            return $this->digest->handle($task);
+        } catch (RuntimeException) {
+            // The workspace is gone or a file cannot be read, so the approval does not count.
+            return null;
+        }
+    }
+
+    /**
+     * A row with its times as UTC text, so two versions of a row can be ordered.
+     *
+     * @param  array<string, mixed>  $row
+     * @return array<string, mixed>
+     */
+    private function row(array $row): array
+    {
+        return array_map(fn (mixed $value): mixed => $value instanceof DateTimeInterface ? Carbon::instance($value)->utc()->format('Y-m-d\TH:i:s.v\Z') : $value, $row);
+    }
+
+    /** @return array<string, mixed>|null */
+    private function json(string $path): ?array
+    {
+        $data = is_file($path) && ! is_link($path) ? json_decode((string) @file_get_contents($path), true) : null;
+
+        return is_array($data) ? $data : null;
+    }
+}

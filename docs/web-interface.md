@@ -32,6 +32,8 @@ Molly accepts requests only in the `local` and `testing` environments and only f
 | `/molly/needs-you/{kind}/{id}` | One item with the request, the change, what the checks said, and the action that resolves it. |
 | `/molly` | The latest 100 tasks with status, the model that writes them, attempts and created time. Select a status to filter by it. |
 | `/molly/status` | What Molly works on now and the step it reached, which models write changes on this machine, the results and the event log of the latest 25 runs, and the health checks. |
+| `/molly/factory` | Every saved task and molly-core run as a card, in the lanes Queued, Executing, Needs you and Verified, with Failed, Technically blocked, Interrupted, Delivered, Stale evidence and Unknown below them. See [Factory](#factory). |
+| `/molly/factory/tasks/{task}` | One card: its task, run, attempt, workspace, worker lease, approval, delivery receipts, evidence by digest and saved events. |
 | `/molly/readiness` | Doctor checks for the workspace in the `workspace` query. Unknown is not a pass. Refresh does not install a model or start a task. |
 | `/molly/tasks/{task}` | One task: status, display status, workspace, protected test, Linear ticket when it has one, nickname form, prompt, selected files, journal links, start, retry, and stop forms, the advice button, and every attempt. |
 | `/molly/runs/{run}` | One run: a summary of Pest, Tarpit, and Clever, then the full Tarpit table, measurements before and after, Pest output, changed files, and receipts. |
@@ -95,6 +97,32 @@ A loop run leaves the inbox when a newer run of the same task exists or its tick
 Accept, reject and set aside save a line in `MOLLY_HOME/decisions.jsonl`, or `~/.molly/decisions.jsonl` when `MOLLY_HOME` is not set. They do not apply a change, commit, start a run or write to Linear. Every application on the machine that reads the same folder shows the same decisions. "Decided" at the end of the page lists them, and Reopen brings an item back. A task you set aside comes back when a new attempt fails.
 
 For a saved task, the change is the output of `git diff HEAD` for the task's files as the workspace is now. It can include edits made after the run. For a run on an Orb, it is the patch saved after the run.
+
+## Factory
+
+Open `/molly/factory` to see the work Molly holds as a board. A card is one task in one workspace. A retry adds a run to the card and never a second card.
+
+```text
+/molly/factory
+/molly/factory?workspace=<workspace>
+/molly/factory?show=failed
+```
+
+The page only reads. It starts no worker, claims no task, renews no lease and resumes no run. It reads the saved records again every 5 seconds, and the time of the last reading is beside the workspace links.
+
+- The four counts at the top are the cards of the workspace in scope. The workspace links change the scope.
+- A card shows the ticket or the local task ID, the title, the phase, the attempt, the elapsed time, the worker, and each problem with its code. The elapsed time, the phase and the worker say "Unknown" or "None" when no record has them.
+- The state of a card comes from Molly's own records. The status of the Linear ticket is shown beside it and never sets it.
+- Approval and delivery are separate. A verified card that nobody approved says "Approval: awaiting". Only a merge on record makes a card Delivered.
+- A damaged journal, a completed task without a receipt and a status Molly does not define are Unknown. None of them counts as verified.
+- Each state lists its first 24 cards. "Show all" loads the rest of that state.
+- The runs, the evidence and the saved events of a card load when you open the card. Back returns to the board as you left it.
+- On a narrow screen the four lanes become tabs. The arrow keys, Home and End move between tabs.
+- Without JavaScript, the page lists the same cards by state, and each card links to a page with its evidence.
+
+Send `Accept: application/json` to `/molly/factory/tasks/{task}` to get the card as JSON.
+
+[The Factory read contract](factory-contract.md) names each record and field the board reads and what it shows when one is missing. No record has a category at this commit, so no card shows one.
 
 ## Tickets
 

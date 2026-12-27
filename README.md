@@ -191,6 +191,7 @@ Start with [Getting started](docs/getting-started.md). Then:
 - [Commands](docs/reference/commands.md), [Configuration](docs/reference/configuration.md), and [Providers](docs/providers.md), for a run that may ask only Claude or only local models
 - [Editable instruction packs](docs/seams.md), for a controller or Artisan command test you can edit, the [coverage matrix](docs/seams.md#coverage-matrix) of every catalogue seam in PHP, Rust, Go and Java, and the [shared conformance cases](docs/seam-conformance.md) for controllers and commands with each language's recorded result
 - [Tuitor lessons](docs/lessons.md), for the lesson that teaches a Tarpit check, a seam, or a finding
+- [The Factory board](docs/web-interface.md#factory), a read-only page of every task and run by state, and [the records it reads](docs/factory-contract.md)
 - [Command log](docs/command-log.md), for a linked record of every task step and the sealed reports Molly sends to a needs-you hub
 
 The full index is in the [documentation overview](docs/overview.md).

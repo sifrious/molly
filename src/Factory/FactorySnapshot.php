@@ -11,7 +11,7 @@ final readonly class FactorySnapshot
     /**
      * @param  list<FactoryCard>  $cards  the cards of the scope, in the order of the board
      * @param  array<string, int>  $counts  the number of cards of each state in the scope
-     * @param  list<array{key: string, label: string, cards: int}>  $workspaces  every workspace, whatever the scope
+     * @param  list<array{key: string, label: string, origin: string, cards: int}>  $workspaces  every workspace, whatever the scope
      * @param  list<array{code: string, text: string}>  $problems  records that belong to no card
      * @param  array{lifecycle_sequence: int|null, records: int, digest: string}  $cursor
      */

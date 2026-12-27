@@ -45,9 +45,15 @@ final readonly class FactoryCard
         public int $updatedAt,
     ) {}
 
+    /** A short name for the card that fits in a URL. The same key always gives the same name. */
+    public function id(): string
+    {
+        return substr(hash('sha256', $this->key), 0, 20);
+    }
+
     /** @return array<string, mixed> */
     public function toArray(): array
     {
-        return [...get_object_vars($this), 'state' => $this->state->value];
+        return ['id' => $this->id(), ...get_object_vars($this), 'state' => $this->state->value];
     }
 }

@@ -25,7 +25,7 @@ final class FactoryProjector
 
         $workspaces = [];
         foreach ($cards as $card) {
-            $workspaces[$card->workspace] ??= ['key' => $card->workspace, 'label' => $card->workspaceLabel, 'cards' => 0];
+            $workspaces[$card->workspace] ??= ['key' => $card->workspace, 'label' => $card->workspaceLabel, 'origin' => $card->origin, 'cards' => 0];
             $workspaces[$card->workspace]['cards']++;
         }
         ksort($workspaces, SORT_STRING);

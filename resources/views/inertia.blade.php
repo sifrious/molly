@@ -14,5 +14,8 @@
 <body>
 @include('molly::status-bar')
 @inertia
+@isset($baseline)
+<noscript>@include($baseline)</noscript>
+@endisset
 </body>
 </html>
