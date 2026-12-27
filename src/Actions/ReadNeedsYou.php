@@ -2,6 +2,9 @@
 
 namespace Sifrious\Molly\Actions;
 
+use DateTimeImmutable;
+use DateTimeInterface;
+use Exception;
 use Illuminate\Database\QueryException;
 use Illuminate\Support\Arr;
 use Illuminate\Support\Str;
@@ -109,7 +112,7 @@ class ReadNeedsYou
                 'group' => 'Saved tasks',
                 'ticket' => null,
                 'title' => $task->nickname ?? Str::limit($task->redactedPrompt(), 100),
-                'since' => $task->updated_at?->getTimestampMs(),
+                'since' => self::since($task->getRawOriginal('updated_at')),
                 'writer' => $this->writers->ofTask($task, $task->runs()->get()->last()),
             ];
         })->filter()->values()->all();
@@ -168,5 +171,22 @@ class ReadNeedsYou
             'since' => null,
             'writer' => null,
         ], array_filter($issues, fn (array $issue): bool => ($issue['status'] ?? null) === 'In Review')));
+    }
+
+    /** When the task last changed, or null when the stored time is missing or is not a date. */
+    private static function since(mixed $time): ?int
+    {
+        if ($time instanceof DateTimeInterface) {
+            return (int) $time->format('Uv');
+        }
+        if (! is_string($time) || $time === '') {
+            return null;
+        }
+
+        try {
+            return (int) (new DateTimeImmutable($time))->format('Uv');
+        } catch (Exception) {
+            return null;
+        }
     }
 }

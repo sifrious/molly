@@ -5,7 +5,9 @@ use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\File;
 use Inertia\Testing\AssertableInertia as Assert;
 use Sifrious\Molly\Actions\ReadFactory;
+use Sifrious\Molly\AgentBus\LocalAgentBus;
 use Sifrious\Molly\Models\Orb;
+use Sifrious\Molly\Models\Run;
 use Sifrious\Molly\Models\Task;
 use Sifrious\Molly\Tests\Support\FactoryFixture;
 
@@ -360,4 +362,43 @@ it('stays behind the local interface switch', function () {
 
     $this->get('/molly/factory')->assertNotFound();
     $this->get('/molly/factory/tasks/'.str_repeat('0', 20))->assertNotFound();
+});
+
+it('does not offer a retry the attempt rule refuses', function () {
+    $exhausted = Task::query()->create(['nickname' => 'exhausted-task', 'prompt' => 'Fail', 'workspace' => '/srv/apps/orchard', 'paths' => [], 'test_path' => 'tests/FailTest.php', 'status' => 'failed', 'attempt_number' => 1]);
+    Run::query()->create(['task_id' => $exhausted->id, 'workspace' => '/srv/apps/orchard', 'status' => 'failed', 'prompt' => 'Fail', 'report' => []]);
+    $retryable = Task::query()->create(['nickname' => 'retryable-task', 'prompt' => 'Fail', 'workspace' => '/srv/apps/vineyard', 'paths' => [], 'test_path' => 'tests/FailTest.php', 'status' => 'failed', 'attempt_number' => 1]);
+    Run::query()->create(['task_id' => $retryable->id, 'workspace' => '/srv/apps/vineyard', 'status' => 'failed', 'prompt' => 'Fail', 'report' => []]);
+    config()->set('molly.max_attempts', 1);
+
+    try {
+        app(LocalAgentBus::class)->refuseUnclaimable(Task::query()->find($exhausted->id), true);
+        $refused = null;
+    } catch (RuntimeException $e) {
+        $refused = $e->getMessage();
+    }
+    $factory = app(ReadFactory::class)->handle();
+    $cards = collect($factory['states'])->flatMap(fn (array $state): array => $state['cards'])->keyBy('title');
+
+    expect($refused)->toStartWith('ATTEMPT_LIMIT_REACHED')
+        ->and($cards['exhausted-task']['claimable'])->toBeNull()
+        ->and($factory['claimable']['retry'])->toBe(0);
+
+    config()->set('molly.max_attempts', 3);
+    $factory = app(ReadFactory::class)->handle();
+    $cards = collect($factory['states'])->flatMap(fn (array $state): array => $state['cards'])->keyBy('title');
+
+    expect($cards['exhausted-task']['claimable'])->toBe('retry')
+        ->and($cards['retryable-task']['claimable'])->toBe('retry')
+        ->and($factory['claimable']['retry'])->toBe(2);
+});
+
+it('shows the board when a saved task has a damaged updated_at', function () {
+    $task = Task::query()->create(['nickname' => 'damaged-date', 'prompt' => 'Wait', 'workspace' => '/srv/apps/orchard', 'paths' => [], 'test_path' => 'tests/WaitTest.php', 'status' => 'failed']);
+    DB::table('molly_tasks')->where('id', $task->id)->update(['updated_at' => 'not-a-date']);
+
+    $this->get('/molly/factory')->assertOk()->assertInertia(fn (Assert $page) => $page
+        ->component('Factory/Index', false)
+        ->where('factory.total', 1));
+    $this->get(factoryCard(app(ReadFactory::class)->handle(), 'damaged-date')['url'])->assertOk();
 });

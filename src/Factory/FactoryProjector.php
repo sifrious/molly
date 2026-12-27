@@ -4,6 +4,7 @@ namespace Sifrious\Molly\Factory;
 
 use DateTimeImmutable;
 use DateTimeInterface;
+use Exception;
 use Illuminate\Support\Str;
 use Sifrious\Molly\Contracts\DisplayStatus;
 use Sifrious\Molly\Contracts\TaskStatus;
@@ -252,6 +253,8 @@ final class FactoryProjector
             problems: $problems,
             claimable: match (true) {
                 $state === FactoryState::NeedsYou, $state === FactoryState::TechnicallyBlocked => null,
+                // ReadTaskAttempts refuses another attempt, as LocalAgentBus refuses the claim.
+                ($task['attempt_refusal'] ?? null) !== null => null,
                 TaskTransition::Start->allows((string) $task['status']) => 'start',
                 TaskTransition::Retry->allows((string) $task['status']) => 'retry',
                 default => null,
@@ -658,6 +661,11 @@ final class FactoryProjector
             return null;
         }
 
-        return (int) (new DateTimeImmutable($time))->format('Uv');
+        try {
+            return (int) (new DateTimeImmutable($time))->format('Uv');
+        } catch (Exception) {
+            // A stored value that is not a date is unknown, not a failure of the board.
+            return null;
+        }
     }
 }

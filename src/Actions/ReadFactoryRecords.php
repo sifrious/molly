@@ -3,6 +3,7 @@
 namespace Sifrious\Molly\Actions;
 
 use DateTimeInterface;
+use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\QueryException;
 use Illuminate\Support\Carbon;
 use RuntimeException;
@@ -43,6 +44,7 @@ class ReadFactoryRecords
         private ReadDisplayStatus $status,
         private ManageWorker $worker,
         private LocalAgentBus $bus,
+        private ReadTaskAttempts $attempts,
     ) {}
 
     /** @return array{records: FactoryRecords, error: string|null} */
@@ -133,7 +135,9 @@ class ReadFactoryRecords
         $records = [];
         foreach ($tasks as $task) {
             $records[] = new FactoryRecord(Kind::Task, [
-                ...$this->row($task->only(['id', 'nickname', 'workspace', 'paths', 'test_path', 'test_digest', 'allow_test_edits', 'status', 'worker_id', 'attempt_number', 'workspace_id', 'base_sha', 'branch', 'ticket', 'claimed_at', 'lease_expires_at', 'heartbeat_at', 'stop_requested_at', 'created_at', 'updated_at'])),
+                ...$this->row($this->fields($task, ['id', 'nickname', 'workspace', 'paths', 'test_path', 'test_digest', 'allow_test_edits', 'status', 'worker_id', 'attempt_number', 'workspace_id', 'base_sha', 'branch', 'ticket', 'claimed_at', 'lease_expires_at', 'heartbeat_at', 'stop_requested_at', 'created_at', 'updated_at'])),
+                // The attempt rule LocalAgentBus applies before a claim. A refusal means no worker may claim the task.
+                'attempt_refusal' => $this->attemptRefusal($task),
                 'prompt' => $task->redactedPrompt(),
                 // ReadDisplayStatus says whether an approval counts for the files as they are now.
                 ...(isset($statuses[$task->id]) ? ['display_status' => $statuses[$task->id]->value] : []),
@@ -142,7 +146,7 @@ class ReadFactoryRecords
 
         foreach ($ids === [] ? [] : Run::query()->whereIn('task_id', $ids)->oldest()->orderBy('id')->get() as $run) {
             $records[] = new FactoryRecord(Kind::Run, [
-                ...$this->row($run->only(['id', 'task_id', 'workspace', 'status', 'workspace_id', 'base_sha', 'branch', 'ended_at', 'created_at', 'updated_at'])),
+                ...$this->row($this->fields($run, ['id', 'task_id', 'workspace', 'status', 'workspace_id', 'base_sha', 'branch', 'ended_at', 'created_at', 'updated_at'])),
                 'report' => array_intersect_key($run->report ?? [], array_flip(self::REPORT)),
                 'agent' => $run->effective_config['config']['runtime']['agent'] ?? null,
                 'model' => $run->effective_config['config']['runtime']['model'] ?? null,
@@ -155,11 +159,11 @@ class ReadFactoryRecords
 
         $finished = $events->where('type', 'verification_finished')->pluck('event_id')->all();
         foreach ($finished === [] ? [] : TicketPass::query()->whereIn('event_id', $finished)->get() as $pass) {
-            $records[] = new FactoryRecord(Kind::TicketPass, $this->row($pass->only(['event_id', 'state', 'attempted_at', 'answer'])));
+            $records[] = new FactoryRecord(Kind::TicketPass, $this->row($this->fields($pass, ['event_id', 'state', 'attempted_at', 'answer'])));
         }
 
         foreach (Orb::query()->orderBy('name')->get() as $orb) {
-            $records[] = new FactoryRecord(Kind::Orb, $this->row($orb->only(['id', 'name', 'provider', 'device', 'runtime', 'model', 'repository_path', 'health', 'health_reason', 'health_checked_at', 'heartbeat_at', 'current_task_id', 'reserved_attempt', 'reserved_at', 'revoked_at', 'revoked_reason', 'created_at', 'updated_at'])));
+            $records[] = new FactoryRecord(Kind::Orb, $this->row($this->fields($orb, ['id', 'name', 'provider', 'device', 'runtime', 'model', 'repository_path', 'health', 'health_reason', 'health_checked_at', 'heartbeat_at', 'current_task_id', 'reserved_attempt', 'reserved_at', 'revoked_at', 'revoked_reason', 'created_at', 'updated_at'])));
         }
 
         return $records;
@@ -361,6 +365,36 @@ class ReadFactoryRecords
 
         // Error 1 is EPERM: the process exists and belongs to another user.
         return posix_kill($pid, 0) || posix_get_last_error() === 1;
+    }
+
+    /**
+     * The named fields of a saved row. A date column is read as it is stored, so a damaged value
+     * such as "not-a-date" reaches the projection as that string instead of failing the date cast.
+     *
+     * @param  list<string>  $fields
+     * @return array<string, mixed>
+     */
+    private function fields(Model $model, array $fields): array
+    {
+        $values = [];
+        foreach ($fields as $field) {
+            $values[$field] = str_ends_with($field, '_at') ? $model->getRawOriginal($field) : $model->getAttribute($field);
+        }
+
+        return $values;
+    }
+
+    /**
+     * Why ReadTaskAttempts refuses another attempt of the task, or null when it may have one.
+     * A rule that cannot be read refuses, as a claim would fail.
+     */
+    private function attemptRefusal(Task $task): ?string
+    {
+        try {
+            return $this->attempts->handle($task)['refusal']?->value;
+        } catch (Throwable) {
+            return 'ATTEMPT_RULE_UNREADABLE';
+        }
     }
 
     /**

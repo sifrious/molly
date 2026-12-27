@@ -390,6 +390,14 @@ final class FactoryRoster
 
     private static function ms(mixed $time): ?int
     {
-        return is_string($time) && $time !== '' ? (int) (new DateTimeImmutable($time))->format('Uv') : null;
+        if (! is_string($time) || $time === '') {
+            return null;
+        }
+
+        try {
+            return (int) (new DateTimeImmutable($time))->format('Uv');
+        } catch (\Exception) {
+            return null;
+        }
     }
 }

@@ -149,8 +149,8 @@ final class LoopSteps
                 'action' => $next['action'] ?? null,
                 'step' => $next['step'] ?? null,
                 'why' => $next['reason']['why'] ?? $next['cause'] ?? $next['ending'] ?? null,
-                'missing' => array_values(array_filter([...($next['reason']['missing'] ?? []), ...($next['missing'] ?? [])], is_array(...))),
-                'questions' => array_values(array_filter($next['questions'] ?? [], is_array(...))),
+                'missing' => array_values(array_filter([...self::list($next['reason']['missing'] ?? null), ...self::list($next['missing'] ?? [])], is_array(...))),
+                'questions' => array_values(array_filter(self::list($next['questions'] ?? null), is_array(...))),
                 'known' => $next['known'] ?? null,
             ],
             'mayAct' => $decision === 'current' && is_bool($result['document']['may_act'] ?? null) ? $result['document']['may_act'] : null,
@@ -182,7 +182,7 @@ final class LoopSteps
         }
 
         $step = self::STEPS[$at];
-        $missing = array_filter([...($next['reason']['missing'] ?? []), ...($next['missing'] ?? [])], is_array(...));
+        $missing = array_filter([...self::list($next['reason']['missing'] ?? null), ...self::list($next['missing'] ?? [])], is_array(...));
         $lacks = implode('; ', array_map(fn (array $one): string => ($one['field'] ?? 'field').': '.($one['why'] ?? 'missing'), $missing));
         $refused = (($next['reason']['why'] ?? null) === 'refused' || (($next['action'] ?? null) === 'ask_person' && $missing !== [])) && $steps[$step]['state'] === 'handed_over';
         if ($refused) {
@@ -246,5 +246,11 @@ final class LoopSteps
             $source === 'unbound' => 'The journal has no loop_bound entry, so the run did not check itself against loop.json.',
             default => 'The steps are as the stored facilitator answer left them.',
         };
+    }
+
+    /** A stored list, or an empty one when the value is missing or is not a list. */
+    private static function list(mixed $value): array
+    {
+        return is_array($value) ? $value : [];
     }
 }

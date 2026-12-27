@@ -319,3 +319,19 @@ it('reads no result past a damaged journal line', function () {
         ->and($evidence['tarpit']['counts']['passed'])->toBe(0)
         ->and($evidence['retrieval']['status'])->toBe('missing');
 });
+
+it('reads a loop result whose next.missing is not a list without failing', function (mixed $missing) {
+    $loop = loopStepsOf('evi-3-refused', function (array $documents) use ($missing): array {
+        $documents['loop-result.json']['document']['next']['missing'] = $missing;
+        $documents['loop-result.json']['document']['next']['reason']['missing'] = $missing;
+
+        return $documents;
+    });
+
+    expect($loop['next']['missing'])->toBe([])
+        ->and($loop['byStep']['evidence']['state'])->toBeString();
+})->with([
+    'a string' => ['control'],
+    'a number' => [3],
+    'null' => [null],
+]);
