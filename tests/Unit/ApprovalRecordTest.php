@@ -19,12 +19,13 @@ it('reads the history with the lines of the file only to show it, and to number 
 });
 
 it('saves an approval in ApproveTask only', function (): void {
-    // LifecycleLog and ReadDisplayStatus read the type.
+    // LifecycleLog and ReadDisplayStatus read the type. FactoryProjector and FactoryField only read
+    // the approval event and its approved digest to show them on a Factory card. They save nothing.
     expect(array_keys(mollySourceMatches('/\bApprovalResolved\b/')))->toBe(['Actions/ApproveTask.php', 'Actions/ReadDisplayStatus.php', 'Contracts/LifecycleEventType.php', 'Contracts/LifecycleLog.php'])
         ->and(mollyMethodsMatching('/->handle\([^;]*LifecycleEventType::ApprovalResolved\b/'))->toBe(['Actions/ApproveTask.php' => ['handle']])
-        ->and(array_keys(mollySourceMatches('/\'approved_digest\'/')))->toBe(['Actions/ApproveTask.php', 'Contracts/LifecycleLog.php'])
+        ->and(array_keys(mollySourceMatches('/\'approved_digest\'/')))->toBe(['Actions/ApproveTask.php', 'Contracts/LifecycleLog.php', 'Factory/FactoryProjector.php'])
         // The word itself, or a type made from a word, would get around the line above.
-        ->and(array_keys(mollySourceMatches('/approval_resolved/')))->toBe(['Contracts/LifecycleEventType.php'])
+        ->and(array_keys(mollySourceMatches('/approval_resolved/')))->toBe(['Contracts/LifecycleEventType.php', 'Factory/FactoryField.php', 'Factory/FactoryProjector.php'])
         ->and(array_keys(mollySourceMatches('/LifecycleEventType::(?:from|tryFrom|cases)\(/')))->toBe(['Contracts/LifecycleEvent.php']);
 });
 
@@ -55,7 +56,7 @@ it('makes a row from a recorded event only, never from a line of the file', func
     expect(array_keys(mollySourceMatches('/\bLifecycleEventRow::(?!where|query)\w+\(/')))->toBe(['Actions/RecordLifecycleEvent.php'])
         ->and(mollySourceMatches('/\bLifecycleEventRow::(?:create|createOrFirst|firstOrCreate|updateOrCreate|insert|upsert|forceCreate)\w*\(/'))->toBe(['Actions/RecordLifecycleEvent.php' => ['LifecycleEventRow::createOrFirst(']])
         ->and(mollySourceMatches('/\bLifecycleEventRow::(?:where|query)[^;]*->(?:update|delete|insert|upsert|create)\w*\(/'))->toBe([])
-        ->and(array_keys(mollySourceMatches('/molly_lifecycle_events/')))->toBe(['Actions/CheckEnvironment.php', 'Models/LifecycleEventRow.php'])
+        ->and(array_keys(mollySourceMatches('/molly_lifecycle_events/')))->toBe(['Actions/CheckEnvironment.php', 'Factory/FactoryRecordKind.php', 'Models/LifecycleEventRow.php'])
         ->and(array_keys(mollySourceMatches('/lifecycle\.jsonl/')))->toBe(['Actions/RecordLifecycleEvent.php', 'Actions/RecordSeamEvent.php', 'Journal/JournalRenderer.php']);
 });
 

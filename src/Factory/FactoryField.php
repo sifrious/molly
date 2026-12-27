@@ -116,7 +116,7 @@ enum FactoryField: string
                 new Source($loop, Kind::LoopJournalLine, 'result_sha256', Source::OPTIONAL, 'The run has no checked result and is not shown as verified.', ['phase' => 'result', 'command' => 'verify']),
             ],
             self::HumanDecision => [
-                new Source($task, Kind::LifecycleEvent, 'type', Source::OPTIONAL, 'Nobody was asked to approve the change.', ['type' => 'approval_requested']),
+                new Source($task, Kind::LifecycleEvent, 'payload.approved_digest', Source::OPTIONAL, 'Nobody approved the change.', ['type' => 'approval_resolved']),
                 new Source($task, Kind::Decision, 'choice', Source::MANY, 'Nobody decided about the item in the inbox.'),
                 new Source($loop, Kind::Decision, 'choice', Source::MANY, 'Nobody decided about the run in the inbox.'),
             ],

@@ -130,7 +130,7 @@ The Factory checks the order and the chain of a journal. It does not check the d
 - **Order.** Cards are ordered by state, then by the newest change, then by key. Events are ordered by `sequence`, journal lines by their line number, and runs by `created_at` and then `id`.
 - **Counts.** The counts are the cards of the workspace in scope, by state. They always add up to the number of cards shown.
 - **Cursor.** A snapshot names the highest `sequence` it read, the number of records and the digest of the set. A card names the last `sequence` or `seq` of its own records.
-- **Artifacts.** A card names the protected test, each verification receipt, the diff, the evidence pack and the loop document by digest and revision.
+- **Artifacts.** A card names the protected test, each verification receipt, the diff, the approved files, the evidence pack and the loop document by digest and revision.
 - **Records without a card.** A run or an event that names a task that is not saved, and a lease without a journal, are counted in the problems of the snapshot.
 
 A saved run without a task, a plan and a Linear ticket in review have no card. They stay on the Tasks, Plans and Needs you pages.

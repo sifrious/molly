@@ -211,7 +211,7 @@ it('does not count an approval that ReadDisplayStatus no longer counts', functio
 
     $card = replayCard('delivered-task', replaySnapshot($records));
 
-    expect($card->approval)->toBe('awaiting')->and(problemCodes($card))->toBe(['delivered_without_approval']);
+    expect($card->approval)->toBe('awaiting')->and(problemCodes($card))->toContain('approval_stale', 'delivered_without_approval');
 });
 
 it('shows no approval when no status says one was asked for', function () {

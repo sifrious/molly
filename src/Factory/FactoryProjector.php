@@ -364,6 +364,11 @@ final class FactoryProjector
             default => null,
         };
 
+        if ($approval === 'awaiting' && array_filter($events, fn (array $event): bool => $event['type'] === 'approval_resolved') !== []) {
+            // An approval is on record, but ReadDisplayStatus no longer counts it for the files as they are now.
+            $problems[] = self::problem('approval_stale', 'An approval is on record, but the files changed since or could not be read. It does not count.');
+        }
+
         return [$approval, $delivery];
     }
 
@@ -388,6 +393,11 @@ final class FactoryProjector
         }
         if (($report['diff']['status'] ?? null) === 'captured' && is_string($report['diff']['id'] ?? null)) {
             $artifacts[] = ['kind' => 'diff', 'ref' => $run['id'] ?? null, 'digest' => $report['diff']['id'], 'revision' => $revision];
+        }
+        foreach ($events as $event) {
+            if ($event['type'] === 'approval_resolved' && is_string($event['payload']['approved_digest'] ?? null)) {
+                $artifacts[] = ['kind' => 'approved_files', 'ref' => $event['event_id'], 'digest' => $event['payload']['approved_digest'], 'revision' => $revision];
+            }
         }
 
         return $artifacts;
@@ -623,8 +633,7 @@ final class FactoryProjector
     {
         $error = is_string($report['error'] ?? null) ? $report['error'] : '';
 
-        // Every error code that starts with RUN_ says the run itself ended early, whoever wrote it.
-        return is_array($report['recovery'] ?? null) || str_starts_with($error, 'RUN_');
+        return is_array($report['recovery'] ?? null) || str_starts_with($error, 'RUN_ABANDONED') || str_starts_with($error, 'RUN_INTERRUPTED');
     }
 
     private static function holder(mixed $holder): ?string

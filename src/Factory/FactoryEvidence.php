@@ -2,6 +2,8 @@
 
 namespace Sifrious\Molly\Factory;
 
+use Sifrious\Molly\Verification\AttemptEvidence;
+
 /**
  * The engineering evidence of one card, from the records of its latest run: which checks apply,
  * the seven Tarpit checks, the Clever measurements before and after, the framework documents and
@@ -83,8 +85,8 @@ final class FactoryEvidence
                     ]],
                     'blockers' => array_values(array_filter($report['completion_blockers'] ?? [], is_string(...))),
                     'uncertainty' => [],
-                    // Every whole number the verifier saved, by the name it saved it under.
-                    'counts' => array_filter(array_diff_key($verification, ['exit_code' => true]), is_int(...)),
+                    // AttemptEvidence::counts is the one way to pick the counts out of a report.
+                    'counts' => AttemptEvidence::counts($verification),
                 ],
                 'protected' => is_array($report['protected_test'] ?? null)
                     ? [['path' => $report['protected_test']['path'] ?? null, 'digest' => $report['protected_test']['digest'] ?? null]]
