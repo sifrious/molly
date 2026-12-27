@@ -77,6 +77,49 @@ class ReadFactoryRecords
         return Run::query()->find($runId)?->report ?? [];
     }
 
+    /**
+     * The approved lock of the Pest test of one saved task, as Task::testLock() describes it.
+     *
+     * @return array<string, mixed>|null
+     */
+    public function testLock(string $taskId): ?array
+    {
+        return Task::query()->find($taskId)?->testLock();
+    }
+
+    /**
+     * The evidence pack a molly-core run froze, read from its run folder. The journal entry names
+     * the file and its SHA-256. Only a file named like view::evidence_pack_file() names it, inside
+     * the run folder and not behind a link, is read. A file with other bytes than the journal
+     * recorded is not used.
+     *
+     * @param  array<string, mixed>  $entry  the evidence_pack_frozen entry of the journal
+     * @return array{status: string, reason: string|null, pack: array<string, mixed>|null}
+     */
+    public function evidencePack(string $directory, array $entry): array
+    {
+        $file = $entry['file'] ?? null;
+        if (! is_string($file) || preg_match('#\Awork/evidence-pack-e[0-9]{1,9}\.v2\.json\z#', $file) !== 1) {
+            return ['status' => 'refused', 'reason' => 'The journal names a pack file outside work/ of the run folder. It was not read.', 'pack' => null];
+        }
+
+        $root = realpath($directory);
+        $path = realpath($directory.'/'.$file);
+        if ($root === false || $path === false || is_link($directory.'/'.$file) || ! str_starts_with($path, $root.DIRECTORY_SEPARATOR) || ! is_file($path)) {
+            return ['status' => 'missing', 'reason' => 'The pack file '.$file.' is not in the run folder.', 'pack' => null];
+        }
+
+        $bytes = (string) @file_get_contents($path);
+        if (hash('sha256', $bytes) !== ($entry['canonical_bytes_sha256'] ?? null)) {
+            return ['status' => 'stale', 'reason' => 'The pack file changed after the run froze it. Its contents are not shown.', 'pack' => null];
+        }
+        $pack = json_decode($bytes, true);
+
+        return is_array($pack)
+            ? ['status' => 'frozen', 'reason' => null, 'pack' => $pack]
+            : ['status' => 'missing', 'reason' => 'The pack file is not JSON.', 'pack' => null];
+    }
+
     /** @return list<FactoryRecord> */
     private function saved(): array
     {
@@ -150,12 +193,51 @@ class ReadFactoryRecords
                 $bytes = is_file($directory.'/'.$name) && ! is_link($directory.'/'.$name) ? @file_get_contents($directory.'/'.$name) : false;
                 $document = is_string($bytes) ? json_decode($bytes, true) : null;
                 if (is_array($document)) {
-                    $records[] = new FactoryRecord(Kind::LoopDocument, ['run_id' => $id, 'name' => $name, 'sha256' => hash('sha256', $bytes), 'document' => $document]);
+                    $records[] = new FactoryRecord(Kind::LoopDocument, [
+                        'run_id' => $id,
+                        'name' => $name,
+                        'sha256' => hash('sha256', $bytes),
+                        'document' => $document,
+                        'record_digests' => $name === 'loop.json' ? self::recordDigests($bytes) : [],
+                    ]);
                 }
             }
         }
 
         return $records;
+    }
+
+    /**
+     * The digest of each handed-over record of a loop document, by the place of its entry, as
+     * crates/molly-loop/src/digest.rs works it out: the SHA-256 of the record as JSON with sorted
+     * keys. An entry that hands over nothing has no digest.
+     *
+     * @return array<int, string>
+     */
+    public static function recordDigests(string $bytes): array
+    {
+        // Objects stay objects, so an empty object is not written back as an empty list.
+        $entries = json_decode($bytes)?->run?->entries ?? null;
+        $digests = [];
+        foreach (is_array($entries) ? $entries : [] as $index => $entry) {
+            if (($entry->entry ?? null) === 'handoff' && is_object($entry->record ?? null)) {
+                $digests[$index] = hash('sha256', json_encode(self::sortedKeys($entry->record), JSON_UNESCAPED_SLASHES | JSON_UNESCAPED_UNICODE | JSON_PRESERVE_ZERO_FRACTION));
+            }
+        }
+
+        return $digests;
+    }
+
+    private static function sortedKeys(mixed $value): mixed
+    {
+        if (is_object($value)) {
+            $pairs = get_object_vars($value);
+            ksort($pairs, SORT_STRING);
+
+            return (object) array_map(self::sortedKeys(...), $pairs);
+        }
+
+        return is_array($value) ? array_map(self::sortedKeys(...), $value) : $value;
     }
 
     /**

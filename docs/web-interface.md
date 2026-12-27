@@ -122,6 +122,16 @@ The page only reads. It starts no worker, claims no task, renews no lease and re
 - On a narrow screen the four lanes become tabs. The arrow keys, Home and End move between tabs.
 - Without JavaScript, the page lists the same cards by state, and each card links to a page with its evidence.
 
+The page of a card also shows:
+
+- **Loop steps.** The twelve steps of a molly-core run, each as accepted, refused, returned, stale, not needed, stopped, not executed or handed over, with what the facilitator says next and the open questions. The page shows no percentage and no timer. It needs `loop.json` and `loop-result.json` in the run folder. Without them it says which one is missing.
+- **Tarpit review.** All seven checks with the status each record holds. A skipped check is shown as skipped and is never counted as passed.
+- **Clever measurements.** Each metric before and after the change, with its unit when the metric names one, and the limitations of each probe. A measurement that was not taken says so.
+- **Framework documents and graph retrieval.** The package version of `composer.lock` the documents belong to, the status of each graph, the retrieval budget, what was selected and what was left out. Missing documents are named.
+- **Locked test and verification.** The RED run of the locked test, who locked it, each GREEN command with its exit status, and the protected files by digest.
+
+When a record changes after the run, the page marks what depended on it as stale. Secrets are masked. A card links to its task page, its run page, Status and Loop Studio.
+
 Send `Accept: application/json` to `/molly/factory/tasks/{task}` to get the card as JSON.
 
 [The Factory read contract](factory-contract.md) names each record and field the board reads and what it shows when one is missing. No record has a category at this commit, so no card shows one.

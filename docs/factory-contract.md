@@ -172,6 +172,50 @@ A queued card lists why the scheduler leaves it where it is:
 
 A question for a person is never a blocker. It makes the card `needs_you`.
 
+## The loop steps and the evidence of a card
+
+The page of a card reads more than the board does: the whole report of the latest run, the loop documents of the run folder, and the frozen evidence pack. `Sifrious\Molly\Factory\LoopSteps` and `Sifrious\Molly\Factory\FactoryEvidence` work both out. Neither reads a clock or estimates progress.
+
+### The twelve steps
+
+The steps are `hypothesis`, `evidence`, `statement`, `inventory`, `fix`, `system_check`, `plan_comparison`, `drafts`, `publish`, `monitor`, `compare` and `follow_up`. Their records are the entries of `loop.json`, which is the `{run, texts}` document that `molly-core run --loop` read. What the facilitator decided is in `loop-result.json`. The Factory never decides which step runs next. It shows the stored answer.
+
+| State | When |
+| --- | --- |
+| `accepted` | The step handed over a record, and the stored facilitator answer names a later step or says the run finished. |
+| `refused` | The stored answer names this step with the reason `refused`, or asks a person for what its record lacks. The missing fields are listed. |
+| `returned` | A `need_context` or `challenge` entry cites the digest of its record, or a person answered a question the plan depends on. |
+| `stale` | An earlier record changed or was sent back after this one, or `loop.json` no longer has the digest of the `loop_bound` journal entry. |
+| `not_needed` | A `not_needed` entry skips the step, with its reason. |
+| `stopped` | A `stopped` entry ends the step, with its cause. |
+| `not_executed` | No entry names the step. |
+| `handed_over` | The step handed over a record, and no stored answer says whether it was accepted. |
+
+A saved task runs no loop, so its twelve steps are `not_executed` and the page says why. A stored answer whose `loop_sha256` is not the SHA-256 of `loop.json` is not used. The digest of a record is the SHA-256 of its JSON with sorted keys, as `crates/molly-loop/src/digest.rs` has it.
+
+### The evidence
+
+| Evidence | Saved task | molly-core run |
+| --- | --- | --- |
+| Checks that apply | `report.verification_outcomes`: the policy and state of each verifier, Tarpit among them | Whether the journal has an `intent` or a `result` of `verify`, `tarpit_baseline`, `tarpit_delta` and `route` |
+| The seven Tarpit checks | `report.review.checks` A to G | `result.review.checks` of the `tarpit_delta` result |
+| Clever measurements | `report.complexity_before` and `report.complexity_after` | The measurements of the `tarpit_baseline` and `tarpit_delta` results, when they hold any |
+| Framework documents | Not recorded | `sources.framework` of the frozen pack: the package version of `composer.lock`, the documents revision and the manifest digest |
+| Graph retrieval | Not recorded | The frozen pack: the status of the framework, application and work graphs and of each registered resource, the budget, each selected item by digest and revision, and each item left out with its reason |
+| Reusable structures | Not recorded | The items of the pack whose kind names a reusable structure, a seam or scaffolding |
+| Locked RED test | `test_lock` of `molly_tasks.source` with its `red_baseline` | The `test_locked`, `red_proven` and `red_not_proven` journal phases, and `test_contract` of `task.json` |
+| GREEN verification | `report.verification`: the command, the exit status and the Pest counts | Each command of the `verify` result with its own exit status |
+| Protected files | `report.protected_test` with its digest | `protected` of `task.json` with the digests of `test_contract` |
+| Review findings | `report.review.findings` | `result.review.findings` of the `tarpit_delta` result |
+
+A Tarpit check is shown as `passed`, `failed`, `skipped`, `refused`, `stale`, `missing` or `not_executed`. Only the recorded status `clean` is `passed`. A skipped or refused check, a check the record does not name and a review that did not run are each shown as what they are, and the seven counts are listed side by side and never added into a score. On a card with stale evidence every passed or failed check is `stale`, with what it was.
+
+A Clever metric has a row with its value before, its value after and the difference. The unit is the one the metric names in its own name, such as `added_lines`. A metric that names none says "Not recorded". A probe that was skipped, and a side with no measurement, are shown as that. The limitations of each probe are listed below it.
+
+The pack file is read only when the journal names it as `work/evidence-pack-e<epoch>.v2.json`, it is a regular file inside the run folder, and its bytes have the SHA-256 the `evidence_pack_frozen` entry recorded. A changed file is `stale` and none of its items are shown. Any other name is refused and never opened.
+
+Everything a run wrote passes through `Sifrious\Molly\Redaction\SecretRedactor` with the `.env` of the workspace. When that file exists and cannot be read, the page shows no event, no step and no evidence of the card.
+
 ## Parity with earlier work
 
 | Ticket | What it gave | State at this commit | What the Factory does |
@@ -188,4 +232,7 @@ Gaps that follow from this:
 - A molly-core run has no queue, no pull request record and no merge record.
 - `molly-core run --loop` does not copy its loop document into the run folder. The journal keeps its digest in the `loop_bound` entry. The Factory reads `loop.json` only when the caller stored it in the run folder, and compares the digest.
 - No record has a category.
+- A saved task records no evidence pack, so its framework documents and graph retrieval are shown as not recorded.
+- `molly-core loop next` is not called. A run folder without `loop-result.json` shows its records as handed over, and no step as accepted.
+- No record measures the memory a worker uses.
 - The liveness of a molly-core lease depends on a process ID, which only the reader can check. The reader saves the answer in the `loop_lease` record as `process_alive`.

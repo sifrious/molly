@@ -6,6 +6,7 @@ use Illuminate\Support\Carbon;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\File;
 use Illuminate\Support\Facades\Schema;
+use Sifrious\Molly\Actions\ReadFactoryRecords;
 use Sifrious\Molly\Factory\FactoryRecord;
 use Sifrious\Molly\Factory\FactoryRecordKind;
 use Sifrious\Molly\NeedsYou\Decisions;
@@ -36,8 +37,20 @@ final class FactoryFixture
         $fixture = self::read($name);
         $records = array_map(FactoryRecord::fromArray(...), $fixture['records']);
         foreach ($fixture['journals'] ?? [] as $runId => $entries) {
-            foreach (self::journalLines($entries) as $line => [$raw, $complete]) {
+            foreach (self::journalLines(self::bound($fixture, $runId, $entries)) as $line => [$raw, $complete]) {
                 $records[] = new FactoryRecord(FactoryRecordKind::LoopJournalLine, ['run_id' => $runId, 'line' => $line, 'raw' => $raw, 'complete' => $complete]);
+            }
+        }
+        foreach ($fixture['documents'] ?? [] as $runId => $documents) {
+            foreach (array_keys($documents) as $name) {
+                $bytes = self::documentBytes($fixture, $runId, $name);
+                $records[] = new FactoryRecord(FactoryRecordKind::LoopDocument, [
+                    'run_id' => $runId,
+                    'name' => $name,
+                    'sha256' => hash('sha256', $bytes),
+                    'document' => json_decode($bytes, true),
+                    'record_digests' => $name === 'loop.json' ? ReadFactoryRecords::recordDigests($bytes) : [],
+                ]);
             }
         }
 
@@ -98,6 +111,15 @@ final class FactoryFixture
                 File::put($directory.'/'.$data['name'], json_encode($data['document'], JSON_THROW_ON_ERROR));
             }
         }
+        foreach ($fixture['documents'] ?? [] as $runId => $documents) {
+            foreach (array_keys($documents) as $document) {
+                File::put($root.'/'.$runId.'/'.$document, self::documentBytes($fixture, $runId, $document));
+            }
+        }
+        foreach (array_keys($fixture['packs'] ?? []) as $runId) {
+            File::ensureDirectoryExists($root.'/'.$runId.'/work');
+            File::put($root.'/'.$runId.'/work/evidence-pack-e1.v2.json', self::packBytes($fixture, $runId));
+        }
     }
 
     /** Save the inbox decisions of a fixture in decisions.jsonl of the Molly home folder. */
@@ -113,11 +135,56 @@ final class FactoryFixture
         File::put(Decisions::path(), $lines);
     }
 
+    /**
+     * The bytes of loop.json or loop-result.json of one run. In a fixture, "@digest:N" stands for the
+     * digest of the record that entry N of loop.json hands over, and "@loop" for the SHA-256 of
+     * loop.json, because both are worked out from the bytes.
+     */
+    public static function documentBytes(array $fixture, string $runId, string $name): string
+    {
+        $loop = $fixture['documents'][$runId]['loop.json'] ?? null;
+        $loopBytes = '';
+        if ($loop !== null) {
+            $plain = json_encode($loop, JSON_THROW_ON_ERROR | JSON_UNESCAPED_SLASHES);
+            $digests = ReadFactoryRecords::recordDigests($plain);
+            $loopBytes = (string) preg_replace_callback('/@digest:(\d+)/', fn (array $match): string => $digests[(int) $match[1]] ?? 'no-such-record', $plain);
+        }
+        if ($name === 'loop.json') {
+            return $loopBytes;
+        }
+
+        return str_replace('@loop', hash('sha256', $loopBytes), json_encode($fixture['documents'][$runId][$name], JSON_THROW_ON_ERROR | JSON_UNESCAPED_SLASHES));
+    }
+
+    /** The bytes of the evidence pack file of one run. */
+    public static function packBytes(array $fixture, string $runId): string
+    {
+        return json_encode($fixture['packs'][$runId], JSON_THROW_ON_ERROR | JSON_UNESCAPED_SLASHES);
+    }
+
+    /**
+     * The journal entries of a run with "@loop" and "@pack" replaced by the SHA-256 of its loop.json
+     * and of its evidence pack file.
+     *
+     * @param  list<array<string, mixed>>  $entries
+     * @return list<array<string, mixed>>
+     */
+    private static function bound(array $fixture, string $runId, array $entries): array
+    {
+        $replace = [
+            '@loop' => isset($fixture['documents'][$runId]['loop.json']) ? hash('sha256', self::documentBytes($fixture, $runId, 'loop.json')) : '@loop',
+            '@pack' => isset($fixture['packs'][$runId]) ? hash('sha256', self::packBytes($fixture, $runId)) : '@pack',
+        ];
+
+        return array_map(fn (array $entry): array => array_map(fn (mixed $value): mixed => is_string($value) ? ($replace[$value] ?? $value) : $value, $entry), $entries);
+    }
+
     /** The journal of one run as the text of its journal.jsonl. */
     public static function journalText(string $name, string $runId): string
     {
+        $fixture = self::read($name);
         $text = '';
-        foreach (self::journalLines(self::read($name)['journals'][$runId]) as [$raw, $complete]) {
+        foreach (self::journalLines(self::bound($fixture, $runId, $fixture['journals'][$runId])) as [$raw, $complete]) {
             $text .= $raw.($complete ? "\n" : '');
         }
 

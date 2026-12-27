@@ -433,3 +433,13 @@ a.stat:hover, button.stat:hover { box-shadow: var(--shadow-card); }
 .factory-worker p { margin: 0; overflow-wrap: anywhere; }
 .factory-blocker { margin: 0; font-size: 12px; overflow-wrap: anywhere; }
 .factory-blocker .chip { border-color: var(--line); }
+.evidence-passed, .evidence-accepted, .evidence-frozen, .evidence-available, .evidence-PASS { --tone-fill: var(--aqua); --tone-text: #165050; --tone-edge: var(--teal-mid); }
+.evidence-failed, .evidence-refused, .evidence-FAIL, .evidence-invalid, .evidence-unauthorized { --tone-fill: var(--pop-tint); --tone-text: var(--pop-ink); --tone-edge: var(--pop); }
+.evidence-returned, .evidence-stale, .evidence-REVIEW_REQUIRED, .evidence-over_budget { --tone-fill: var(--gold); --tone-text: #165050; --tone-edge: var(--gold-deep); }
+.evidence-handed_over { --tone-fill: var(--blue); --tone-text: #165050; --tone-edge: var(--blue-deep); }
+.evidence-stopped { --tone-fill: var(--peach); --tone-text: #165050; --tone-edge: var(--peach-deep); }
+.chip[class*='evidence-'] { background: var(--tone-fill, var(--plate-2)); color: var(--tone-text, var(--soft)); border-color: var(--tone-edge, var(--muted)); }
+.chip.evidence-skipped, .chip.evidence-missing, .chip.evidence-not_executed, .chip.evidence-not_needed, .chip.evidence-not_recorded, .chip.evidence-unknown, .chip.evidence-stale, .chip.evidence-NOT_RUN { border-style: dashed; }
+.factory-probe { margin-bottom: 12px; }
+.factory-probe caption { text-align: left; padding: 7px 10px; font-weight: 600; }
+.factory-probe p, .factory-probe ul { margin: 6px 10px; }

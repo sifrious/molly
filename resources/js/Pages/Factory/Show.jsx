@@ -1,6 +1,7 @@
 import { Link, usePoll } from '@inertiajs/react';
 import { Heading, Page, Plate } from '../../ui';
 import { Digest, elapsed, FROM_BOARD, moment, StateChip } from '../../factory';
+import { Evidence, LoopSteps } from '../../factory-evidence';
 
 export default function FactoryTask({ card }) {
     usePoll(5000, { only: ['card'] });
@@ -95,6 +96,11 @@ export default function FactoryTask({ card }) {
                     </table>
                 </div>
             </section>
+
+            {card.loop && <LoopSteps loop={card.loop} />}
+            {card.evidence
+                ? <Evidence evidence={card.evidence} />
+                : <p className="notice" role="status">The .env file of this workspace cannot be read, so its secrets cannot be masked. The evidence of this card is not shown.</p>}
 
             <div className="columns">
                 <section aria-labelledby="delivery">

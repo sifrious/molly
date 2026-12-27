@@ -5,6 +5,7 @@ namespace Sifrious\Molly\Actions;
 use DateTimeImmutable;
 use Illuminate\Support\Str;
 use Sifrious\Molly\Factory\FactoryCard;
+use Sifrious\Molly\Factory\FactoryEvidence;
 use Sifrious\Molly\Factory\FactoryField;
 use Sifrious\Molly\Factory\FactoryProjector;
 use Sifrious\Molly\Factory\FactoryRecordKind as Kind;
@@ -12,6 +13,7 @@ use Sifrious\Molly\Factory\FactoryRecords;
 use Sifrious\Molly\Factory\FactoryState;
 use Sifrious\Molly\Factory\FactoryWorker;
 use Sifrious\Molly\Factory\LoopJournal;
+use Sifrious\Molly\Factory\LoopSteps;
 use Sifrious\Molly\Redaction\SecretRedactor;
 use Sifrious\Molly\Work\LoopRun;
 
@@ -28,6 +30,8 @@ class ReadFactory
         private ReadFactoryRecords $records,
         private FactoryProjector $projector,
         private SecretRedactor $redactor,
+        private LoopSteps $steps,
+        private FactoryEvidence $proof,
     ) {}
 
     /**
@@ -93,8 +97,9 @@ class ReadFactory
         }
 
         $state = $card->state;
+        $workspace = $this->workspacePath($card, $records);
 
-        return $this->redactor->value([
+        $shown = [
             ...$this->summary($card),
             'meaning' => $state->meaning(),
             'workspace' => $card->workspace,
@@ -110,10 +115,34 @@ class ReadFactory
             'artifacts' => $card->artifacts,
             'cursor' => $card->cursor,
             'events' => $this->events($card, $records),
+            ...$this->evidence($card, $records),
             'links' => $this->links($card),
             'observedAt' => $snapshot->observedAt,
             'boardUrl' => route('molly.factory', ['workspace' => $card->workspace]),
-        ]);
+        ];
+
+        $redacted = $this->secretsReadable($workspace) ? $this->redactor->value($shown, $workspace) : [];
+        if (! array_key_exists('id', $redacted)) {
+            // The .env of the workspace cannot be read, so its secrets cannot be masked. Nothing a run wrote is shown.
+            $redacted = $this->redactor->value([...$shown, 'events' => [], 'loop' => null, 'evidence' => null]);
+        }
+
+        return $redacted;
+    }
+
+    /**
+     * Whether the secrets of a workspace can be masked: it has no .env, or one that can be read.
+     * SecretRedactor reads an .env it cannot open as an empty one, so the page checks first.
+     */
+    private function secretsReadable(?string $workspace): bool
+    {
+        if ($workspace === null) {
+            return true;
+        }
+        $env = rtrim($workspace, '/').'/.env';
+        clearstatcache(true, $env);
+
+        return ! file_exists($env) && ! is_link($env) ? true : is_file($env) && ! is_link($env) && is_readable($env);
     }
 
     /**
@@ -156,6 +185,48 @@ class ReadFactory
             'updatedAt' => $card->updatedAt,
             'url' => route('molly.factory.tasks.show', $card->id()),
         ];
+    }
+
+    /**
+     * The loop steps and the engineering evidence of a card, from the records of its latest run.
+     * The whole run report and the frozen evidence pack are read here, for this card only.
+     *
+     * @return array{loop: array<string, mixed>, evidence: array<string, mixed>}
+     */
+    private function evidence(FactoryCard $card, FactoryRecords $records): array
+    {
+        if ($card->origin === FactoryField::ORIGIN_TASK) {
+            $steps = $this->steps->project([], null);
+
+            return [
+                'loop' => [...$steps, 'note' => 'A saved task does not run the twelve-step loop, so no step record exists. Its run page shows what each attempt did.'],
+                'evidence' => $this->proof->ofTask($card, $card->runId === null ? [] : $this->records->report($card->runId), $this->records->testLock($card->taskId)),
+            ];
+        }
+
+        $lines = array_values(array_filter($records->ofKind(Kind::LoopJournalLine), fn (array $line): bool => $line['run_id'] === $card->runId));
+        $journal = LoopJournal::read($lines);
+        $saved = collect($records->ofKind(Kind::LoopTask))->firstWhere('run_id', $card->runId) ?? [];
+        $documents = array_column(array_filter($records->ofKind(Kind::LoopDocument), fn (array $document): bool => $document['run_id'] === $card->runId), null, 'name');
+        $frozen = $journal->integrity === LoopJournal::CORRUPT ? null : $journal->last('evidence_pack_frozen');
+
+        return [
+            'loop' => $this->steps->project($documents, $journal->integrity === LoopJournal::CORRUPT ? null : $journal->last('loop_bound')),
+            'evidence' => $this->proof->ofLoop(
+                $card,
+                is_array($saved['task'] ?? null) ? $saved['task'] : [],
+                $journal,
+                $frozen === null ? null : $this->records->evidencePack((string) ($saved['directory'] ?? ''), $frozen),
+            ),
+        ];
+    }
+
+    /** The folder whose .env names the secrets to mask, for a saved task. A loop run names none. */
+    private function workspacePath(FactoryCard $card, FactoryRecords $records): ?string
+    {
+        $task = $card->origin === FactoryField::ORIGIN_TASK ? collect($records->ofKind(Kind::Task))->firstWhere('id', $card->taskId) : null;
+
+        return is_string($task['workspace'] ?? null) && is_dir($task['workspace']) ? $task['workspace'] : null;
     }
 
     /**
