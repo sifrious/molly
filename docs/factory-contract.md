@@ -119,6 +119,22 @@ The Factory fails closed. A record that cannot be read never counts as a pass.
 
 The Factory checks the order and the chain of a journal. It does not check the digest of a result or the key of a command, which `crates/molly-run/src/entry.rs` checks when molly-core reads the journal.
 
+## The projection
+
+`Sifrious\Molly\Factory\FactoryProjector::project()` takes a `FactoryRecords` set, the moment of the reading and an optional workspace, and returns a `FactorySnapshot`. It reads no file, no database and no clock, and it writes nothing. The same records and the same moment always give the same snapshot.
+
+- **One card per task and workspace.** The key of a card is the origin, the workspace and the task ID, such as `loop:../../orchard:orc-14-reply-shape`. A retry adds a run to the card. The same task ID in another workspace is another card.
+- **Runs are attempts.** A card lists every run, oldest first, each with its own ID. The latest run sets the state.
+- **Order.** Cards are ordered by state, then by the newest change, then by key. Events are ordered by `sequence`, journal lines by their line number, and runs by `created_at` and then `id`.
+- **Counts.** The counts are the cards of the workspace in scope, by state. They always add up to the number of cards shown.
+- **Cursor.** A snapshot names the highest `sequence` it read, the number of records and the digest of the set. A card names the last `sequence` or `seq` of its own records.
+- **Artifacts.** A card names the protected test, each verification receipt, the diff, the approved files, the evidence pack and the loop document by digest and revision.
+- **Records without a card.** A run or an event that names a task that is not saved, and a lease without a journal, are counted in the problems of the snapshot.
+
+A saved run without a task, a plan and a Linear ticket in review have no card. They stay on the Tasks, Plans and Needs you pages.
+
+`tests/Fixtures/factory/replay.json` holds two workspaces with every state. `tests/Unit/FactoryProjectorTest.php` replays its records one at a time, in three shuffled orders and with every record twice, and compares the result with the snapshot of one full reading.
+
 ## Parity with earlier work
 
 | Ticket | What it gave | State at this commit | What the Factory does |

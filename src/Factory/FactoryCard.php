@@ -1,0 +1,53 @@
+<?php
+
+namespace Sifrious\Molly\Factory;
+
+/**
+ * One card of the board: one task in one workspace. Its attempts are listed in `runs`, so a retry
+ * adds a run to the card and never a second card.
+ */
+final readonly class FactoryCard
+{
+    /**
+     * @param  string  $key  the origin, the workspace and the task ID, which never change
+     * @param  list<array<string, mixed>>  $runs  every attempt, oldest first
+     * @param  array<string, mixed>|null  $worker  the claim or lease that holds the work
+     * @param  array<string, mixed>|null  $decision  what a person last decided in the inbox
+     * @param  list<array<string, mixed>>  $delivery  pull request, merge and hub report receipts
+     * @param  list<array<string, mixed>>  $artifacts  each with kind, ref, digest and revision
+     * @param  list<array{code: string, text: string}>  $problems
+     */
+    public function __construct(
+        public string $key,
+        public string $origin,
+        public string $taskId,
+        public string $title,
+        public ?string $ticket,
+        public ?string $ticketStatus,
+        public string $workspace,
+        public string $workspaceLabel,
+        public FactoryState $state,
+        public string $reason,
+        public ?string $phase,
+        public ?int $attempt,
+        public ?string $runId,
+        public array $runs,
+        public ?array $worker,
+        public ?string $approval,
+        public ?array $decision,
+        public array $delivery,
+        public array $artifacts,
+        public array $problems,
+        public ?string $claimable,
+        public ?int $cursor,
+        public ?int $startedAt,
+        public ?int $endedAt,
+        public int $updatedAt,
+    ) {}
+
+    /** @return array<string, mixed> */
+    public function toArray(): array
+    {
+        return [...get_object_vars($this), 'state' => $this->state->value];
+    }
+}
