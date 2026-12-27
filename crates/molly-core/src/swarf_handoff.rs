@@ -952,41 +952,147 @@ pub fn parse_handoff(json_str: &str) -> Result<SwarfCommentHandoff, (String, Str
     Ok(handoff)
 }
 
-/// The state file for `key`, refused unless it stays directly inside `<state>/swarf-handoff`.
-/// The key must be an opaque id, the joined path must keep the directory as its parent, the
-/// directory must not be a link out of the state directory, and the file must not be a link.
-fn state_file(state_dir: &Path, key: &str) -> Result<PathBuf, Stop> {
+/// Check one entry of a sink without following a link. A link, even a dangling one, is refused
+/// with `code`, and so is an entry of the wrong kind: anything but a directory when `dir`, and
+/// anything but a regular file otherwise. A missing entry passes. Only `path` itself is checked,
+/// so a link above a sink root, such as `/tmp` on macOS, still resolves.
+fn check_sink_entry(path: &Path, dir: bool, code: &'static str) -> Result<(), Stop> {
+    // `components` drops a trailing `/` or `/.`, which would make the lookup follow a link.
+    let path: PathBuf = path.components().collect();
+    let kind = match fs::symlink_metadata(&path) {
+        Ok(meta) => meta.file_type(),
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => return Ok(()),
+        Err(e) => return Err(Stop::io(&format!("Checking '{}'", path.display()), e)),
+    };
+    if (dir && kind.is_dir()) || (!dir && kind.is_file()) {
+        return Ok(());
+    }
+    let found = if kind.is_symlink() {
+        "a symbolic link"
+    } else if dir {
+        "not a directory"
+    } else {
+        "not a regular file"
+    };
+    Err(Stop::new(
+        code,
+        format!(
+            "'{}' is {found}. A sink is written only as regular files in real directories under its root.",
+            path.display()
+        ),
+    ))
+}
+
+/// Check a directory of a sink with `check_sink_entry`. With `create`, a missing directory is
+/// made and checked again, so a link planted while it was made is refused too.
+fn sink_dir(path: &Path, code: &'static str, create: bool) -> Result<(), Stop> {
+    check_sink_entry(path, true, code)?;
+    if create {
+        fs::create_dir_all(path)
+            .map_err(|e| Stop::io(&format!("Creating '{}'", path.display()), e))?;
+        check_sink_entry(path, true, code)?;
+    }
+    Ok(())
+}
+
+/// The path `relative` under the sink `root`, after checking the root, each directory under it on
+/// the way, and the file itself. Directories above the root are not checked.
+fn sink_path(
+    root: &Path,
+    relative: &Path,
+    code: &'static str,
+    create: bool,
+) -> Result<PathBuf, Stop> {
+    let mut dir = root.to_path_buf();
+    sink_dir(&dir, code, create)?;
+    for part in relative.parent().into_iter().flat_map(Path::components) {
+        dir.push(part);
+        sink_dir(&dir, code, create)?;
+    }
+    let path = root.join(relative);
+    check_sink_entry(&path, false, code)?;
+    Ok(path)
+}
+
+/// A file that `finish` writes into a sink: the sink root, the path under it, the bytes, and the
+/// refusal code of the sink.
+struct SinkFile<'a> {
+    root: &'a Path,
+    relative: PathBuf,
+    bytes: Vec<u8>,
+    code: &'static str,
+}
+
+impl<'a> SinkFile<'a> {
+    /// A file to write, checked now, so `finish` refuses a link in any sink before it writes the
+    /// first file.
+    fn new(
+        root: &'a Path,
+        relative: impl Into<PathBuf>,
+        bytes: Vec<u8>,
+        code: &'static str,
+    ) -> Result<Self, Stop> {
+        let relative = relative.into();
+        sink_path(root, &relative, code, false)?;
+        Ok(Self {
+            root,
+            relative,
+            bytes,
+            code,
+        })
+    }
+
+    /// Write the file without following a link. The path is checked again, the bytes go to a new
+    /// temporary file beside it, and the temporary file is renamed over it. `create_new` never
+    /// opens an existing path, and `rename` replaces a link at the destination instead of
+    /// writing through it. The temporary file is removed when a step fails.
+    fn write(&self) -> Result<(), Stop> {
+        let path = sink_path(self.root, &self.relative, self.code, true)?;
+        let mut temporary = path.clone().into_os_string();
+        temporary.push(".tmp");
+        let temporary = PathBuf::from(temporary);
+        // A crashed run can leave the temporary file. Removing a link removes only the link.
+        let _ = fs::remove_file(&temporary);
+        fs::OpenOptions::new()
+            .write(true)
+            .create_new(true)
+            .open(&temporary)
+            .and_then(|mut file| file.write_all(&self.bytes))
+            .and_then(|()| fs::rename(&temporary, &path))
+            .map_err(|e| {
+                let _ = fs::remove_file(&temporary);
+                Stop::io(&format!("Writing '{}'", path.display()), e)
+            })
+    }
+}
+
+/// The state file of `key` under the state directory, `swarf-handoff/<key>.json`, refused unless
+/// the key is an opaque id and the joined path keeps `swarf-handoff` as its parent.
+fn state_relative(key: &str) -> Result<PathBuf, Stop> {
     if !is_state_key(key) {
         return Err(Stop::new(
             "invalid_idempotency_key",
             "The idempotency key must be an opaque id: letters, digits, '.', '_', ':' and '-', starting with a letter or digit, with no '..', path separator or NUL.",
         ));
     }
-    let escape = || {
-        Stop::new(
+    let dir = Path::new("swarf-handoff");
+    let name = format!("{key}.json");
+    let relative = dir.join(&name);
+    if relative.parent() != Some(dir)
+        || relative.file_name().and_then(|n| n.to_str()) != Some(name.as_str())
+    {
+        return Err(Stop::new(
             "state_path_escape",
             "The state record would resolve outside the state directory.",
-        )
-    };
-    let dir = state_dir.join("swarf-handoff");
-    let name = format!("{key}.json");
-    let path = dir.join(&name);
-    if path.parent() != Some(dir.as_path())
-        || path.file_name().and_then(|n| n.to_str()) != Some(name.as_str())
-    {
-        return Err(escape());
+        ));
     }
-    if dir.exists() {
-        let root = fs::canonicalize(state_dir).map_err(|e| Stop::io("Resolving state dir", e))?;
-        let real = fs::canonicalize(&dir).map_err(|e| Stop::io("Resolving state dir", e))?;
-        if real.parent() != Some(root.as_path()) {
-            return Err(escape());
-        }
-    }
-    if fs::symlink_metadata(&path).is_ok_and(|meta| meta.file_type().is_symlink()) {
-        return Err(escape());
-    }
-    Ok(path)
+    Ok(relative)
+}
+
+/// The state file for `key`, refused unless it stays directly inside `<state>/swarf-handoff` and
+/// the state directory, `swarf-handoff` and the file pass `check_sink_entry`.
+fn state_file(state_dir: &Path, key: &str) -> Result<PathBuf, Stop> {
+    sink_path(state_dir, &state_relative(key)?, "state_path_escape", false)
 }
 
 fn read_state(state_dir: &Path, key: &str) -> Result<Option<SwarfExecutionReturn>, Stop> {
@@ -1014,41 +1120,20 @@ fn read_state(state_dir: &Path, key: &str) -> Result<Option<SwarfExecutionReturn
     Ok(Some(record))
 }
 
-fn write_state(state_dir: &Path, record: &SwarfExecutionReturn) -> Result<(), Stop> {
-    // Refuse a bad key before any directory is created.
-    state_file(state_dir, &record.idempotency_key)?;
-    fs::create_dir_all(state_dir.join("swarf-handoff"))
-        .map_err(|e| Stop::io("Creating state dir", e))?;
-    let path = state_file(state_dir, &record.idempotency_key)?;
-    let text = serde_json::to_string_pretty(record).map_err(|e| Stop::io("Encoding state", e))?;
-    // A new file, then a rename: neither step follows a link planted at the destination.
-    let temporary = path.with_extension("json.tmp");
-    let _ = fs::remove_file(&temporary);
-    let mut file = fs::OpenOptions::new()
-        .write(true)
-        .create_new(true)
-        .open(&temporary)
-        .map_err(|e| Stop::io("Writing state", e))?;
-    file.write_all(text.as_bytes())
-        .map_err(|e| Stop::io("Writing state", e))?;
-    drop(file);
-    fs::rename(&temporary, &path).map_err(|e| Stop::io("Writing state", e))
-}
-
-fn write_outbox(outbox_dir: Option<&Path>, event: &OutboxEvent) -> Result<(), Stop> {
-    let Some(dir) = outbox_dir else {
-        return Ok(());
-    };
+fn outbox_sink_file<'a>(root: &'a Path, event: &OutboxEvent) -> Result<SinkFile<'a>, Stop> {
     if !is_event_id(&event.event_id) {
         return Err(Stop::new(
             "outbox_path_escape",
             "The outbox event id is not a Swarf event id.",
         ));
     }
-    fs::create_dir_all(dir).map_err(|e| Stop::io("Creating outbox dir", e))?;
-    let path = dir.join(format!("{}.json", event.event_id));
     let text = serde_json::to_string_pretty(event).map_err(|e| Stop::io("Encoding event", e))?;
-    fs::write(&path, text).map_err(|e| Stop::io("Writing outbox event", e))
+    SinkFile::new(
+        root,
+        format!("{}.json", event.event_id),
+        text.into_bytes(),
+        "outbox_path_escape",
+    )
 }
 
 fn bundle_screenshots(record: &SwarfExecutionReturn) -> Vec<&ScreenshotArtifact> {
@@ -1061,41 +1146,51 @@ fn bundle_screenshots(record: &SwarfExecutionReturn) -> Vec<&ScreenshotArtifact>
         .collect()
 }
 
-fn write_bundle(bundle_dir: Option<&Path>, record: &SwarfExecutionReturn) -> Result<(), Stop> {
-    let Some(dir) = bundle_dir else {
-        return Ok(());
-    };
-    fs::create_dir_all(dir).map_err(|e| Stop::io("Creating bundle dir", e))?;
-
+/// Add the bundle files of `record` to `files`, and return the screenshots of an earlier attempt
+/// that the record no longer names, for `finish` to remove.
+fn bundle_sink_files<'a>(
+    root: &'a Path,
+    record: &SwarfExecutionReturn,
+    files: &mut Vec<SinkFile<'a>>,
+) -> Result<Vec<PathBuf>, Stop> {
+    let code = "bundle_path_escape";
     let result_text =
         serde_json::to_string_pretty(record).map_err(|e| Stop::io("Encoding result", e))?;
-    fs::write(dir.join("result.json"), format!("{result_text}\n"))
-        .map_err(|e| Stop::io("Writing bundle result.json", e))?;
-    fs::write(
-        dir.join("transcript.jsonl"),
-        transcript_jsonl(&record.run_transcript)?,
-    )
-    .map_err(|e| Stop::io("Writing bundle transcript.jsonl", e))?;
+    files.push(SinkFile::new(
+        root,
+        "result.json",
+        format!("{result_text}\n").into_bytes(),
+        code,
+    )?);
+    files.push(SinkFile::new(
+        root,
+        "transcript.jsonl",
+        transcript_jsonl(&record.run_transcript)?.into_bytes(),
+        code,
+    )?);
     let outbox_text = serde_json::to_string_pretty(&record.outbox_event)
         .map_err(|e| Stop::io("Encoding event", e))?;
-    fs::write(dir.join("outbox-event.json"), format!("{outbox_text}\n"))
-        .map_err(|e| Stop::io("Writing bundle outbox-event.json", e))?;
+    files.push(SinkFile::new(
+        root,
+        "outbox-event.json",
+        format!("{outbox_text}\n").into_bytes(),
+        code,
+    )?);
 
-    let shot_dir = dir.join("screenshots");
-    let shots = bundle_screenshots(record);
     let mut kept = BTreeSet::new();
-    for shot in &shots {
+    for shot in bundle_screenshots(record) {
         if !is_screenshot_role(&shot.role) {
             return Err(Stop::new(
-                "bundle_path_escape",
+                code,
                 format!("Screenshot role '{}' is not a bundle file name.", shot.role),
             ));
         }
-        fs::create_dir_all(&shot_dir).map_err(|e| Stop::io("Creating screenshots dir", e))?;
         let name = format!("{}.png", shot.role);
-        let dest = shot_dir.join(&name);
+        let relative = Path::new("screenshots").join(&name);
         kept.insert(name);
-        // A copy already in the bundle stays when its bytes still match the record.
+        // A copy already in the bundle stays when its bytes still match the record. The copy is
+        // checked first, so a link there is refused and never read.
+        let dest = sink_path(root, &relative, code, false)?;
         if fs::read(&dest).is_ok_and(|bytes| sha256_hex(&bytes) == shot.sha256) {
             continue;
         }
@@ -1107,25 +1202,31 @@ fn write_bundle(bundle_dir: Option<&Path>, record: &SwarfExecutionReturn) -> Res
                 format!("Screenshot '{}' changed after it was verified.", shot.path),
             ));
         }
-        fs::write(&dest, bytes).map_err(|e| Stop::io("Writing bundle screenshot", e))?;
+        files.push(SinkFile::new(root, relative, bytes, code)?);
     }
-    // Drop screenshots of an earlier attempt that the record no longer names.
+
+    // Screenshots of an earlier attempt that the record no longer names. The directory and each
+    // entry are checked like any other part of the bundle, so a link is refused, not followed.
+    let shot_dir = root.join("screenshots");
+    sink_dir(&shot_dir, code, false)?;
+    let mut stale = Vec::new();
     if let Ok(entries) = fs::read_dir(&shot_dir) {
         for entry in entries.flatten() {
             let name = entry.file_name().to_string_lossy().into_owned();
-            let stale = name
+            let is_stale = name
                 .strip_suffix(".png")
                 .is_some_and(|role| is_screenshot_role(role) && !kept.contains(&name));
-            if stale {
-                let _ = fs::remove_file(entry.path());
+            if is_stale {
+                check_sink_entry(&entry.path(), false, code)?;
+                stale.push(entry.path());
             }
         }
     }
-
-    Ok(())
+    Ok(stale)
 }
 
-/// Seal `record`, write it to the sinks, and return it as the command's output.
+/// Seal `record`, write it to the sinks, and return it as the command's output. Every sink file is
+/// checked before the first one is written, so a refused link leaves canonical state untouched.
 fn finish(
     mut record: SwarfExecutionReturn,
     persist_state: bool,
@@ -1133,11 +1234,30 @@ fn finish(
     exit_code: u8,
 ) -> Result<(Value, u8), Stop> {
     seal(&mut record)?;
-    if persist_state && let Some(dir) = sinks.state {
-        write_state(dir, &record)?;
+    let mut files = Vec::new();
+    if persist_state && let Some(root) = sinks.state {
+        let text =
+            serde_json::to_string_pretty(&record).map_err(|e| Stop::io("Encoding state", e))?;
+        files.push(SinkFile::new(
+            root,
+            state_relative(&record.idempotency_key)?,
+            text.into_bytes(),
+            "state_path_escape",
+        )?);
     }
-    write_outbox(sinks.outbox, &record.outbox_event)?;
-    write_bundle(sinks.bundle, &record)?;
+    if let Some(root) = sinks.outbox {
+        files.push(outbox_sink_file(root, &record.outbox_event)?);
+    }
+    let stale = match sinks.bundle {
+        Some(root) => bundle_sink_files(root, &record, &mut files)?,
+        None => Vec::new(),
+    };
+    for file in &files {
+        file.write()?;
+    }
+    for path in stale {
+        let _ = fs::remove_file(path);
+    }
     let value = serde_json::to_value(&record).map_err(|e| Stop::io("Encoding record", e))?;
     Ok((value, exit_code))
 }
@@ -1228,12 +1348,12 @@ fn git(cwd: &Path, args: &[&str]) -> Option<String> {
 }
 
 /// The workspace gates: a Git checkout rooted at `--workspace`, `HEAD` at
-/// `project.base_revision`, every candidate file at its pinned digest, and, when
-/// `require_clean`, no change in the working tree.
+/// `project.base_revision`, every candidate file at its pinned digest, and, when `clean_because`
+/// gives the reason a clean tree is needed, no change in the working tree.
 fn gate_workspace(
     handoff: &SwarfCommentHandoff,
     workspace: Option<&Path>,
-    require_clean: bool,
+    clean_because: Option<&str>,
 ) -> Result<(), Refusal> {
     let Some(root) = workspace else {
         return Err((
@@ -1299,13 +1419,13 @@ fn gate_workspace(
         }
     }
 
-    if require_clean {
+    if let Some(why) = clean_because {
         let status = git(root, &["status", "--porcelain", "--untracked-files=all"]);
         if status.as_deref() != Some("") {
             return Err((
                 "workspace_dirty",
-                "The patch claims repo_clean=true, but the workspace has uncommitted or untracked changes.".to_owned(),
-                "Commit, remove or revert the changes git status lists, then verify again.",
+                format!("{why}, but the workspace has uncommitted, staged or untracked changes."),
+                "Commit, remove or revert the changes git status lists, then run the command again.",
             ));
         }
     }
@@ -1749,7 +1869,13 @@ fn intake(
         .and_then(|()| {
             pin_without_before(handoff, &found).map_or(Ok(()), |pin| Err(missing_before(pin)))
         })
-        .and_then(|()| gate_workspace(handoff, workspace, false));
+        .and_then(|()| {
+            gate_workspace(
+                handoff,
+                workspace,
+                Some("Intake needs a clean checkout of project.base_revision"),
+            )
+        });
     if let Err(refusal) = gates {
         refuse(
             &mut record,
@@ -1766,7 +1892,7 @@ fn intake(
         "pre_exec_gate",
         "verify_scope_and_workspace",
         "pass",
-        "Verified grant, confirmed scope, before screenshots, workspace HEAD, and workspace source digests.",
+        "Verified grant, confirmed scope, before screenshots, workspace HEAD, workspace source digests, and a clean working tree.",
         Vec::new(),
     );
     record.attempt = 1;
@@ -2005,7 +2131,10 @@ fn verify_return(
         return finish(record, known_run, sinks, 1);
     }
 
-    if let Err(refusal) = gate_workspace(handoff, workspace, patch.repo_clean) {
+    let claim = patch
+        .repo_clean
+        .then_some("The patch claims repo_clean=true");
+    if let Err(refusal) = gate_workspace(handoff, workspace, claim) {
         refuse(
             &mut record,
             "BLOCKED",

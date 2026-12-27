@@ -674,6 +674,274 @@ fn a_state_file_or_state_directory_that_is_a_link_is_refused() {
 }
 
 // ---------------------------------------------------------------------------------------------
+// QA round 2: the state, outbox and bundle sinks are never written through a link.
+// ---------------------------------------------------------------------------------------------
+
+/// The names and bytes of the files directly inside `dir`, sorted by name.
+#[cfg(unix)]
+fn snapshot(dir: &Path) -> Vec<(String, Vec<u8>)> {
+    let mut files: Vec<_> = fs::read_dir(dir)
+        .expect("read dir")
+        .map(|entry| {
+            let entry = entry.expect("dir entry");
+            let name = entry.file_name().to_string_lossy().into_owned();
+            (name, fs::read(entry.path()).expect("read file"))
+        })
+        .collect();
+    files.sort();
+    files
+}
+
+/// The names of the entries directly inside `dir`, sorted.
+fn names(dir: &Path) -> Vec<String> {
+    let mut names: Vec<_> = fs::read_dir(dir)
+        .expect("read dir")
+        .map(|entry| {
+            entry
+                .expect("dir entry")
+                .file_name()
+                .to_string_lossy()
+                .into_owned()
+        })
+        .collect();
+    names.sort();
+    names
+}
+
+/// Remove `path` whether it is a directory, a file or a link, without following a link.
+#[cfg(unix)]
+fn remove_entry(path: &Path) {
+    match fs::symlink_metadata(path) {
+        Ok(meta) if meta.is_dir() => fs::remove_dir_all(path).expect("remove dir"),
+        Ok(_) => fs::remove_file(path).expect("remove file"),
+        Err(_) => {}
+    }
+}
+
+#[cfg(unix)]
+impl Bench {
+    /// Empty the state, outbox and bundle sinks, so the next run starts from nothing.
+    fn clear_sinks(&self) {
+        for sink in [&self.state, &self.outbox, &self.bundle] {
+            remove_entry(sink);
+        }
+    }
+
+    /// The outbox event id of an accepted intake of `handoff`, from a run that writes no sink.
+    fn intake_event_id(&self, handoff: &Path) -> String {
+        let (code, json) = self.intake(handoff, "wB");
+        assert_eq!(code, 0, "{json}");
+        json["outbox_event"]["event_id"]
+            .as_str()
+            .expect("event id")
+            .to_owned()
+    }
+}
+
+#[cfg(unix)]
+#[test]
+fn a_bundle_file_that_is_a_link_is_refused_and_its_target_is_unchanged() {
+    use std::os::unix::fs::symlink;
+
+    let bench = Bench::new("bundle-file-link");
+    let handoff = bench.handoff();
+    let outside = bench.tmp.join("outside.txt");
+
+    for name in [
+        "result.json",
+        "transcript.jsonl",
+        "outbox-event.json",
+        "screenshots/before.png",
+    ] {
+        fs::write(&outside, "outside\n").unwrap();
+        let link = bench.bundle.join(name);
+        fs::create_dir_all(link.parent().unwrap()).unwrap();
+        symlink(&outside, &link).unwrap();
+
+        assert_refused(&bench.intake(&handoff, "wBsob"), "bundle_path_escape");
+        assert_eq!(fs::read_to_string(&outside).unwrap(), "outside\n", "{name}");
+        assert!(fs::symlink_metadata(&link).unwrap().is_symlink(), "{name}");
+        // Every sink is checked before the first write, so the state and outbox stay empty.
+        assert!(!bench.state_file(KEY).exists(), "{name}");
+        assert!(!bench.outbox.exists(), "{name}");
+
+        // Without the link the same intake writes the bundle, and the old target stays as it was.
+        fs::remove_file(&link).unwrap();
+        let (code, json) = bench.intake(&handoff, "wBsob");
+        assert_eq!(code, 0, "{name}: {json}");
+        assert!(fs::symlink_metadata(&link).unwrap().is_file(), "{name}");
+        assert_eq!(fs::read_to_string(&outside).unwrap(), "outside\n", "{name}");
+        bench.clear_sinks();
+    }
+
+    // A link where an earlier attempt's after.png was is refused, not removed or followed.
+    fs::create_dir_all(bench.bundle.join("screenshots")).unwrap();
+    symlink(&outside, bench.bundle.join("screenshots/after.png")).unwrap();
+    assert_refused(&bench.intake(&handoff, "wBb"), "bundle_path_escape");
+    assert_eq!(fs::read_to_string(&outside).unwrap(), "outside\n");
+    assert!(!bench.bundle.join("result.json").exists());
+}
+
+#[cfg(unix)]
+#[test]
+fn an_outbox_event_file_that_is_a_link_is_refused_and_its_target_is_unchanged() {
+    let bench = Bench::new("outbox-file-link");
+    let handoff = bench.handoff();
+    let event = bench.intake_event_id(&handoff);
+    let outside = bench.tmp.join("outside.json");
+    fs::write(&outside, "outside\n").unwrap();
+    fs::create_dir_all(&bench.outbox).unwrap();
+    let link = bench.outbox.join(format!("{event}.json"));
+    std::os::unix::fs::symlink(&outside, &link).unwrap();
+
+    assert_refused(&bench.intake(&handoff, "wBsob"), "outbox_path_escape");
+    assert_eq!(fs::read_to_string(&outside).unwrap(), "outside\n");
+    assert!(!bench.state_file(KEY).exists());
+    assert!(!bench.bundle.exists());
+
+    fs::remove_file(&link).unwrap();
+    let (code, json) = bench.intake(&handoff, "wBsob");
+    assert_eq!(code, 0, "{json}");
+    assert_eq!(json["outbox_event"]["event_id"], event.as_str());
+    assert!(fs::symlink_metadata(&link).unwrap().is_file());
+    assert_eq!(fs::read_to_string(&outside).unwrap(), "outside\n");
+}
+
+#[cfg(unix)]
+#[test]
+fn a_dangling_link_in_the_bundle_or_outbox_is_refused_and_its_target_is_not_created() {
+    use std::os::unix::fs::symlink;
+
+    let bench = Bench::new("dangling-link");
+    let handoff = bench.handoff();
+    let missing = bench.tmp.join("missing-target.json");
+
+    fs::create_dir_all(bench.bundle.join("screenshots")).unwrap();
+    for name in ["result.json", "screenshots/before.png"] {
+        let link = bench.bundle.join(name);
+        symlink(&missing, &link).unwrap();
+        assert_refused(&bench.intake(&handoff, "wBb"), "bundle_path_escape");
+        assert!(fs::symlink_metadata(&missing).is_err(), "{name}");
+        fs::remove_file(&link).unwrap();
+    }
+
+    let event = bench.intake_event_id(&handoff);
+    fs::create_dir_all(&bench.outbox).unwrap();
+    symlink(&missing, bench.outbox.join(format!("{event}.json"))).unwrap();
+    assert_refused(&bench.intake(&handoff, "wBo"), "outbox_path_escape");
+    assert!(fs::symlink_metadata(&missing).is_err());
+
+    // A dangling link as the sink root itself.
+    for (flag, root, code) in [
+        ("b", &bench.bundle, "bundle_path_escape"),
+        ("o", &bench.outbox, "outbox_path_escape"),
+        ("s", &bench.state, "state_path_escape"),
+    ] {
+        remove_entry(root);
+        symlink(&missing, root).unwrap();
+        assert_refused(&bench.intake(&handoff, &format!("wB{flag}")), code);
+        assert!(fs::symlink_metadata(&missing).is_err(), "{flag}");
+        remove_entry(root);
+    }
+}
+
+#[cfg(unix)]
+#[test]
+fn a_sink_directory_that_is_a_link_is_refused_and_nothing_is_written_through_it() {
+    use std::os::unix::fs::symlink;
+
+    let bench = Bench::new("sink-dir-link");
+    let handoff = bench.handoff();
+    let outside = bench.tmp.join("outside");
+
+    // <bundle>/screenshots links to a directory holding an after.png the record does not name: the
+    // stale-screenshot sweep must not remove it, and before.png must not be written next to it.
+    fs::create_dir_all(&outside).unwrap();
+    fs::write(outside.join("after.png"), "outside\n").unwrap();
+    fs::create_dir_all(&bench.bundle).unwrap();
+    symlink(&outside, bench.bundle.join("screenshots")).unwrap();
+    assert_refused(&bench.intake(&handoff, "wBsob"), "bundle_path_escape");
+    assert_eq!(
+        snapshot(&outside),
+        vec![("after.png".to_owned(), b"outside\n".to_vec())]
+    );
+    assert!(!bench.state_file(KEY).exists());
+    bench.clear_sinks();
+
+    // --bundle, --outbox and --state each a link to an empty directory outside the sink.
+    remove_entry(&outside);
+    fs::create_dir_all(&outside).unwrap();
+    for (flag, root, code) in [
+        ("b", &bench.bundle, "bundle_path_escape"),
+        ("o", &bench.outbox, "outbox_path_escape"),
+        ("s", &bench.state, "state_path_escape"),
+    ] {
+        symlink(&outside, root).unwrap();
+        assert_refused(&bench.intake(&handoff, &format!("wB{flag}")), code);
+        assert_eq!(fs::read_dir(&outside).unwrap().count(), 0, "{flag}");
+        // A trailing slash does not make the root a directory to follow.
+        let mut args = vec![
+            "swarf-handoff".to_owned(),
+            "intake".to_owned(),
+            "--input".to_owned(),
+            handoff.to_str().unwrap().to_owned(),
+        ];
+        args.extend(bench.options("wB"));
+        args.extend(bench.options(flag));
+        let with_slash = args.last_mut().unwrap();
+        with_slash.push('/');
+        assert_refused(&run_cli(&args), code);
+        assert_eq!(fs::read_dir(&outside).unwrap().count(), 0, "{flag}/");
+        fs::remove_file(root).unwrap();
+    }
+
+    // A stored run whose --state directory is later swapped for a link: every command refuses it,
+    // and the record behind the link keeps its status.
+    let (code, json) = bench.intake(&handoff, "wBs");
+    assert_eq!(code, 0, "{json}");
+    let moved = bench.tmp.join("moved-state");
+    fs::rename(&bench.state, &moved).unwrap();
+    symlink(&moved, &bench.state).unwrap();
+    let stored = fs::read(moved.join("swarf-handoff").join(format!("{KEY}.json"))).unwrap();
+    for action in ["interrupt", "cancel"] {
+        assert_refused(&bench.lifecycle(action, KEY, "s"), "state_path_escape");
+    }
+    assert_refused(
+        &bench.verify(&handoff, &bench.patch(), "wBAs"),
+        "state_path_escape",
+    );
+    assert_eq!(
+        fs::read(moved.join("swarf-handoff").join(format!("{KEY}.json"))).unwrap(),
+        stored
+    );
+}
+
+#[test]
+fn a_repeated_intake_rewrites_its_own_sink_files() {
+    let bench = Bench::new("sink-rewrite");
+    let handoff = bench.handoff();
+    for _ in 0..2 {
+        let (code, json) = bench.intake(&handoff, "wBob");
+        assert_eq!(code, 0, "{json}");
+    }
+    let (code, report) = bench.verify_bundle("b");
+    assert_eq!(code, 0, "{report}");
+    assert_eq!(report["status"], "valid", "{report}");
+
+    // The writes went through temporary files, and none is left behind.
+    for dir in [
+        bench.bundle.clone(),
+        bench.bundle.join("screenshots"),
+        bench.outbox.clone(),
+    ] {
+        for name in names(&dir) {
+            assert!(!name.ends_with(".tmp"), "{}/{name}", dir.display());
+        }
+    }
+    assert_eq!(names(&bench.outbox).len(), 1);
+}
+
+// ---------------------------------------------------------------------------------------------
 // Finding 3: scope comes from diff_text, not from touched_files.
 // ---------------------------------------------------------------------------------------------
 
@@ -1387,6 +1655,35 @@ fn a_dirty_workspace_fails_a_patch_that_claims_a_clean_repository() {
     let (code, json) = bench.verify(&handoff, &bench.patch(), "wBA");
     assert_eq!(code, 0, "{json}");
     assert_eq!(json["status"], "verified");
+}
+
+#[test]
+fn intake_refuses_a_dirty_workspace() {
+    let bench = Bench::new("ws-dirty-intake");
+    let handoff = bench.handoff();
+    let scratch = bench.ws.join("scratch.txt");
+
+    // An untracked file, then the same file staged.
+    fs::write(&scratch, "left behind\n").unwrap();
+    assert_refused(&bench.intake(&handoff, "wBs"), "workspace_dirty");
+    git(&bench.ws, &["add", "scratch.txt"]);
+    assert_refused(&bench.intake(&handoff, "wBs"), "workspace_dirty");
+    git(&bench.ws, &["reset", "-q", "--", "scratch.txt"]);
+    fs::remove_file(&scratch).unwrap();
+
+    // A modified tracked file that is not a pinned candidate.
+    fs::write(bench.ws.join(POLICY), "<?php // edited\n").unwrap();
+    assert_refused(&bench.intake(&handoff, "wBs"), "workspace_dirty");
+    assert!(
+        !bench.state_file(KEY).exists(),
+        "a refused intake is not stored"
+    );
+
+    // Clean again: accepted.
+    git(&bench.ws, &["checkout", "-q", "--", "."]);
+    let (code, json) = bench.intake(&handoff, "wBs");
+    assert_eq!(code, 0, "{json}");
+    assert_eq!(json["status"], "not_run");
 }
 
 // ---------------------------------------------------------------------------------------------

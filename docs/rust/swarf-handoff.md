@@ -38,7 +38,7 @@ A refusal that produced no run record prints `status: refused`, `refusal_code` a
 2. A handoff with `explicit_dispatch=false` or `execution_mode=attach_only` returns `attached_only` and runs no further gate.
 3. The grant must name `molly` or `merry_then_molly`, authorize writes, and list `allowed_files`. Each pin must have `source_revision` equal to `project.base_revision`, a confirmed scope of `usage` or `definition`, and a source candidate of that scope. Refusals: `executor_not_authorized`, `write_not_authorized`, `empty_allowed_files`, `stale_pin_revision`, `unresolved_write_scope`, `confirmed_scope_without_candidate`.
 4. Every pin with `image_available=true` needs a verified before PNG. Pass `--before-screenshot` once per capture. Refusal: `missing_screenshot_artifact`.
-5. `--workspace` must be the top level of a Git checkout whose `HEAD` is `project.base_revision`, and each candidate file must have its pinned sha256. Refusals: `workspace_required`, `workspace_not_git_repository`, `workspace_revision_mismatch`, `missing_source_file`, `source_digest_mismatch`.
+5. `--workspace` must be the top level of a Git checkout whose `HEAD` is `project.base_revision`, each candidate file must have its pinned sha256, and `git status --porcelain --untracked-files=all` must print nothing. An untracked file, a staged file and a changed file that is not a candidate each make the workspace dirty. Refusals: `workspace_required`, `workspace_not_git_repository`, `workspace_revision_mismatch`, `missing_source_file`, `source_digest_mismatch`, `workspace_dirty`.
 
 An accepted intake has status `not_run` and attempt 1.
 
@@ -60,7 +60,7 @@ No grant can allow these paths, and no patch may change them. The comparison ign
 
 `--state <dir>` stores one record per `idempotency_key` in `<dir>/swarf-handoff/<key>.json`.
 
-A key is letters, digits, `.`, `_`, `:` and `-`. The key starts with a letter or digit, holds no `..`, and does not end with a dot. `state_file` also refuses a path that would leave `<dir>/swarf-handoff`, a `swarf-handoff` directory that is a symbolic link, and a state file that is a symbolic link (`invalid_idempotency_key`, `state_path_escape`). A stored record whose `idempotency_key` differs from the key of its file, or whose receipt does not match its content, stops the command with `state_record_invalid`.
+A key is letters, digits, `.`, `_`, `:` and `-`. The key starts with a letter or digit, holds no `..`, and does not end with a dot. `state_file` also refuses a path that would leave `<dir>/swarf-handoff`, and a state directory, `swarf-handoff` directory or state file that is a symbolic link (`invalid_idempotency_key`, `state_path_escape`). [Writing the sinks](#writing-the-sinks) describes the checks. A stored record whose `idempotency_key` differs from the key of its file, or whose receipt does not match its content, stops the command with `state_record_invalid`.
 
 Each record carries `request_sha256`, the sha256 of the handoff with its object keys sorted. A second `intake` or a `verify-return` under an existing key with another `request_sha256` is refused with `idempotency_payload_mismatch` and changes nothing. A second `intake` with the same payload prints the stored record. The exit code of that replay is 1 when the stored status is `refused` or `failed`.
 
@@ -90,7 +90,7 @@ The gates run in this order.
 3. `--after-screenshot` needs a non-null `after_capture_digest`, must have that sha256, and must differ from every pin's `capture_digest`. Refusals: `missing_after_capture_digest`, `screenshot_digest_mismatch`, `after_screenshot_unchanged`.
 4. The scope. `diff_paths` reads the changed paths from the `diff --git`, `---`, `+++`, `rename from`, `rename to`, `copy from` and `copy to` headers of `diff_text`. A protected path in the diff or in `touched_files` is `protected_file_edit`. A diff that cannot be read is `invalid_diff`, and a diff that changes no file is `empty_diff`. A path outside `allowed_files` is `out_of_scope_edit`. `touched_files` must list exactly the paths of the diff, or the refusal is `touched_files_mismatch`.
 5. The evidence. Every pin with `image_available=true` needs its before PNG, and a handoff with such a pin needs `after_capture_digest` and an after PNG. `before_capture_digest` must be the first pin's `capture_digest`. Every `PASS` with an `evidence_digest` needs 64 lowercase hex characters. Refusals: `missing_screenshot_artifact`, `missing_after_capture_digest`, `before_capture_digest_mismatch`, `invalid_evidence_digest`.
-6. The workspace gate of intake. When the patch says `repo_clean=true`, `git status --porcelain --untracked-files=all` must print nothing, or the refusal is `workspace_dirty`.
+6. The workspace gate of intake, except for the clean working tree: `verify-return` requires it only when the patch says `repo_clean=true`, and refuses a dirty workspace with `workspace_dirty`.
 7. The criteria. Any `FAIL`, `repo_clean=false` or `red_materialized=false` gives `failed` with verdict `FAIL`. A criterion with no result, or a `PASS` with a null `evidence_digest`, gives `not_run` with verdict `NOT_RUN`. Otherwise the run is `verified` with verdict `PASS`.
 
 `diff_text` must be `git diff` output with the `a/` and `b/` prefixes. `diff_paths` counts each hunk by its `@@` header, so a removed line that begins with `-- ` is not read as a file header, and a hunk header that claims more lines than follow is `invalid_diff`.
@@ -115,6 +115,12 @@ A status and a verdict always agree. `verified` has `PASS`, `failed` has `FAIL`,
 
 `--bundle <dir>` writes `result.json`, `transcript.jsonl`, `outbox-event.json` and `screenshots/<role>.png`. The roles are `before`, `after`, and `before-<n>` for the capture of pin number `n` when a handoff has more than one capture.
 
+## Writing the sinks
+
+`--state`, `--outbox` and `--bundle` are sinks. `finish` checks every path it is about to write before it writes the first one, so a refusal leaves the state record, the outbox and the bundle as they were. For each file it checks the sink root, each directory under the root on the way (`swarf-handoff/`, `screenshots/`), and the file itself, with `symlink_metadata`, which does not follow a link. A symbolic link, dangling or not, is refused, and so is a file where a directory belongs or the reverse. The refusal codes are `state_path_escape`, `outbox_path_escape` and `bundle_path_escape`. A trailing `/` on a sink path does not hide a link. Directories above the sink root are not checked, so a root under `/tmp` on macOS, where `/tmp` links to `/private/tmp`, works.
+
+Each file is written to a new `<name>.tmp` beside it and renamed over the destination, so a rewrite of an existing regular file, such as a repeated intake or a lifecycle change, replaces it in one step. A screenshot already in the bundle is read only after the check, and a stale `screenshots/<role>.png` that is a link is refused instead of removed. `read_state` uses the same checks, so `interrupt`, `resume`, `cancel`, `retry`, `verify-return` and `verify-bundle --state` refuse a state directory that is a link.
+
 `verify-bundle` prints a `molly.swarf_bundle_verification.v1` report with five checks, each `pass`, `fail` or `not_run`.
 
 | Check | Passes when |
@@ -135,3 +141,4 @@ The report's `status` is `valid` and the exit code is 0 when no check fails. Wit
 - A handoff has one `after_capture_digest`, so one after PNG covers every pin.
 - `git status` honors the ignore rules of the repository and of the user, so an ignored file does not make a workspace dirty.
 - `project.tree_digest` is validated as 64 hex characters and is not compared with the workspace.
+- The sink checks and the writes are separate system calls. A process that replaces a checked sink directory with a link between the check and the write is not detected, because the Rust standard library has no `openat`.
