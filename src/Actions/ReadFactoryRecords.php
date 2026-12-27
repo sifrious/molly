@@ -6,6 +6,7 @@ use DateTimeInterface;
 use Illuminate\Database\QueryException;
 use Illuminate\Support\Carbon;
 use RuntimeException;
+use Sifrious\Molly\AgentBus\LocalAgentBus;
 use Sifrious\Molly\Factory\FactoryRecord;
 use Sifrious\Molly\Factory\FactoryRecordKind as Kind;
 use Sifrious\Molly\Factory\FactoryRecords;
@@ -18,6 +19,7 @@ use Sifrious\Molly\NeedsYou\Decisions;
 use Sifrious\Molly\Tickets\LinearSnapshot;
 use Sifrious\Molly\Work\LoopRun;
 use Sifrious\Molly\Work\Writer;
+use Throwable;
 
 /**
  * Read the records the Factory shows, as docs/factory-contract.md names them: the saved tasks with
@@ -39,6 +41,8 @@ class ReadFactoryRecords
         private ReadLoopRuns $runs,
         private Decisions $decisions,
         private DigestTaskFiles $digest,
+        private ManageWorker $worker,
+        private LocalAgentBus $bus,
     ) {}
 
     /** @return array{records: FactoryRecords, error: string|null} */
@@ -58,6 +62,7 @@ class ReadFactoryRecords
         }
         array_push($records, ...$this->loopRuns());
         array_push($records, ...$this->tickets($records));
+        array_push($records, ...$this->workers($records));
 
         return ['records' => FactoryRecords::of($records), 'error' => $error];
     }
@@ -151,6 +156,55 @@ class ReadFactoryRecords
         }
 
         return $records;
+    }
+
+    /**
+     * How Molly is set up to run work, and the queue workers it recorded for the application and
+     * for each Orb. molly:worker status reads the same records. Nothing is started or stopped.
+     *
+     * @param  list<FactoryRecord>  $records
+     * @return list<FactoryRecord>
+     */
+    private function workers(array $records): array
+    {
+        try {
+            $leaseSeconds = $this->bus->leaseSeconds();
+        } catch (RuntimeException) {
+            $leaseSeconds = null;
+        }
+        $headroom = config('molly.memory.headroom_gb');
+        $workerId = config('molly.agent_bus.worker_id');
+        $workers = [new FactoryRecord(Kind::WorkerSetting, [
+            'lease_seconds' => $leaseSeconds,
+            'worker_id' => is_string($workerId) && trim($workerId) !== '' ? $workerId : null,
+            'queue_connection' => config('queue.default'),
+            'memory_headroom_gb' => is_int($headroom) || is_float($headroom) ? $headroom : null,
+        ])];
+
+        $orbs = array_filter($records, fn (FactoryRecord $record): bool => $record->kind === Kind::Orb);
+        foreach ([null, ...array_map(fn (FactoryRecord $record): ?Orb => Orb::find($record->data['id']), $orbs)] as $orb) {
+            $name = $orb === null ? 'worker' : 'orb-'.strtolower($orb->id);
+            try {
+                $status = $this->worker->status(base_path(), $orb);
+            } catch (Throwable) {
+                // The worker record or the workspace cannot be read. The roster says unknown.
+                $status = ['workspace' => base_path(), 'state' => 'unreadable'];
+            }
+            $workers[] = new FactoryRecord(Kind::WorkerProcess, [
+                'workspace' => $status['workspace'],
+                'name' => $name,
+                'state' => $status['state'],
+                'stale_reason' => $status['stale_reason'] ?? null,
+                'pid' => $status['pid'] ?? null,
+                'started_at' => $status['started_at'] ?? null,
+                'connection' => $status['connection'] ?? null,
+                'queue' => $status['queue'] ?? null,
+                'orb_id' => $orb?->id,
+                'host' => gethostname() ?: null,
+            ]);
+        }
+
+        return $workers;
     }
 
     /**

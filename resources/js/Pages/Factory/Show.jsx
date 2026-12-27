@@ -19,6 +19,7 @@ export default function FactoryTask({ card }) {
                 {card.ticketStatus && <span className="muted">Linear says {card.ticketStatus}. The ticket status does not set the state.</span>}
             </p>
             {card.problems.map((problem) => <p key={problem.code} className="notice" role="status"><strong>{problem.code}</strong> {problem.text}</p>)}
+            {card.blockers.map((blocker) => <p key={blocker.kind} className="notice" role="status"><strong>Scheduler blocker, {blocker.kind.replace('_', ' ')}.</strong> {blocker.text} No person was asked anything.</p>)}
 
             <div className="columns">
                 <Plate title="Identity" rainbow>
@@ -35,7 +36,10 @@ export default function FactoryTask({ card }) {
                 </Plate>
                 <Plate title="Worker and decisions">
                     <ul className="records">
-                        <li><span className="name">Worker</span><span className="value">{lease?.id ?? 'None'}</span></li>
+                        <li>
+                            <span className="name">Worker</span><span className="value">{card.rosterWorker?.label ?? lease?.id ?? 'None'}</span>
+                            {card.rosterWorker && <span className="more-text">{card.rosterWorker.state} · <code>{card.rosterWorker.reason}</code> · <Link href={`${card.boardUrl}#worker-${card.rosterWorker.id}`}>Show in the roster</Link></span>}
+                        </li>
                         <li><span className="name">Lease</span><span className="value">{lease ? (lease.live ? 'Live' : 'Ended') : 'None'}</span>{lease?.leaseId && <span className="more-text"><code>{lease.leaseId}</code></span>}</li>
                         <li><span className="name">Lease generation</span><span className="value">{lease?.generation ?? 'Unknown'}</span></li>
                         <li><span className="name">Last heartbeat</span><span className="value">{moment(lease?.heartbeatAt)}</span></li>

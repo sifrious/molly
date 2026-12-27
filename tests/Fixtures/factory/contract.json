@@ -437,7 +437,23 @@
       "data": {
         "lease_seconds": 120,
         "worker_id": null,
-        "queue_connection": "sync"
+        "queue_connection": "database",
+        "memory_headroom_gb": 11
+      }
+    },
+    {
+      "kind": "worker_process",
+      "data": {
+        "workspace": "/srv/apps/orchard",
+        "name": "worker",
+        "state": "running",
+        "stale_reason": null,
+        "pid": 5150,
+        "started_at": "2026-12-20T11:50:00+00:00",
+        "connection": "database",
+        "queue": "default",
+        "orb_id": null,
+        "host": "mac-studio"
       }
     }
   ],

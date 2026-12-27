@@ -69,12 +69,23 @@ export default function Factory({ factory }) {
                 <aside className="factory-side" aria-label="Capacity">
                     <Plate title="Capacity" rainbow>
                         <ul className="records">
+                            <li><span className="name">Worker slots</span><span className="value"><Fact fact={factory.capacity.slots} /></span></li>
                             <li><span className="name">Executing now</span><span className="value">{count(factory, 'executing')}</span></li>
                             <li><span className="name">Waiting for a worker</span><span className="value">{factory.claimable.start}</span></li>
                             <li><span className="name">May be retried</span><span className="value">{factory.claimable.retry}</span></li>
                             <li><span className="name">Waiting for you</span><span className="value">{count(factory, 'needs_you')}</span></li>
+                            <li><span className="name">Lease without a heartbeat</span><span className="value"><Fact fact={factory.capacity.leaseSeconds} unit=" s" /></span></li>
+                            <li><span className="name">Memory headroom</span><span className="value"><Fact fact={factory.capacity.memoryHeadroomGb} unit=" GB" /></span></li>
+                            <li><span className="name">Memory available</span><span className="value"><Fact fact={factory.capacity.memoryAvailable} /></span></li>
                         </ul>
-                        <p className="muted factory-note">The Factory only reads. Start a worker with <code>php artisan molly:worker</code>.</p>
+                        <p className="muted factory-note">{factory.capacity.multiWorkerReason}</p>
+                        <p className="muted factory-note">The Factory only reads. It picks no task and starts no worker. Start one with <code>php artisan molly:worker start</code>.</p>
+                    </Plate>
+                    <Plate title="Workers" right={<span>{factory.workers.length}</span>}>
+                        {factory.workers.length === 0 && <p className="muted">No worker, Orb or lease is on record.</p>}
+                        <ul className="factory-workers">
+                            {factory.workers.map((worker) => <li key={worker.id} id={`worker-${worker.id}`}><Worker worker={worker} /></li>)}
+                        </ul>
                     </Plate>
                     <Plate title="What each state means">
                         <dl className="factory-legend">
@@ -90,6 +101,44 @@ export default function Factory({ factory }) {
 }
 
 const count = (factory, id) => factory.states.find((state) => state.id === id)?.count ?? 0;
+
+/** A value with where it comes from: configured, measured, recorded or unknown. */
+function Fact({ fact, unit = '' }) {
+    return fact.value === null
+        ? <span className="muted">Unknown</span>
+        : <>{fact.value}{unit} <span className="muted">({fact.basis})</span></>;
+}
+
+const WORKER_KINDS = { queue_worker: 'Queue worker', orb: 'Orb', claim: 'Claim outside the queue worker', loop_holder: 'molly-core process' };
+
+/** The card a worker holds. A card outside the workspace in scope has no link and no title. */
+function Held({ assignment }) {
+    return assignment.url
+        ? <><Link href={assignment.url}>{assignment.title}</Link> <span className="muted">{assignment.label}</span></>
+        : <span className="muted">{assignment.title}</span>;
+}
+
+function Worker({ worker }) {
+    return (
+        <article className="factory-worker" aria-label={worker.label}>
+            <header>
+                <strong>{worker.label}</strong>
+                <span className={`chip worker-${worker.state}`}>{worker.state}</span>
+            </header>
+            <p className="muted">{WORKER_KINDS[worker.kind]}{worker.slot ? '' : ', outside the configured slots'} · <code>{worker.reason}</code></p>
+            {worker.assignment && <p>Works on <Held assignment={worker.assignment} /></p>}
+            {! worker.assignment && worker.lastAssignment && <p>Last held <Held assignment={worker.lastAssignment} /></p>}
+            {! worker.assignment && ! worker.lastAssignment && <p className="muted">Holds no card.</p>}
+            <dl className="factory-facts">
+                {worker.leaseId && <div><dt>Lease</dt><dd>{worker.leaseId}</dd></div>}
+                {worker.generation !== null && <div><dt>Generation</dt><dd>{worker.generation}</dd></div>}
+                <div><dt>Heartbeat</dt><dd>{worker.heartbeat.heartbeatAt ? time(worker.heartbeat.heartbeatAt) : 'Unknown'}{worker.heartbeat.stale ? ' (stale)' : ''}</dd></div>
+                <div><dt>Stale after</dt><dd>{worker.heartbeat.staleAfterSeconds === null ? 'Unknown' : `${worker.heartbeat.staleAfterSeconds} s`}</dd></div>
+                {Object.entries(worker.facts).map(([name, fact]) => <div key={name}><dt>{name}</dt><dd><Fact fact={fact} /></dd></div>)}
+            </dl>
+        </article>
+    );
+}
 
 /** A row of tabs. The arrow keys, Home and End move between them. */
 function Tabs({ label, states, selected, select, prefix, counts = false, className = '' }) {
@@ -143,6 +192,9 @@ function Cards({ state, wide = false }) {
 /** Remember that a card was opened from the board, so its Back link returns here. */
 const opened = (card) => window.sessionStorage.setItem(FROM_BOARD, new URL(card.url, window.location.href).pathname);
 
+/** Why the scheduler leaves a card where it is. A question for a person is not one of these. */
+const BLOCKERS = { capacity: 'Scheduler: capacity', write_scope: 'Scheduler: workspace in use', preflight: 'Scheduler: start refused' };
+
 function Card({ card }) {
     const heading = `card-${card.id}`;
 
@@ -158,8 +210,12 @@ function Card({ card }) {
                 <div><dt>Phase</dt><dd>{card.phase ?? 'Unknown'}</dd></div>
                 <div><dt>Attempt</dt><dd>{card.attempt ?? 'None yet'}{card.attempts > 1 ? ` (${card.attempts} runs)` : ''}</dd></div>
                 <div><dt>Elapsed</dt><dd>{elapsed(card)}</dd></div>
-                <div><dt>Worker</dt><dd>{card.worker ? `${card.worker.id}${card.worker.live ? '' : ' (lease ended)'}` : 'None'}</dd></div>
+                <div><dt>Worker</dt><dd>{card.worker
+                    ? <>{card.workerId ? <a href={`#worker-${card.workerId}`}>{card.worker.id}</a> : card.worker.id}{card.worker.live ? '' : ' (lease ended)'}</>
+                    : 'None'}</dd></div>
             </dl>
+            {card.blockers.map((blocker) => <p key={blocker.kind} className="factory-blocker"><span className="chip">{BLOCKERS[blocker.kind]}</span> {blocker.text}</p>)}
+            {card.state === 'needs_you' && <p className="factory-blocker"><span className="chip factory-needs_you">Question for you</span> <code>{card.reason}</code></p>}
             {(card.approval || card.delivered.length > 0 || card.ticketStatus) && (
                 <p className="factory-marks">
                     {card.approval && <span className={`chip factory-approval-${card.approval}`}>Approval: {card.approval}</span>}

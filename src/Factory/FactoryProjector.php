@@ -17,11 +17,16 @@ use Sifrious\Molly\Work\LoopRun;
  */
 final class FactoryProjector
 {
+    public function __construct(private FactoryRoster $roster = new FactoryRoster) {}
+
     public function project(FactoryRecords $records, DateTimeInterface $observedAt, ?string $workspace = null): FactorySnapshot
     {
         $now = (int) $observedAt->format('Uv');
         $problems = [];
         $cards = [...$this->taskCards($records, $now, $problems), ...$this->loopCards($records, $now, $problems)];
+        $roster = $this->roster->project($records, $cards, $now);
+        $cards = $this->withSchedulerBlockers($cards, $roster['workers'], $roster['holders']);
+        array_push($problems, ...$roster['problems']);
 
         $workspaces = [];
         foreach ($cards as $card) {
@@ -46,10 +51,50 @@ final class FactoryProjector
             $counts,
             $workspace,
             array_values($workspaces),
+            $workspace === null ? $roster['workers'] : array_map(fn (FactoryWorker $worker): FactoryWorker => $worker->scopedTo($workspace), $roster['workers']),
+            $roster['capacity'],
             $problems,
             ['lifecycle_sequence' => $sequences === [] ? null : max($sequences), 'records' => $records->count(), 'digest' => $records->digest()],
             $now,
         );
+    }
+
+    /**
+     * Name the worker of each card, and say why the scheduler leaves a queued card where it is: a
+     * run in the same workspace, or no free worker. A question for a person is never listed here.
+     *
+     * @param  list<FactoryCard>  $cards
+     * @param  list<FactoryWorker>  $workers
+     * @param  array<string, string>  $holders
+     * @return list<FactoryCard>
+     */
+    private function withSchedulerBlockers(array $cards, array $workers, array $holders): array
+    {
+        $slots = array_filter($workers, fn (FactoryWorker $worker): bool => $worker->slot);
+        $up = array_filter($slots, fn (FactoryWorker $worker): bool => in_array($worker->state, ['idle', 'assigned', 'starting', 'recovering'], true));
+        $idle = array_filter($slots, fn (FactoryWorker $worker): bool => $worker->state === 'idle');
+        $executing = [];
+        foreach ($cards as $card) {
+            if ($card->state === FactoryState::Executing && $card->origin === FactoryField::ORIGIN_TASK) {
+                $executing[$card->workspace] = $card;
+            }
+        }
+
+        return array_map(function (FactoryCard $card) use ($holders, $executing, $up, $idle): FactoryCard {
+            $blockers = $card->blockers;
+            if ($card->state === FactoryState::Queued) {
+                if (isset($executing[$card->workspace])) {
+                    $blockers[] = ['kind' => 'write_scope', 'text' => $executing[$card->workspace]->title.' runs in this workspace. Molly refuses a second run there with WORKSPACE_BUSY.'];
+                }
+                if ($up === []) {
+                    $blockers[] = ['kind' => 'capacity', 'text' => 'No worker is running. Start one with php artisan molly:worker start.'];
+                } elseif ($idle === []) {
+                    $blockers[] = ['kind' => 'capacity', 'text' => 'Every worker holds a task.'];
+                }
+            }
+
+            return $card->with(['blockers' => $blockers, 'workerKey' => $holders[$card->key] ?? null]);
+        }, $cards);
     }
 
     /**
@@ -214,6 +259,9 @@ final class FactoryProjector
             startedAt: $claimed ?? self::ms($run['created_at'] ?? null),
             endedAt: $status === TaskStatus::Running ? null : self::ms($run['ended_at'] ?? null),
             updatedAt: (int) self::ms($task['updated_at']),
+            blockers: $state === FactoryState::TechnicallyBlocked && $last !== null
+                ? [['kind' => 'preflight', 'text' => ($last['payload']['code'] ?? 'COMMAND_FAILED').(is_string($last['payload']['message'] ?? null) ? ': '.$last['payload']['message'] : '')]]
+                : [],
         );
     }
 
@@ -555,6 +603,7 @@ final class FactoryProjector
             startedAt: $run['startedAt'],
             endedAt: $run['endedAt'],
             updatedAt: (int) ($run['endedAt'] ?? $run['worker']['heartbeatAt'] ?? $run['startedAt'] ?? 0),
+            blockers: $run['state'] === FactoryState::TechnicallyBlocked ? [['kind' => 'preflight', 'text' => 'The run concluded NOT_RUN: its checks did not run.']] : [],
         );
     }
 

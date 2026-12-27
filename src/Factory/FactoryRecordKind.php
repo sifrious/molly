@@ -20,6 +20,7 @@ enum FactoryRecordKind: string
     case LoopJournalLine = 'loop_journal_line';
     case LoopDocument = 'loop_document';
     case WorkerSetting = 'worker_setting';
+    case WorkerProcess = 'worker_process';
 
     /** Where the record is kept. */
     public function store(): string
@@ -37,6 +38,7 @@ enum FactoryRecordKind: string
             self::LoopJournalLine => 'line of journal.jsonl of a molly-core run folder',
             self::LoopDocument => 'loop.json or loop-result.json of a molly-core run folder',
             self::WorkerSetting => 'molly.agent_bus and molly.worker configuration',
+            self::WorkerProcess => 'worker.json or orb-ORB_ID.json in .molly/worker of a workspace, as molly:worker status reads it',
         };
     }
 
@@ -60,6 +62,7 @@ enum FactoryRecordKind: string
             self::LoopJournalLine => ['run_id', 'line', 'raw', 'complete'],
             self::LoopDocument => ['run_id', 'name', 'sha256', 'document'],
             self::WorkerSetting => ['lease_seconds'],
+            self::WorkerProcess => ['workspace', 'name', 'state'],
         };
     }
 
@@ -80,6 +83,7 @@ enum FactoryRecordKind: string
             self::LoopJournalLine => ['run_id', 'line'],
             self::LoopDocument => ['run_id', 'name'],
             self::WorkerSetting => [],
+            self::WorkerProcess => ['workspace', 'name'],
         };
     }
 

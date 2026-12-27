@@ -41,7 +41,8 @@ No record joins the two. A saved task and a molly-core run with the same ticket 
 | `loop_lease` | `lease.json` of a run folder | The name of the run folder | `epoch` | Read on each request. The token is never read. |
 | `loop_journal_line` | Line of `journal.jsonl` of a run folder | The run folder and the line number | `seq` | Append-only |
 | `loop_document` | `loop.json` or `loop-result.json` of a run folder | The run folder and the file name | None | Written by the caller of `molly-core run --loop` |
-| `worker_setting` | `molly.agent_bus` and `molly.worker` configuration | One for the application | None | Read on each request |
+| `worker_setting` | `molly.agent_bus.lease_seconds`, `molly.agent_bus.worker_id`, `molly.memory.headroom_gb` and `queue.default` | One for the application | None | Read on each request |
+| `worker_process` | `worker.json` or `orb-ORB_ID.json` in `.molly/worker` of the application, as `molly:worker status` reads it | The workspace and the name | None | Checked against the process table on each request |
 
 A record that lacks a required field is refused with `FACTORY_RECORD_INVALID`. `FactoryRecordKind::required()` lists the required fields of each kind.
 
@@ -134,6 +135,42 @@ The Factory checks the order and the chain of a journal. It does not check the d
 A saved run without a task, a plan and a Linear ticket in review have no card. They stay on the Tasks, Plans and Needs you pages.
 
 `tests/Fixtures/factory/replay.json` holds two workspaces with every state. `tests/Unit/FactoryProjectorTest.php` replays its records one at a time, in three shuffled orders and with every record twice, and compares the result with the snapshot of one full reading.
+
+## The workers
+
+`Sifrious\Molly\Factory\FactoryRoster` lists everything that holds work as a `FactoryWorker`. The name of a worker is what holds the work. The model and the provider are facts about a worker and never its name.
+
+| Kind | Named by | Part of the capacity | Source |
+| --- | --- | --- | --- |
+| Queue worker | The workspace of its worker record | Yes | `worker_process`, and the `task` it claimed |
+| Orb | `molly_orbs.id` | Yes, unless revoked | `orb`, and the `task` its reservation holds by `Sifrious\Molly\Models\Orb::holds()` |
+| Claim outside the queue worker | `molly_tasks.worker_id` | No | `task` |
+| molly-core process | `holder.node` and `holder.pid` of `lease.json` | No | `loop_lease` |
+
+The capacity is the number of queue worker records plus the Orbs that are not revoked. Nothing sets a fixed crew size. With no Orb registered the roster shows one queue worker and says that more workers at once are not set up.
+
+| State | When |
+| --- | --- |
+| `idle` | The process runs, or the Orb is healthy, and it holds no task. |
+| `assigned` | It holds a claim or a lease that has not expired. |
+| `starting` | It claimed a task whose run is not saved yet, an Orb is placed for an attempt that has not started, or a molly-core run has not frozen its base. |
+| `recovering` | The last event of its task is `recovered`, or a molly-core lease of a later epoch last wrote `lease_recovered`, `reconciled` or `interrupted`. |
+| `offline` | No worker record, a stale record, a revoked or unhealthy Orb, an expired lease, or a claim left on an ended task. |
+| `unknown` | The worker record cannot be read, the Orb's health was not checked, or the claim has no lease time. |
+
+A heartbeat is stale after the lease ends: `lease_expires_at` for a claim, which `LocalAgentBus` sets from `molly.agent_bus.lease_seconds`, and `renewed_at_ms` plus `ttl_ms` for a molly-core lease. An Orb has no stale threshold of its own, so its heartbeat is shown without one.
+
+Every resource of a worker says where its value comes from: `configured` (a setting or an Orb's registration), `measured` (checked against the process table at this reading), `recorded` (written by the worker itself) or `unknown`. No record measures the memory of a worker, so memory is always `unknown`. The memory headroom of `molly.memory.headroom_gb` is shown as configured.
+
+A worker links to the card it holds, and the card links to its worker. A worker that holds nothing keeps the card it last held. A worker ID that two tasks carry is one worker. On the board of one workspace, a card of another workspace is not named.
+
+A queued card lists why the scheduler leaves it where it is:
+
+- `write_scope`: another task runs in the same workspace, and Molly refuses a second run there with `WORKSPACE_BUSY`.
+- `capacity`: no worker of the capacity runs, or every one holds a task.
+- `preflight`: on a technically blocked card, the code and message of its `start_refused` event.
+
+A question for a person is never a blocker. It makes the card `needs_you`.
 
 ## Parity with earlier work
 

@@ -5,6 +5,7 @@ use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\File;
 use Inertia\Testing\AssertableInertia as Assert;
 use Sifrious\Molly\Actions\ReadFactory;
+use Sifrious\Molly\Models\Orb;
 use Sifrious\Molly\Models\Task;
 use Sifrious\Molly\Tests\Support\FactoryFixture;
 
@@ -154,6 +155,40 @@ it('shows the ticket or local ID, phase, attempt, worker, outcome and evidence l
         ->and(factoryCard($factory, 'Rejected by a person'))->toMatchArray(['state' => 'failed', 'reason' => 'rejected_by_person', 'approval' => 'rejected'])
         ->and(array_column(factoryCard($factory, 'Damaged journal')['problems'], 'code'))->toBe(['journal_corrupt'])
         ->and(array_column(factoryCard($factory, 'abandoned-task')['problems'], 'code'))->toBe(['lease_expired']);
+});
+
+it('lists the workers Molly has on record and no crew of a fixed size', function () {
+    saveReplayFixture($this->runs);
+
+    $factory = app(ReadFactory::class)->handle();
+    $workers = collect($factory['workers']);
+
+    expect($factory['capacity']['slots'])->toBe(['value' => 1, 'basis' => 'configured'])
+        ->and($factory['capacity']['multiWorker'])->toBeFalse()
+        ->and($factory['capacity']['leaseSeconds'])->toBe(['value' => 120, 'basis' => 'configured'])
+        ->and($factory['capacity']['memoryAvailable'])->toBe(['value' => null, 'basis' => 'unknown'])
+        ->and($workers->where('slot', true)->pluck('kind')->all())->toBe(['queue_worker'])
+        ->and($workers->firstWhere('kind', 'queue_worker'))->toMatchArray(['state' => 'offline', 'reason' => 'not_started', 'assignment' => null])
+        ->and($workers->pluck('key')->all())->toBe($workers->pluck('key')->unique()->values()->all());
+
+    $executing = factoryCard($factory, 'executing-task');
+    $holder = $workers->firstWhere('id', $executing['workerId']);
+    expect($holder)->toMatchArray(['key' => 'claim:mac-studio:5150', 'kind' => 'claim', 'state' => 'assigned', 'slot' => false])
+        ->and($holder['assignment'])->toMatchArray(['title' => 'executing-task', 'url' => $executing['url']])
+        ->and($holder['facts']['memory'])->toBe(['value' => null, 'basis' => 'unknown'])
+        ->and(array_column(factoryCard($factory, 'queued-task')['blockers'], 'kind'))->toBe(['write_scope', 'capacity'])
+        ->and(factoryCard($factory, 'authoring-task')['blockers'])->toBe([]);
+
+    Orb::query()->create(['name' => 'blue-orb', 'provider' => 'local', 'device' => 'mac-studio', 'runtime' => 'ollama', 'model' => 'qwen3-coder:30b', 'repository_path' => '/srv/apps/orchard', 'repository_git_dir' => '/srv/apps/orchard/.git', 'worktree_root' => '/srv/orbs/blue', 'health' => 'healthy']);
+    $withOrb = app(ReadFactory::class)->handle();
+
+    expect($withOrb['capacity']['slots']['value'])->toBe(2)
+        ->and($withOrb['capacity']['multiWorker'])->toBeTrue()
+        ->and(collect($withOrb['workers'])->firstWhere('kind', 'orb'))->toMatchArray(['label' => 'Orb blue-orb', 'state' => 'offline', 'reason' => 'not_started', 'slot' => true]);
+
+    $this->get($executing['url'])->assertOk()->assertInertia(fn (Assert $page) => $page
+        ->where('card.rosterWorker.key', 'claim:mac-studio:5150')
+        ->where('card.rosterWorker.assignment.title', 'executing-task'));
 });
 
 it('counts and lists only the workspace in scope', function () {

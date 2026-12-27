@@ -23,6 +23,19 @@
         @endforeach</p>
     </nav>
     @foreach($board['problems'] as $problem)<p class="notice" role="status">{{ $problem['text'] }}</p>@endforeach
+    <section aria-labelledby="baseline-workers">
+        <div class="group-head"><h2 class="label" id="baseline-workers">Workers</h2><span class="muted">{{ $board['capacity']['slots']['value'] }} configured {{ $board['capacity']['slots']['value'] === 1 ? 'slot' : 'slots' }}</span></div>
+        <p class="soft">{{ $board['capacity']['multiWorkerReason'] }}</p>
+        <ul class="records">
+            @foreach($board['workers'] as $worker)
+            <li>
+                <span class="name">{{ $worker['label'] }}</span>
+                <span class="value">{{ $worker['state'] }}</span>
+                <span class="more-text">@if($worker['assignment'])Works on @if($worker['assignment']['url'])<a href="{{ $worker['assignment']['url'] }}">{{ $worker['assignment']['title'] }}</a>@else{{ $worker['assignment']['title'] }}@endif.@elseif($worker['lastAssignment'])Last held @if($worker['lastAssignment']['url'])<a href="{{ $worker['lastAssignment']['url'] }}">{{ $worker['lastAssignment']['title'] }}</a>@else{{ $worker['lastAssignment']['title'] }}@endif.@else Holds no card.@endif</span>
+            </li>
+            @endforeach
+        </ul>
+    </section>
     @foreach($board['states'] as $state)
     <section aria-labelledby="baseline-{{ $state['id'] }}">
         <div class="group-head"><h2 class="label" id="baseline-{{ $state['id'] }}">{{ $state['label'] }}</h2><span class="muted">{{ $state['count'] }}</span></div>
@@ -33,7 +46,7 @@
             <li>
                 <span class="name"><a href="{{ $card['url'] }}">{{ $card['ticket'] ?? $card['localId'] }} {{ $card['title'] }}</a></span>
                 <span class="value">{{ $card['phase'] ?? 'Phase unknown' }}</span>
-                <span class="more-text">Attempt {{ $card['attempt'] ?? 'unknown' }}. Worker {{ $card['worker']['id'] ?? 'none' }}.@foreach($card['problems'] as $problem) {{ $problem['text'] }}@endforeach</span>
+                <span class="more-text">Attempt {{ $card['attempt'] ?? 'unknown' }}. Worker {{ $card['worker']['id'] ?? 'none' }}.@foreach($card['problems'] as $problem) {{ $problem['text'] }}@endforeach@foreach($card['blockers'] as $blocker) Scheduler blocker: {{ $blocker['text'] }}@endforeach</span>
             </li>
             @endforeach
         </ul>

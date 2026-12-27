@@ -16,6 +16,8 @@ final readonly class FactoryCard
      * @param  list<array<string, mixed>>  $delivery  pull request, merge and hub report receipts
      * @param  list<array<string, mixed>>  $artifacts  each with kind, ref, digest and revision
      * @param  list<array{code: string, text: string}>  $problems
+     * @param  list<array{kind: string, text: string}>  $blockers  why the scheduler does not start it: capacity, write_scope or preflight
+     * @param  string|null  $workerKey  the worker of the roster that holds it now
      */
     public function __construct(
         public string $key,
@@ -43,7 +45,19 @@ final readonly class FactoryCard
         public ?int $startedAt,
         public ?int $endedAt,
         public int $updatedAt,
+        public array $blockers = [],
+        public ?string $workerKey = null,
     ) {}
+
+    /**
+     * The same card with other values for some of its fields.
+     *
+     * @param  array<string, mixed>  $fields
+     */
+    public function with(array $fields): self
+    {
+        return new self(...[...get_object_vars($this), ...$fields]);
+    }
 
     /** A short name for the card that fits in a URL. The same key always gives the same name. */
     public function id(): string

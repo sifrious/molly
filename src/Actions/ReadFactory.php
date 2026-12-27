@@ -10,6 +10,7 @@ use Sifrious\Molly\Factory\FactoryProjector;
 use Sifrious\Molly\Factory\FactoryRecordKind as Kind;
 use Sifrious\Molly\Factory\FactoryRecords;
 use Sifrious\Molly\Factory\FactoryState;
+use Sifrious\Molly\Factory\FactoryWorker;
 use Sifrious\Molly\Factory\LoopJournal;
 use Sifrious\Molly\Redaction\SecretRedactor;
 use Sifrious\Molly\Work\LoopRun;
@@ -69,6 +70,8 @@ class ReadFactory
                 'start' => count(array_filter($snapshot->cards, fn (FactoryCard $card): bool => $card->claimable === 'start')),
                 'retry' => count(array_filter($snapshot->cards, fn (FactoryCard $card): bool => $card->claimable === 'retry')),
             ],
+            'workers' => array_map(fn (FactoryWorker $worker): array => $this->worker($worker), $snapshot->workers),
+            'capacity' => $snapshot->capacity,
             'problems' => $snapshot->problems,
             'cursor' => $snapshot->cursor,
             'error' => $error,
@@ -101,6 +104,7 @@ class ReadFactory
                 'url' => $card->origin === FactoryField::ORIGIN_TASK ? route('molly.runs.show', $run['id']) : null,
             ], $card->runs),
             'workerLease' => $card->worker,
+            'rosterWorker' => ($worker = collect($snapshot->workers)->first(fn (FactoryWorker $worker): bool => $worker->key === $card->workerKey)) === null ? null : $this->worker($worker),
             'decision' => $card->decision,
             'delivery' => $card->delivery,
             'artifacts' => $card->artifacts,
@@ -143,13 +147,30 @@ class ReadFactory
                 : null,
             'approval' => $card->approval,
             'delivered' => array_column($card->delivery, 'kind'),
+            'workerId' => $card->workerKey === null ? null : substr(hash('sha256', $card->workerKey), 0, 12),
             'problems' => $card->problems,
+            'blockers' => $card->blockers,
             'claimable' => $card->claimable,
             'startedAt' => $card->startedAt,
             'endedAt' => $card->endedAt,
             'updatedAt' => $card->updatedAt,
             'url' => route('molly.factory.tasks.show', $card->id()),
         ];
+    }
+
+    /**
+     * A worker of the roster, with the pages of the cards it holds or last held.
+     *
+     * @return array<string, mixed>
+     */
+    private function worker(FactoryWorker $worker): array
+    {
+        $link = fn (?array $assignment): ?array => $assignment === null ? null : [
+            ...$assignment,
+            'url' => $assignment['cardId'] === null ? null : route('molly.factory.tasks.show', $assignment['cardId']),
+        ];
+
+        return [...$worker->toArray(), 'assignment' => $link($worker->assignment), 'lastAssignment' => $link($worker->lastAssignment)];
     }
 
     /**

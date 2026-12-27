@@ -115,6 +115,8 @@ The page only reads. It starts no worker, claims no task, renews no lease and re
 - The state of a card comes from Molly's own records. The status of the Linear ticket is shown beside it and never sets it.
 - Approval and delivery are separate. A verified card that nobody approved says "Approval: awaiting". Only a merge on record makes a card Delivered.
 - A damaged journal, a completed task without a receipt and a status Molly does not define are Unknown. None of them counts as verified.
+- The side panel lists the workers: the queue worker of the application, each Orb, and any other process that holds a claim or a lease. Each worker shows its state, the card it holds or last held, its heartbeat, and its workspace, runtime, model, process and memory, each marked configured, measured, recorded or unknown. The number of worker slots is the worker record plus the registered Orbs.
+- A queued card says why the scheduler leaves it: another run in the workspace, no free worker, or a refused start. These are not questions for you. A card that waits for you is in Needs you.
 - Each state lists its first 24 cards. "Show all" loads the rest of that state.
 - The runs, the evidence and the saved events of a card load when you open the card. Back returns to the board as you left it.
 - On a narrow screen the four lanes become tabs. The arrow keys, Home and End move between tabs.
