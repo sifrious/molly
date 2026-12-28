@@ -150,6 +150,14 @@ A verified change that waits for a person shows a Review link on its card, and t
 
 Select one or more changes and press Approve. The page lists them, with their digests, and asks once more. Molly then reads each candidate again: it must still wait in the inbox, name the same run, workspace and digest, and have passed its checks. Each one comes back on its own as approved, already approved, stale or refused, with the reason. A stale or refused change stays unapproved and does not stop the others. A card moves only when the board reads its new state. If no answer comes, Send the same request again repeats it with the same request ID, and an approval that was recorded is reported as already approved. Nothing here commits, pushes, merges or opens a pull request.
 
+### Commands on the Factory
+
+The page of a saved task lists Start, Retry, Stop and Resume. A command that is off says why beside it: the status does not allow it, the attempts are used up, a person locks the test first, or the queue connection cannot run tasks. Resume is always off, because Molly has no resume for a saved task. Press a command and confirm it. The answer says whether Molly took it, already had it, or refused it, and why. It is not the outcome of the run: the page waits until the board reads what the worker recorded. A command from a page that a terminal command made out of date is refused with `TASK_STATUS_CHANGED`. A second click while a start waits in the queue adds no second job.
+
+A queued card says where its start waits in a database queue, such as "Start waits in the queue, 2 of 3", or that nobody asked to start it. Technical blockers name what is missing: a free worker, the workspace, the queue, an attempt, the sandbox, the model, the linked package, a lease another run holds, or memory. A question for a person is in Needs you and is never one of these.
+
+Delivery lists Verified, Approved, Pull request, Merge and Deploy. Each says "On record" only with the receipt of that step, and why not otherwise. Molly records no deploy.
+
 Send `Accept: application/json` to `/molly/factory/tasks/{task}` to get the card as JSON. The page of a card lists the newest 200 saved events and says how many there are.
 
 [The Factory read contract](factory-contract.md) names each record and field the board reads and what it shows when one is missing. No record has a category at this commit, so no card shows one.

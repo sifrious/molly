@@ -6,12 +6,14 @@ use DateTimeInterface;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\QueryException;
 use Illuminate\Support\Carbon;
+use Illuminate\Support\Facades\DB;
 use RuntimeException;
 use Sifrious\Molly\AgentBus\LocalAgentBus;
 use Sifrious\Molly\Contracts\DisplayStatus;
 use Sifrious\Molly\Factory\FactoryRecord;
 use Sifrious\Molly\Factory\FactoryRecordKind as Kind;
 use Sifrious\Molly\Factory\FactoryRecords;
+use Sifrious\Molly\Jobs\StartSavedTask;
 use Sifrious\Molly\Models\LifecycleEventRow;
 use Sifrious\Molly\Models\Orb;
 use Sifrious\Molly\Models\Run;
@@ -40,6 +42,9 @@ class ReadFactoryRecords
     /** The newest molly-core run folders that are read. */
     public const LOOP_RUNS = 200;
 
+    /** The oldest starts and retries of a database queue that are read. */
+    public const QUEUED = 500;
+
     /** The keys of a run report that the board reads. The page of one task reads the whole report. */
     private const REPORT = ['phase', 'error', 'recovery', 'authored_test', 'protected_test', 'verification_receipts', 'diff', 'execution_target', 'provider', 'model'];
 
@@ -51,6 +56,7 @@ class ReadFactoryRecords
         private LocalAgentBus $bus,
         private ReadTaskAttempts $attempts,
         private DigestTaskFiles $files,
+        private QueueTask $queue,
     ) {}
 
     /** @return array{records: FactoryRecords, error: string|null} */
@@ -71,6 +77,7 @@ class ReadFactoryRecords
         array_push($records, ...$this->loopRuns());
         array_push($records, ...$this->tickets($records));
         array_push($records, ...$this->workers($records));
+        array_push($records, ...$this->queuedJobs());
         $records[] = $this->gateLog();
 
         return ['records' => FactoryRecords::of($records), 'error' => $error];
@@ -272,10 +279,19 @@ class ReadFactoryRecords
         }
         $headroom = config('molly.memory.headroom_gb');
         $workerId = config('molly.agent_bus.worker_id');
+        try {
+            $this->queue->assertAvailable();
+            $queueRefusal = null;
+        } catch (RuntimeException $exception) {
+            // QueueTask would refuse a start or a retry with this message, so the commands are off.
+            $queueRefusal = $exception->getMessage();
+        }
         $workers = [new FactoryRecord(Kind::WorkerSetting, [
             'lease_seconds' => $leaseSeconds,
             'worker_id' => is_string($workerId) && trim($workerId) !== '' ? $workerId : null,
             'queue_connection' => config('queue.default'),
+            'queue_readable' => self::queueTable() !== null,
+            'queue_refusal' => $queueRefusal,
             'memory_headroom_gb' => is_int($headroom) || is_float($headroom) ? $headroom : null,
         ])];
 
@@ -303,6 +319,58 @@ class ReadFactoryRecords
         }
 
         return $workers;
+    }
+
+    /**
+     * The starts and retries that wait in a database queue, oldest first, as the queue worker takes
+     * them. The task ID and the retry flag are read from the serialized job as text: the job is
+     * never unserialized. Another queue driver keeps no row Molly can read, so none is read.
+     *
+     * @return list<FactoryRecord>
+     */
+    private function queuedJobs(): array
+    {
+        $table = self::queueTable();
+        if ($table === null) {
+            return [];
+        }
+        try {
+            $rows = DB::connection($table['connection'])->table($table['table'])->orderBy('id')->limit(self::QUEUED)->get(['id', 'queue', 'payload', 'attempts', 'reserved_at', 'available_at']);
+        } catch (QueryException) {
+            return [];
+        }
+
+        $records = [];
+        foreach ($rows as $row) {
+            $payload = json_decode((string) $row->payload, true);
+            $command = is_string($payload['data']['command'] ?? null) ? $payload['data']['command'] : '';
+            if (($payload['displayName'] ?? null) !== StartSavedTask::class || preg_match('/s:6:"taskId";s:\d+:"([^"]+)";/', $command, $task) !== 1) {
+                continue;
+            }
+            $records[] = new FactoryRecord(Kind::QueuedJob, [
+                'id' => (int) $row->id,
+                'queue' => (string) $row->queue,
+                'task_id' => $task[1],
+                'retry' => str_contains($command, 's:5:"retry";b:1;'),
+                'attempts' => (int) $row->attempts,
+                'reserved' => $row->reserved_at !== null,
+                'available_at' => $row->available_at === null ? null : (int) $row->available_at,
+            ]);
+        }
+
+        return $records;
+    }
+
+    /** @return array{connection: string|null, table: string}|null the jobs table of the default queue connection, when it is a database one */
+    private static function queueTable(): ?array
+    {
+        $connection = (string) config('queue.default');
+        if (config('queue.connections.'.$connection.'.driver') !== 'database') {
+            return null;
+        }
+        $database = config('queue.connections.'.$connection.'.connection');
+
+        return ['connection' => is_string($database) ? $database : null, 'table' => (string) config('queue.connections.'.$connection.'.table', 'jobs')];
     }
 
     /**

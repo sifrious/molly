@@ -475,6 +475,18 @@
           }
         ]
       }
+    },
+    {
+      "kind": "queued_job",
+      "data": {
+        "id": 41,
+        "queue": "default",
+        "task_id": "018f3c2a-0000-7000-8000-0000000000a1",
+        "retry": false,
+        "attempts": 0,
+        "reserved": false,
+        "available_at": 1797757200
+      }
     }
   ],
   "journals": {

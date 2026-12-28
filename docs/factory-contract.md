@@ -21,6 +21,7 @@ The Factory decides nothing. It starts no worker, claims no task, renews no leas
 | What a person decided in the inbox | `Sifrious\Molly\NeedsYou\Decisions`, saved in `decisions.jsonl` |
 | Whether an approval sent from the Factory is recorded | `Sifrious\Molly\Actions\ApproveReviewCandidates`, which calls `ApproveTask` or `Decisions` |
 | The approval of a molly-core run for landing | A person at a terminal with `molly-gate approve`, saved in `~/.molly/gate/decisions.jsonl` |
+| Whether a start, retry or stop sent from the Factory is taken | `Sifrious\Molly\Actions\RequestTaskCommand`, which calls `LocalAgentBus::refuseUnclaimable()`, `QueueTask` or `StopTask` |
 
 Molly has two kinds of work, and the Factory keeps them apart as the origin of a card:
 
@@ -47,6 +48,7 @@ No record joins the two. A saved task and a molly-core run with the same ticket 
 | `worker_setting` | `molly.agent_bus.lease_seconds`, `molly.agent_bus.worker_id`, `molly.memory.headroom_gb` and `queue.default` | One for the application | None | Read on each request |
 | `worker_process` | `worker.json` or `orb-ORB_ID.json` in `.molly/worker` of the application, as `molly:worker status` reads it | The workspace and the name | None | Checked against the process table on each request |
 | `gate_log` | The `approval` records of `decisions.jsonl` in `~/.molly/gate`, as `molly-gate approve` writes them | One for the account | `seq` | Read on each request. A log that fails a check gives no approval. |
+| `queued_job` | A `StartSavedTask` row of the `jobs` table, when the default queue connection uses the `database` driver | `id` | `id` | Read on each request, the oldest 500. Another driver keeps no row Molly reads. |
 
 A record that lacks a required field is refused with `FACTORY_RECORD_INVALID`. `FactoryRecordKind::required()` lists the required fields of each kind.
 
@@ -248,6 +250,47 @@ A saved task has a candidate while it is `verified` and its approval is `awaitin
 | `refused` | `WORKSPACE_MISMATCH`, `WEB_AUTHORITY_UNAVAILABLE`, `ALREADY_DECIDED`, `VERIFICATION_NOT_EXECUTED`, `NOT_IN_INBOX`, `FILE_UNREADABLE` or `DECISION_BUSY` |
 
 The answer repeats the `request` ID. A second request for a candidate that was approved answers `already_accepted`, so a double click or a retry records one approval. The route sits behind `LocalUi` and the CSRF check of the `web` middleware. It takes no choice: rejecting, sending back and answering stay on the page of the inbox item.
+
+## Commands and prerequisites
+
+The page of a saved task lists four commands. Each is on only when the action that runs it would take it, and each one that is off says why.
+
+| Command | On when | Runs |
+| --- | --- | --- |
+| `start` | `TaskTransition::Start` allows the status, no test waits for a lock, `ReadTaskAttempts` leaves an attempt, and `QueueTask::assertAvailable()` passes | `QueueTask` |
+| `retry` | `TaskTransition::Retry` allows the status, an attempt is left, and the queue can run tasks | `QueueTask` |
+| `stop` | The task is `pending` or `running` and no stop was requested | `StopTask` |
+| `resume` | Never. Molly has no resume for a saved task. The next worker that starts recovers a task whose worker is gone. | None |
+
+The Factory posts a command to the route of the task page, `POST /molly/tasks/{task}/start`, `retry` or `stop`, with `Accept: application/json` and the `expected_status` it showed. `RequestTaskCommand` refuses with `TASK_STATUS_CHANGED` when the status is another one now, as after a command in a terminal. Before a start or a retry it asks `LocalAgentBus::refuseUnclaimable()`, which refuses `TASK_NOT_PENDING`, `TASK_NOT_RETRYABLE` or an attempt refusal such as `ATTEMPT_LIMIT_REACHED` without changing anything. The answer is `accepted`, `already_requested` (the unique job of `StartSavedTask` is still queued, or a stop was requested) or `refused` with its code. It is never the outcome of a run: the page says it waits for the worker until the board reads another state, cursor or run for the card. The task page without JSON works as before.
+
+Why a card cannot go on is a technical blocker with a kind. A question for a person is never one: it makes the card `needs_you`.
+
+| Kind | Source |
+| --- | --- |
+| `capacity` | No worker of the capacity runs, or every one holds a task |
+| `write_scope` | Another task runs in the same workspace |
+| `queue` | `QueueTask::assertAvailable()` refuses the queue connection, so start and retry are off |
+| `attempts` | `ReadTaskAttempts` refuses another attempt |
+| `sandbox`, `model`, `package`, `lease`, `resources`, `preflight` | The code of the latest `start_refused` event: `SANDBOX_*`, `MODEL_*` or `PROVIDER*`, `PACKAGE_*`, `WORKSPACE_BUSY` or a lease code, `MEMORY_*` or `MODEL_MEMORY_INSUFFICIENT`, and any other code |
+
+Molly records no dependency between saved tasks, so no card has a dependency blocker. A Linear blocker never blocks a claim.
+
+A saved task shows where a start or a retry of it waits. With a `database` queue connection, the `queued_job` records give its place among the `StartSavedTask` jobs of its queue, oldest first, and whether a worker reserved it. With another driver the order is unknown, and the page says so. A pending task with no job waits for no worker: nobody asked to start it.
+
+## Delivery
+
+The page of a card lists five steps. A step is on record only when a receipt of that step is.
+
+| Step | Receipt |
+| --- | --- |
+| `verified` | A `verification_receipt` artifact while the card is `verified` or `delivered`. A stale receipt does not count. |
+| `approved` | The approval is `approved`, with the `approved_files` digest, or the gate log holds an approval of the run |
+| `pull_request` | A `pull_request_opened` event |
+| `merge` | A `merged` event |
+| `deploy` | Never. Molly records no deploy. |
+
+Nothing on the Factory runs git, opens a pull request or merges.
 
 ## Live updates
 

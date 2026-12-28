@@ -3,8 +3,10 @@
 namespace Sifrious\Molly\Http;
 
 use Illuminate\Contracts\View\View;
+use Illuminate\Http\JsonResponse;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
+use Illuminate\Validation\Rule;
 use Illuminate\Validation\ValidationException;
 use RuntimeException;
 use Sifrious\Molly\Actions\CreateTask;
@@ -14,6 +16,7 @@ use Sifrious\Molly\Actions\ListTasks;
 use Sifrious\Molly\Actions\NameTask;
 use Sifrious\Molly\Actions\QueueTask;
 use Sifrious\Molly\Actions\ReadWriters;
+use Sifrious\Molly\Actions\RequestTaskCommand;
 use Sifrious\Molly\Actions\StopTask;
 use Sifrious\Molly\Contracts\TaskStatus;
 use Sifrious\Molly\Models\Task;
@@ -71,9 +74,9 @@ class TaskController
         return view('molly::task', $inspect->handle($record));
     }
 
-    public function start(string $task, QueueTask $queue): RedirectResponse
+    public function start(string $task, Request $request, QueueTask $queue, RequestTaskCommand $command): RedirectResponse|JsonResponse
     {
-        return $this->dispatch($task, $queue, false);
+        return $request->expectsJson() ? $this->command($task, 'start', $request, $command) : $this->dispatch($task, $queue, false);
     }
 
     public function name(Request $request, string $task, NameTask $name): RedirectResponse
@@ -91,9 +94,22 @@ class TaskController
         return redirect()->route('molly.tasks.show', $record->id)->with('status', 'Nickname saved. Use the nickname in Molly task commands.');
     }
 
-    public function retry(string $task, QueueTask $queue): RedirectResponse
+    public function retry(string $task, Request $request, QueueTask $queue, RequestTaskCommand $command): RedirectResponse|JsonResponse
     {
-        return $this->dispatch($task, $queue, true);
+        return $request->expectsJson() ? $this->command($task, 'retry', $request, $command) : $this->dispatch($task, $queue, true);
+    }
+
+    /**
+     * The answer the Factory reads: whether Molly took the command, as RequestTaskCommand decides.
+     * The page sends the status it showed, so a command from an out-of-date page is refused.
+     */
+    private function command(string $task, string $name, Request $request, RequestTaskCommand $command): JsonResponse
+    {
+        $record = Task::findByReference($task);
+        abort_if($record === null, 404);
+        $data = $request->validate(['expected_status' => ['nullable', 'string', Rule::in(array_column(TaskStatus::cases(), 'value'))]]);
+
+        return response()->json($command->handle($record, $name, $data['expected_status'] ?? null))->header('Cache-Control', 'no-store');
     }
 
     private function dispatch(string $task, QueueTask $queue, bool $retry): RedirectResponse
@@ -109,8 +125,11 @@ class TaskController
         return redirect()->route('molly.tasks.show', $record->id)->with('status', 'Execution requested. The queue worker checks task state and attempt limits before starting. Refresh this page to read the result.');
     }
 
-    public function stop(string $task, StopTask $stop): RedirectResponse
+    public function stop(string $task, Request $request, StopTask $stop, RequestTaskCommand $command): RedirectResponse|JsonResponse
     {
+        if ($request->expectsJson()) {
+            return $this->command($task, 'stop', $request, $command);
+        }
         try {
             $record = $stop->handle($task);
         } catch (RuntimeException $exception) {

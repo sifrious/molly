@@ -6,6 +6,8 @@ import { cardUrl, useLive } from '../../factory-live';
 import { Evidence, LoopSteps } from '../../factory-evidence';
 import { useMotionSetting } from '../../factory-motion';
 import { ReviewPanel } from '../../factory-review';
+import { Commands, Provenance } from '../../factory-commands';
+import { BLOCKERS, QueuePlace } from '../../factory-board';
 
 export default function FactoryTask({ card: initial }) {
     const root = useRef(null);
@@ -29,7 +31,10 @@ export default function FactoryTask({ card: initial }) {
                     {card.ticketStatus && <span className="muted">Linear says {card.ticketStatus}. The ticket status does not set the state.</span>}
                 </p>
                 {card.problems.map((problem) => <p key={problem.code} className="notice" role="status"><strong>{problem.code}</strong> {problem.text}</p>)}
-                {card.blockers.map((blocker) => <p key={blocker.kind} className="notice" role="status"><strong>Scheduler blocker, {blocker.kind.replace('_', ' ')}.</strong> {blocker.text} No person was asked anything.</p>)}
+                {card.blockers.map((blocker) => <p key={blocker.kind} className="notice" role="status"><strong>{BLOCKERS[blocker.kind] ?? 'Technical blocker'}.</strong> {blocker.text} No person was asked anything.</p>)}
+                {card.state === 'needs_you' && <p className="notice" role="status"><strong>Question for you.</strong> A person decides this in the inbox. It is not a technical blocker.</p>}
+                {card.queue && <p className="muted"><QueuePlace queue={card.queue} /></p>}
+                <Commands card={card} onAnswered={refresh} />
 
                 <div className="columns">
                     <Plate title="Identity" rainbow>
@@ -116,6 +121,7 @@ export default function FactoryTask({ card: initial }) {
                 <div className="columns">
                     <section aria-labelledby="delivery">
                         <div className="group-head"><h2 className="label" id="delivery">Delivery</h2><span className="muted">{card.delivery.length}</span></div>
+                        <Provenance steps={card.provenance} />
                         {card.delivery.length === 0 && <p className="muted">No pull request, merge or hub report is on record. An approval is not a delivery.</p>}
                         <ul className="records">
                             {card.delivery.map((receipt, index) => (

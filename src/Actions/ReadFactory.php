@@ -247,6 +247,14 @@ class ReadFactory
             'rosterWorker' => ($worker = collect($snapshot->workers)->first(fn (FactoryWorker $worker): bool => $worker->key === $card->workerKey)) === null ? null : $this->worker($worker),
             'decision' => $card->decision,
             'delivery' => $card->delivery,
+            'provenance' => $this->provenance($card),
+            // The status the commands are offered for. A command sends it back, and is refused when it changed.
+            'taskStatus' => $card->origin === FactoryField::ORIGIN_TASK ? (collect($records->ofKind(Kind::Task))->firstWhere('id', $card->taskId)['status'] ?? null) : null,
+            'commands' => array_map(fn (array $command): array => [
+                ...$command,
+                // The routes of the task page, which answer JSON to the Factory. Resume has none.
+                'url' => $command['command'] === 'resume' ? null : route('molly.tasks.'.$command['command'], $card->taskId),
+            ], $card->commands),
             'artifacts' => $card->artifacts,
             'cursor' => $card->cursor,
             ...$this->latestEvents($this->events($card, $records)),
@@ -264,6 +272,33 @@ class ReadFactory
         }
 
         return [...$redacted, 'liveUrl' => route('molly.factory.tasks.live', $card->id()), 'revision' => $this->revision($redacted, $snapshot->cursor['lifecycle_sequence'], $snapshot->observedAt)];
+    }
+
+    /**
+     * Each step from a verified change to a deploy, recorded only when a receipt of that step is on
+     * record. Verified is not approved, and approved is not merged. Molly records no deploy.
+     *
+     * @return list<array{step: string, recorded: bool, receipt: string|null, digest: string|null, why: string|null}>
+     */
+    private function provenance(FactoryCard $card): array
+    {
+        $artifact = fn (string $kind): ?array => collect($card->artifacts)->last(fn (array $one): bool => $one['kind'] === $kind);
+        $receipt = fn (string $kind): ?array => collect($card->delivery)->last(fn (array $one): bool => $one['kind'] === $kind);
+        $verified = in_array($card->state, [FactoryState::Verified, FactoryState::Delivered], true) ? $artifact('verification_receipt') : null;
+        $approved = $card->approval === 'approved' ? ($artifact('approved_files') ?? ['ref' => 'inbox decision', 'digest' => null]) : null;
+        $gate = $card->review['gate']['receipt'] ?? null;
+        $loop = $card->origin === FactoryField::ORIGIN_LOOP;
+        $step = fn (string $name, ?string $ref, ?string $digest, string $why): array => ['step' => $name, 'recorded' => $ref !== null, 'receipt' => $ref, 'digest' => $ref === null ? null : $digest, 'why' => $ref === null ? $why : null];
+
+        return [
+            $step('verified', $verified === null ? null : 'Receipt '.$verified['ref'], $verified['digest'] ?? null, $card->state === FactoryState::StaleEvidence
+                ? 'A passing receipt exists, but the records it covers changed after it.'
+                : 'No passing receipt of the required checks is on record.'),
+            $step('approved', $gate !== null ? 'Gate approval '.$gate['id'].' by '.($gate['by'] ?? 'a person') : ($approved === null ? null : 'Approval '.$approved['ref']), $gate['digest'] ?? $approved['digest'] ?? null, 'No approval is on record. A verified change is not an approved one.'),
+            $step('pull_request', $receipt('pull_request')['ref'] ?? null, null, $loop ? 'A molly-core run records no pull request.' : 'No pull request is on record. Molly opens none on its own.'),
+            $step('merge', $receipt('merge')['ref'] ?? null, null, $loop ? 'A molly-core run records no merge.' : 'No merge is on record.'),
+            $step('deploy', null, null, 'Molly records no deploy, so none is shown.'),
+        ];
     }
 
     /**
@@ -325,6 +360,7 @@ class ReadFactory
             'approval' => $card->approval,
             'delivered' => array_column($card->delivery, 'kind'),
             'workerId' => $card->workerKey === null ? null : substr(hash('sha256', $card->workerKey), 0, 12),
+            'queue' => $card->queue,
             'review' => $card->review === null ? null : [
                 ...$card->review,
                 // The existing page of the inbox item, where a person rejects, sends back or answers.

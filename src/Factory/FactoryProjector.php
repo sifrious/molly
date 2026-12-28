@@ -6,6 +6,7 @@ use DateTimeImmutable;
 use DateTimeInterface;
 use Exception;
 use Illuminate\Support\Str;
+use Sifrious\Molly\Contracts\AttemptRefusal;
 use Sifrious\Molly\Contracts\DisplayStatus;
 use Sifrious\Molly\Contracts\TaskStatus;
 use Sifrious\Molly\Contracts\TaskTransition;
@@ -136,6 +137,9 @@ final class FactoryProjector
         $passes = array_column($records->ofKind(Kind::TicketPass), null, 'event_id');
         $decisions = $this->decisions($records);
         $tickets = array_column($records->ofKind(Kind::Ticket), null, 'key');
+        $setting = $records->ofKind(Kind::WorkerSetting)[0] ?? [];
+        $jobs = $records->ofKind(Kind::QueuedJob);
+        usort($jobs, fn (array $a, array $b): int => $a['id'] <=> $b['id']);
 
         $cards = [];
         foreach ($tasks as $task) {
@@ -144,7 +148,8 @@ final class FactoryProjector
             $taskEvents = $events[$task['id']] ?? [];
             usort($taskEvents, fn (array $a, array $b): int => $a['sequence'] <=> $b['sequence']);
 
-            $cards[] = $this->taskCard($task, $taskRuns, $taskEvents, $passes, $decisions['task:'.$task['id'].':'.count($taskRuns)] ?? null, $tickets, $now);
+            $card = $this->taskCard($task, $taskRuns, $taskEvents, $passes, $decisions['task:'.$task['id'].':'.count($taskRuns)] ?? null, $tickets, $now);
+            $cards[] = $this->withCommands($card, $task, $setting, $jobs);
         }
 
         return $cards;
@@ -268,9 +273,7 @@ final class FactoryProjector
             startedAt: $claimed ?? self::ms($run['created_at'] ?? null),
             endedAt: $status === TaskStatus::Running ? null : self::ms($run['ended_at'] ?? null),
             updatedAt: (int) self::ms($task['updated_at']),
-            blockers: $state === FactoryState::TechnicallyBlocked && $last !== null
-                ? [['kind' => 'preflight', 'text' => ($last['payload']['code'] ?? 'COMMAND_FAILED').(is_string($last['payload']['message'] ?? null) ? ': '.$last['payload']['message'] : '')]]
-                : [],
+            blockers: $state === FactoryState::TechnicallyBlocked && $last !== null ? [self::refusal($last['payload'])] : [],
             // A verified change that waits for approval. The inbox names it task:ID:RUNS, so a new attempt is a new candidate.
             review: $state === FactoryState::Verified && $approval === 'awaiting' && $run !== null ? [
                 'candidate' => 'task:'.$task['id'].':'.count($runs),
@@ -289,6 +292,118 @@ final class FactoryProjector
                 'gate' => null,
             ] : null,
         );
+    }
+
+    /**
+     * The commands a person may give a saved task now, and where a start or a retry of it waits in
+     * the queue. A command is on only when the action that runs it would take it: TaskTransition
+     * allows it, ReadTaskAttempts leaves an attempt, and QueueTask can queue. Each one that is off
+     * says why. A reason the worker gave for a refused start, or an attempt rule that refuses, is a
+     * technical blocker. A question for a person is not: it makes the card needs_you.
+     *
+     * @param  array<string, mixed>  $task
+     * @param  array<string, mixed>  $setting  the worker_setting record
+     * @param  list<array<string, mixed>>  $jobs  the queued_job records, oldest first
+     */
+    private function withCommands(FactoryCard $card, array $task, array $setting, array $jobs): FactoryCard
+    {
+        $status = (string) $task['status'];
+        $attempts = is_string($task['attempt_refusal'] ?? null) ? self::attemptText($task['attempt_refusal']) : null;
+        $queue = is_string($setting['queue_refusal'] ?? null) ? $setting['queue_refusal'] : null;
+        $asked = $card->state === FactoryState::NeedsYou;
+
+        $start = match (true) {
+            ! TaskTransition::Start->allows($status) => 'Only a pending task can start. This one is '.$status.'.',
+            $asked => 'A person locks the test in the inbox first.',
+            default => $attempts ?? $queue,
+        };
+        $retry = match (true) {
+            ! TaskTransition::Retry->allows($status) => 'Only a failed or stopped task can be retried. This one is '.$status.'.',
+            default => $attempts ?? $queue,
+        };
+        $stop = match (true) {
+            ! in_array($status, ['pending', 'running'], true) => 'Only a pending or running task can be stopped. This one is '.$status.'.',
+            ($task['stop_requested_at'] ?? null) !== null => 'A stop was requested. The worker stops the run at its next check.',
+            default => null,
+        };
+
+        $blockers = $card->blockers;
+        if ($attempts !== null && in_array($card->state, [FactoryState::Queued, FactoryState::Failed, FactoryState::Interrupted, FactoryState::TechnicallyBlocked], true)) {
+            $blockers[] = ['kind' => 'attempts', 'text' => $attempts];
+        }
+        if ($queue !== null && ($start === $queue || $retry === $queue)) {
+            $blockers[] = ['kind' => 'queue', 'text' => $queue];
+        }
+
+        $line = array_values(array_filter($jobs, fn (array $job): bool => $job['task_id'] === $task['id']));
+        $mine = $line[0] ?? null;
+        $same = $mine === null ? [] : array_values(array_filter($jobs, fn (array $job): bool => $job['queue'] === $mine['queue']));
+
+        return $card->with([
+            'blockers' => $blockers,
+            'commands' => [
+                ['command' => 'start', 'enabled' => $start === null, 'why' => $start],
+                ['command' => 'retry', 'enabled' => $retry === null, 'why' => $retry],
+                ['command' => 'stop', 'enabled' => $stop === null, 'why' => $stop],
+                ['command' => 'resume', 'enabled' => false, 'why' => 'Molly has no resume for a saved task. The next worker that starts recovers a task whose worker is gone. A failed or stopped task is retried.'],
+            ],
+            'queue' => match (true) {
+                ($setting['queue_readable'] ?? false) !== true => ['known' => false, 'requested' => null, 'position' => null, 'of' => null, 'retry' => null, 'reserved' => null, 'name' => null,
+                    'why' => 'The '.($setting['queue_connection'] ?? 'default').' queue connection keeps no record Molly reads, so the order of the queue is unknown.'],
+                $mine === null => ['known' => true, 'requested' => false, 'position' => null, 'of' => null, 'retry' => null, 'reserved' => null, 'name' => null,
+                    'why' => 'No start or retry of this task waits in the queue.'],
+                default => ['known' => true, 'requested' => true, 'position' => array_search($mine, $same, true) + 1, 'of' => count($same), 'retry' => $mine['retry'], 'reserved' => $mine['reserved'], 'name' => $mine['queue'], 'why' => null],
+            },
+        ]);
+    }
+
+    /** What the attempt rule of ReadTaskAttempts says, in words, by the code of its refusal. */
+    private static function attemptText(string $code): string
+    {
+        $refusal = AttemptRefusal::tryFrom($code);
+
+        return match ($refusal) {
+            AttemptRefusal::LimitReached => 'ATTEMPT_LIMIT_REACHED: The task used every attempt molly.max_attempts allows. Raise it to try again.',
+            AttemptRefusal::BudgetExhausted => 'REPAIR_BUDGET_EXHAUSTED: The same failure used up the repair budget of molly.repair.per_failure. Change the scope, the test or the model before another attempt.',
+            AttemptRefusal::LimitInvalid, AttemptRefusal::BudgetInvalid => $code.': '.$refusal->correction().'.',
+            null => $code.': The attempt rule could not be read, so no attempt is allowed.',
+        };
+    }
+
+    /**
+     * The blocker of a start_refused event: its kind, and its code with the message once.
+     *
+     * @param  array<string, mixed>  $payload
+     * @return array{kind: string, text: string}
+     */
+    private static function refusal(array $payload): array
+    {
+        $code = is_string($payload['code'] ?? null) ? $payload['code'] : 'COMMAND_FAILED';
+        $message = is_string($payload['message'] ?? null) ? $payload['message'] : null;
+
+        return ['kind' => self::refusalKind($code), 'text' => match (true) {
+            $message === null => $code,
+            str_starts_with($message, $code.': ') => $message,
+            default => $code.': '.$message,
+        }];
+    }
+
+    /**
+     * Which prerequisite a refused start names, by the code of its start_refused event: the
+     * sandbox, the model, the linked package, a lease another run holds, the attempts, or the
+     * memory of the machine. Any other code is a preflight check.
+     */
+    private static function refusalKind(string $code): string
+    {
+        return match (true) {
+            str_starts_with($code, 'SANDBOX_'), $code === 'SCREEN_SANDBOX_UNAVAILABLE' => 'sandbox',
+            $code === 'MODEL_MEMORY_INSUFFICIENT', str_starts_with($code, 'MEMORY_') => 'resources',
+            str_starts_with($code, 'MODEL_'), str_starts_with($code, 'ORB_MODEL_'), str_starts_with($code, 'PROVIDER'), $code === 'LOCAL_PROVIDER_INVALID' => 'model',
+            str_starts_with($code, 'PACKAGE_'), str_ends_with($code, '_NOT_LINKED') => 'package',
+            $code === 'WORKSPACE_BUSY', str_contains($code, '_LEASE_'), in_array($code, ['ORB_BUSY', 'ORB_WORKTREE_OCCUPIED', 'ORB_TASK_PLACED'], true) => 'lease',
+            str_starts_with($code, 'ATTEMPT_'), str_starts_with($code, 'REPAIR_BUDGET_') => 'attempts',
+            default => 'preflight',
+        };
     }
 
     /**

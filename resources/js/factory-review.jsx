@@ -1,7 +1,7 @@
 import { useState } from 'react';
 import { Link } from '@inertiajs/react';
 import { Plate } from './ui';
-import { Digest, moment } from './factory';
+import { Digest, moment, postJson } from './factory';
 
 /**
  * Human review on the Factory (MME-10117). The page shows what a person approves, by digest, and
@@ -18,25 +18,9 @@ export const approvable = (factory) => factory.states.flatMap((state) => state.c
 
 const OUTCOMES = { accepted: 'Approved', already_accepted: 'Already approved', stale: 'Stale, not approved', refused: 'Refused' };
 
-function xsrf() {
-    const cookie = typeof document === 'undefined' ? '' : document.cookie.split('; ').find((part) => part.startsWith('XSRF-TOKEN='));
-
-    return cookie ? decodeURIComponent(cookie.slice('XSRF-TOKEN='.length)) : '';
-}
-
 /** POST the approvals. The same request ID goes with a retry, so the answers can be matched. */
-export async function sendApprovals(url, request, items, fetcher = (...args) => window.fetch(...args)) {
-    const response = await fetcher(url, {
-        method: 'POST',
-        credentials: 'same-origin',
-        headers: { Accept: 'application/json', 'Content-Type': 'application/json', 'X-Requested-With': 'XMLHttpRequest', 'X-XSRF-TOKEN': xsrf() },
-        body: JSON.stringify({ request, items }),
-    });
-    const body = await response.json().catch(() => null);
-    if (! response.ok) {
-        const errors = body?.errors ? Object.values(body.errors).flat() : [];
-        throw new Error(errors[0] ?? body?.message ?? `Molly answered ${response.status}.`);
-    }
+export async function sendApprovals(url, request, items, fetcher) {
+    const body = await postJson(url, { request, items }, fetcher);
     if (body?.request !== request || ! Array.isArray(body.results)) {
         throw new Error('Molly answered another request. Nothing on this page was changed. Read the board again.');
     }

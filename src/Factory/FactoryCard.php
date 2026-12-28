@@ -19,6 +19,8 @@ final readonly class FactoryCard
      * @param  list<array{kind: string, text: string}>  $blockers  why the scheduler does not start it: capacity, write_scope or preflight
      * @param  string|null  $workerKey  the worker of the roster that holds it now
      * @param  array<string, mixed>|null  $review  the change that waits for a person's approval, with the digest an approval is bound to
+     * @param  array<string, mixed>|null  $queue  where a start or a retry of the task waits in the queue, or why that is unknown
+     * @param  list<array{command: string, enabled: bool, why: string|null}>  $commands  what a person may ask Molly to do with the task now
      */
     public function __construct(
         public string $key,
@@ -49,6 +51,8 @@ final readonly class FactoryCard
         public array $blockers = [],
         public ?string $workerKey = null,
         public ?array $review = null,
+        public ?array $queue = null,
+        public array $commands = [],
     ) {}
 
     /**

@@ -22,6 +22,7 @@ enum FactoryRecordKind: string
     case WorkerSetting = 'worker_setting';
     case WorkerProcess = 'worker_process';
     case GateLog = 'gate_log';
+    case QueuedJob = 'queued_job';
 
     /** Where the record is kept. */
     public function store(): string
@@ -41,6 +42,7 @@ enum FactoryRecordKind: string
             self::WorkerSetting => 'molly.agent_bus and molly.worker configuration',
             self::WorkerProcess => 'worker.json or orb-ORB_ID.json in .molly/worker of a workspace, as molly:worker status reads it',
             self::GateLog => 'approval records of decisions.jsonl in ~/.molly/gate, as molly-gate writes them',
+            self::QueuedJob => 'StartSavedTask row of the jobs table of a database queue connection',
         };
     }
 
@@ -66,6 +68,7 @@ enum FactoryRecordKind: string
             self::WorkerSetting => ['lease_seconds'],
             self::WorkerProcess => ['workspace', 'name', 'state'],
             self::GateLog => ['status', 'approvals'],
+            self::QueuedJob => ['id', 'queue', 'task_id', 'retry'],
         };
     }
 
@@ -80,6 +83,7 @@ enum FactoryRecordKind: string
         return match ($this) {
             self::Task, self::Run, self::Orb => ['id'],
             self::LifecycleEvent, self::TicketPass => ['event_id'],
+            self::QueuedJob => ['id'],
             self::Decision => ['item', 'at'],
             self::Ticket => ['key'],
             self::LoopTask, self::LoopLease => ['run_id'],

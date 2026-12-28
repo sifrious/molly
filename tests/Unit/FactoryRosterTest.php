@@ -243,7 +243,8 @@ it('tells a scheduler blocker from a question for a person', function () {
     ])
         ->and(array_column(rosterCard($snapshot, 'task-3')->blockers, 'kind'))->toBe(['capacity'])
         ->and(rosterCard($snapshot, 'task-4')->state)->toBe(FactoryState::TechnicallyBlocked)
-        ->and(rosterCard($snapshot, 'task-4')->blockers)->toBe([['kind' => 'preflight', 'text' => 'WORKSPACE_BUSY: WORKSPACE_BUSY: Another Molly run is using this project.']])
+        // A refused start names its prerequisite: WORKSPACE_BUSY is a lease another run holds.
+        ->and(rosterCard($snapshot, 'task-4')->blockers)->toBe([['kind' => 'lease', 'text' => 'WORKSPACE_BUSY: Another Molly run is using this project.']])
         ->and(rosterCard($snapshot, 'task-5')->state)->toBe(FactoryState::NeedsYou)
         ->and(rosterCard($snapshot, 'task-5')->blockers)->toBe([])
         ->and(rosterCard($snapshot, 'task-1')->blockers)->toBe([]);

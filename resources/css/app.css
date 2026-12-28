@@ -443,6 +443,15 @@ a.stat:hover, button.stat:hover { box-shadow: var(--shadow-card); }
 .factory-risks { margin: 8px 0 0; padding-left: 18px; font-size: 12px; }
 .factory-decide, .factory-terminal { margin-top: 12px; }
 .factory-terminal-list { margin-top: 10px; font-size: 12px; }
+/* MME-10118: commands and delivery steps. A command that is off says why beside it. */
+.factory-commands { margin: 16px 0; }
+.factory-command-list { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 8px; font-size: 12px; }
+.factory-command-list li { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 12px; }
+.factory-command-list .button { min-width: 84px; }
+.factory-provenance { list-style: none; margin: 0 0 12px; padding: 0; display: flex; flex-direction: column; gap: 6px; font-size: 12px; }
+.factory-provenance li { display: grid; grid-template-columns: 110px 110px minmax(0, 1fr); gap: 8px; border-left: 4px solid var(--hair); padding-left: 8px; overflow-wrap: anywhere; }
+.factory-provenance li[data-recorded='true'] { border-left-color: var(--teal-mid); }
+@media (max-width: 640px) { .factory-provenance li { grid-template-columns: minmax(0, 1fr); } }
 /* MME-10115: the connection of an open page. The sentence says the state; the dot only repeats it. */
 .factory { overflow-anchor: none; }
 .factory-live { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 12px; margin: 0 0 16px; font-size: 12px; }

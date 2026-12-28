@@ -33,6 +33,30 @@ export function Digest({ value }) {
     return value ? <code title={value}>{value.slice(0, 12)}</code> : <span className="muted">Unknown</span>;
 }
 
+/** The CSRF token Laravel keeps in the XSRF-TOKEN cookie, as Inertia sends it. */
+function xsrf() {
+    const cookie = typeof document === 'undefined' ? '' : document.cookie.split('; ').find((part) => part.startsWith('XSRF-TOKEN='));
+
+    return cookie ? decodeURIComponent(cookie.slice('XSRF-TOKEN='.length)) : '';
+}
+
+/** POST JSON to a route of Molly and read its answer. A refusal throws with the first message Molly gave. */
+export async function postJson(url, data, fetcher = (...args) => window.fetch(...args)) {
+    const response = await fetcher(url, {
+        method: 'POST',
+        credentials: 'same-origin',
+        headers: { Accept: 'application/json', 'Content-Type': 'application/json', 'X-Requested-With': 'XMLHttpRequest', 'X-XSRF-TOKEN': xsrf() },
+        body: JSON.stringify(data),
+    });
+    const body = await response.json().catch(() => null);
+    if (! response.ok) {
+        const errors = body?.errors ? Object.values(body.errors).flat() : [];
+        throw new Error(errors[0] ?? body?.message ?? `Molly answered ${response.status}.`);
+    }
+
+    return body;
+}
+
 /** What the page says about its connection to Molly. Only the sentence is announced, not the times. */
 const CONNECTION = {
     live: `Live. Molly's records are read every ${LIMITS.interval / 1000} seconds while this tab is open.`,

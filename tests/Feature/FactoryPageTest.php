@@ -178,7 +178,8 @@ it('lists the workers Molly has on record and no crew of a fixed size', function
     expect($holder)->toMatchArray(['key' => 'claim:mac-studio:5150', 'kind' => 'claim', 'state' => 'assigned', 'slot' => false])
         ->and($holder['assignment'])->toMatchArray(['title' => 'executing-task', 'url' => $executing['url']])
         ->and($holder['facts']['memory'])->toBe(['value' => null, 'basis' => 'unknown'])
-        ->and(array_column(factoryCard($factory, 'queued-task')['blockers'], 'kind'))->toBe(['write_scope', 'capacity'])
+        // The tests run on the sync queue, which QueueTask refuses, so a start could not be queued either.
+        ->and(array_column(factoryCard($factory, 'queued-task')['blockers'], 'kind'))->toBe(['queue', 'write_scope', 'capacity'])
         ->and(factoryCard($factory, 'authoring-task')['blockers'])->toBe([]);
 
     Orb::query()->create(['name' => 'blue-orb', 'provider' => 'local', 'device' => 'mac-studio', 'runtime' => 'ollama', 'model' => 'qwen3-coder:30b', 'repository_path' => '/srv/apps/orchard', 'repository_git_dir' => '/srv/apps/orchard/.git', 'worktree_root' => '/srv/orbs/blue', 'health' => 'healthy']);

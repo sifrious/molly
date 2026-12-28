@@ -176,8 +176,31 @@ function Cards({ state, workers, wide = false }) {
 /** Remember that a card was opened from the board, so its Back link returns here. */
 const opened = (card) => window.sessionStorage.setItem(FROM_BOARD, new URL(card.url, window.location.href).pathname);
 
-/** Why the scheduler leaves a card where it is. A question for a person is not one of these. */
-const BLOCKERS = { capacity: 'Scheduler: capacity', write_scope: 'Scheduler: workspace in use', preflight: 'Scheduler: start refused' };
+/** Why a card cannot go on, as a technical blocker. A question for a person is never one of these. */
+export const BLOCKERS = {
+    capacity: 'Scheduler: no free worker',
+    write_scope: 'Scheduler: workspace in use',
+    preflight: 'Start refused: a check before the run',
+    sandbox: 'Start refused: sandbox unavailable',
+    model: 'Start refused: model unavailable',
+    package: 'Start refused: linked package missing',
+    lease: 'Start refused: another lease holds it',
+    attempts: 'No attempt left',
+    resources: 'Start refused: not enough memory',
+    queue: 'Queue cannot run tasks',
+};
+
+/** Where a start or a retry of the task waits, or why that is unknown. */
+export function QueuePlace({ queue }) {
+    if (! queue.known) {
+        return <>Queue order unknown. {queue.why}</>;
+    }
+    if (! queue.requested) {
+        return <>{queue.why}</>;
+    }
+
+    return <>{queue.retry ? 'Retry' : 'Start'} {queue.reserved ? 'taken by a worker' : `waits in the queue, ${queue.position} of ${queue.of}`}{queue.name && queue.name !== 'default' ? ` on ${queue.name}` : ''}.</>;
+}
 
 function Card({ card, worker }) {
     const heading = `card-${card.id}`;
@@ -199,7 +222,8 @@ function Card({ card, worker }) {
                     ? <>{card.workerId ? <a href={`#worker-${card.workerId}`}>{card.worker.id}</a> : card.worker.id}{card.worker.live ? '' : ' (lease ended)'}</>
                     : 'None'}</dd></div>
             </dl>
-            {card.blockers.map((blocker) => <p key={blocker.kind} className="factory-blocker"><span className="chip">{BLOCKERS[blocker.kind]}</span> {blocker.text}</p>)}
+            {card.blockers.map((blocker) => <p key={blocker.kind} className="factory-blocker"><span className="chip">{BLOCKERS[blocker.kind] ?? 'Technical blocker'}</span> {blocker.text}</p>)}
+            {card.queue && (card.queue.requested || card.state === 'queued') && <p className="factory-blocker muted"><QueuePlace queue={card.queue} /></p>}
             {card.state === 'needs_you' && <p className="factory-blocker"><span className="chip factory-needs_you">Question for you</span> <code>{card.reason}</code></p>}
             {(card.approval || card.delivered.length > 0 || card.ticketStatus || card.review) && (
                 <p className="factory-marks">
