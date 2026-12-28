@@ -6,6 +6,7 @@ use Illuminate\Support\Facades\File;
 use Illuminate\Support\Facades\Process;
 use Illuminate\Support\Facades\Queue;
 use Sifrious\Molly\Actions\ReadFactory;
+use Sifrious\Molly\Http\UiAssets;
 use Sifrious\Molly\Tests\Support\FactoryFixture;
 
 uses(RefreshDatabase::class);
@@ -76,11 +77,11 @@ it('gives the first snapshot a cursor with the schema, the build, the records an
     $board = app(ReadFactory::class)->handle();
     $revision = $board['revision'];
 
-    expect($revision)->toHaveKeys(['schema', 'build', 'instance', 'sequence', 'digest', 'observedAt', 'cursor'])
+    expect(array_keys($revision))->toBe(['schema', 'instance', 'sequence', 'digest', 'observedAt', 'cursor'])
         ->and($revision['schema'])->toBe(ReadFactory::SCHEMA)
         ->and($revision['sequence'])->toBe(19)
         ->and($revision['observedAt'])->toBe(now()->getTimestampMs())
-        ->and($revision['cursor'])->toBe(implode('.', [ReadFactory::SCHEMA, $revision['build'] ?? '-', $revision['instance'], 19, $revision['digest']]))
+        ->and($revision['cursor'])->toBe(implode('.', [ReadFactory::SCHEMA, $revision['instance'], 19, $revision['digest']]))
         ->and(collect(liveCards($board))->every(fn (array $card): bool => preg_match('/\A[0-9a-f]{16}\z/', $card['rev']) === 1))->toBeTrue()
         ->and($board['liveUrl'])->toBe(route('molly.factory.live'));
 
@@ -88,7 +89,17 @@ it('gives the first snapshot a cursor with the schema, the build, the records an
         ->assertHeader('Cache-Control', 'no-store, private')
         ->assertJsonPath('status', 'snapshot')
         ->assertJsonPath('revision.cursor', $revision['cursor'])
+        ->assertJsonPath('build', app(UiAssets::class)->version())
         ->assertJsonPath('board.total', 25);
+});
+
+it('tells a page built from other page files to reload, before it reads the board', function () {
+    $board = app(ReadFactory::class)->handle();
+
+    $this->getJson('/molly/factory/live?'.http_build_query(['cursor' => $board['revision']['cursor'], 'build' => str_repeat('f', 32)]))->assertOk()
+        ->assertExactJson(['status' => 'reset', 'reason' => 'build_changed', 'build' => app(UiAssets::class)->version()]);
+    $this->getJson('/molly/factory/live?'.http_build_query(['cursor' => $board['revision']['cursor'], 'build' => app(UiAssets::class)->version() ?? '']))->assertOk()
+        ->assertJsonPath('status', 'unchanged');
 });
 
 it('gives the same revision for the same records at the same moment', function () {
@@ -171,8 +182,7 @@ it('tells the page to read a new snapshot when its cursor does not fit these rec
 })->with([
     'a cursor that is not one' => [fn (string $cursor) => 'yesterday', 'cursor_invalid'],
     'a digest that is not SHA-256' => [fn (string $cursor) => substr($cursor, 0, -1).'Z', 'cursor_invalid'],
-    'another schema' => [fn (string $cursor) => '1'.substr($cursor, 1), 'build_changed'],
-    'another build of the pages' => [fn (string $cursor) => implode('.', array_replace(explode('.', $cursor), [1 => str_repeat('f', 32)])), 'build_changed'],
+    'another schema' => [fn (string $cursor) => '1'.substr($cursor, 1), 'schema_changed'],
     'a restart against other run folders' => [function (string $cursor, $test) {
         config()->set('molly.runs.paths', $test->runs.'/elsewhere');
 

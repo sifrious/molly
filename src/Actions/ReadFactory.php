@@ -15,7 +15,6 @@ use Sifrious\Molly\Factory\FactoryState;
 use Sifrious\Molly\Factory\FactoryWorker;
 use Sifrious\Molly\Factory\LoopJournal;
 use Sifrious\Molly\Factory\LoopSteps;
-use Sifrious\Molly\Http\UiAssets;
 use Sifrious\Molly\Redaction\SecretRedactor;
 use Sifrious\Molly\Settings\MollyHome;
 use Sifrious\Molly\Work\LoopRun;
@@ -49,7 +48,6 @@ class ReadFactory
         private SecretRedactor $redactor,
         private LoopSteps $steps,
         private FactoryEvidence $proof,
-        private UiAssets $assets,
     ) {}
 
     /**
@@ -157,22 +155,20 @@ class ReadFactory
      * is what the page sends back.
      *
      * @param  array<string, mixed>  $shown
-     * @return array{schema: int, build: string|null, instance: string, sequence: int|null, digest: string, observedAt: int, cursor: string}
+     * @return array{schema: int, instance: string, sequence: int|null, digest: string, observedAt: int, cursor: string}
      */
     private function revision(array $shown, ?int $sequence, int $observedAt): array
     {
         $digest = hash('sha256', FactoryRecord::canonical(array_diff_key($shown, ['observedAt' => true, 'revision' => true])));
-        $build = $this->assets->version();
         $instance = $this->instance();
 
         return [
             'schema' => self::SCHEMA,
-            'build' => $build,
             'instance' => $instance,
             'sequence' => $sequence,
             'digest' => $digest,
             'observedAt' => $observedAt,
-            'cursor' => implode('.', [self::SCHEMA, $build ?? '-', $instance, $sequence ?? '-', $digest]),
+            'cursor' => implode('.', [self::SCHEMA, $instance, $sequence ?? '-', $digest]),
         ];
     }
 
@@ -186,13 +182,13 @@ class ReadFactory
     private function compare(array $revision, string $cursor): ?array
     {
         $parts = explode('.', $cursor);
-        if (count($parts) !== 5 || ! ctype_digit($parts[0]) || ($parts[3] !== '-' && ! ctype_digit($parts[3])) || preg_match('/\A[0-9a-f]{64}\z/', $parts[4]) !== 1) {
+        if (count($parts) !== 4 || ! ctype_digit($parts[0]) || ($parts[2] !== '-' && ! ctype_digit($parts[2])) || preg_match('/\A[0-9a-f]{64}\z/', $parts[3]) !== 1) {
             return ['status' => 'reset', 'reason' => 'cursor_invalid'];
         }
-        [$schema, $build, $instance, $sequence, $digest] = $parts;
+        [$schema, $instance, $sequence, $digest] = $parts;
 
         return match (true) {
-            (int) $schema !== self::SCHEMA, $build !== ($revision['build'] ?? '-') => ['status' => 'reset', 'reason' => 'build_changed'],
+            (int) $schema !== self::SCHEMA => ['status' => 'reset', 'reason' => 'schema_changed'],
             $instance !== $revision['instance'] => ['status' => 'reset', 'reason' => 'instance_changed'],
             // The page saw an event this reading does not have: the records were replaced or restored.
             $sequence !== '-' && (int) $sequence > ($revision['sequence'] ?? -1) => ['status' => 'reset', 'reason' => 'cursor_ahead'],

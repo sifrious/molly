@@ -62,22 +62,29 @@ export function merge(board, incoming) {
  * - `applied`: a new snapshot, or changes that follow the cursor the page sent.
  * - `unchanged`: nothing new. A duplicate of the answer already applied is the same.
  * - `snapshot`: the answer cannot be used. Read a new snapshot now.
- * - `reload`: the server runs another build or schema. Only a reload of the page can show it.
+ * - `reload`: the server serves other page files, or another schema. Only a reload of the page can show it.
  */
 export function receive(current, answer, { key = 'board', scope } = {}) {
     const revision = current.revision;
     const keep = (outcome, reason = null) => ({ value: current, outcome, reason });
 
-    if (answer === null || typeof answer !== 'object' || typeof answer.status !== 'string' || ! answer.revision) {
+    if (answer === null || typeof answer !== 'object' || typeof answer.status !== 'string') {
         return keep('snapshot', 'answer_invalid');
     }
     if (answer.status === 'reset') {
-        return keep(answer.reason === 'build_changed' ? 'reload' : 'snapshot', answer.reason ?? 'reset');
+        return keep(['build_changed', 'schema_changed'].includes(answer.reason) ? 'reload' : 'snapshot', answer.reason ?? 'reset');
     }
-    if (answer.revision.schema !== revision.schema || answer.revision.build !== revision.build) {
+    if (! answer.revision) {
+        return keep('snapshot', 'answer_invalid');
+    }
+    if ((answer.build ?? null) !== (current.build ?? null)) {
         return keep('reload', 'build_changed');
     }
-    const value = answer[key];
+    if (answer.revision.schema !== revision.schema) {
+        return keep('reload', 'schema_changed');
+    }
+    // The page files the value was built for stay with it, as the answers carry them beside it.
+    const value = answer[key] ? { ...answer[key], build: current.build } : null;
     if (value && scope !== undefined && value.scope !== scope) {
         // An answer for another workspace, such as one sent before the page switched.
         return keep('snapshot', 'scope_changed');
@@ -283,6 +290,7 @@ export function boardUrl(base, board, snapshot) {
     if (board.show) {
         url.searchParams.set('show', board.show);
     }
+    url.searchParams.set('build', board.build ?? '');
     if (! snapshot) {
         url.searchParams.set('cursor', board.revision.cursor);
         url.searchParams.set('held', cardsOf(board).map((card) => card.rev).join(','));
@@ -293,6 +301,7 @@ export function boardUrl(base, board, snapshot) {
 
 export function cardUrl(base, card, snapshot) {
     const url = new URL(base, window.location.href);
+    url.searchParams.set('build', card.build ?? '');
     if (! snapshot) {
         url.searchParams.set('cursor', card.revision.cursor);
     }

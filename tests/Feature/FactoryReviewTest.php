@@ -186,7 +186,7 @@ it('approves a candidate through ApproveTask with the digest the person read, an
         ->assertHeader('Cache-Control', 'no-store, private')
         ->assertJsonPath('request', 'request-0001')
         ->assertJsonPath('results.0.outcome', 'accepted')
-        ->assertJsonPath('results.0.receipt.kind', 'approval_resolved')
+        ->assertJsonPath('results.0.receipt.kind', 'approval')
         ->assertJsonPath('results.0.receipt.digest', $item['digest'])
         ->assertJsonPath('results.0.receipt.displayStatus', 'approved');
 

@@ -301,21 +301,22 @@ An open Factory page keeps its board up to date by polling the local server. Not
 | Field of `revision` | What it is |
 | --- | --- |
 | `schema` | The form of the board. `ReadFactory::SCHEMA` is 2. |
-| `build` | The version of the built page files in `resources/dist`, or null when none are built. |
 | `instance` | The first 16 characters of the SHA-256 of the database, the run folders and the Molly home the server reads. |
 | `sequence` | The highest lifecycle `sequence` the reading has. |
 | `digest` | The SHA-256 of everything the board shows, apart from the moment it was read. A lease that expires changes it although no record changed. |
 | `observedAt` | The moment of the reading, in milliseconds. |
-| `cursor` | `schema.build.instance.sequence.digest`, which the page sends back. |
+| `cursor` | `schema.instance.sequence.digest`, which the page sends back. |
 
-`GET /molly/factory/live` with the `workspace` and `show` of the page, the `cursor` it holds, and `held`, the revisions of its cards, answers with one `status`:
+`FactoryController` adds `build`, the version of the built page files in `resources/dist`, to the page and to each answer. A page sends its `build` back. When it is another one, the controller answers `reset` with `build_changed` and reads no board, as Inertia does for its own requests.
+
+`GET /molly/factory/live` with the `workspace` and `show` of the page, the `cursor` and `build` it holds, and `held`, the revisions of its cards, answers with one `status`:
 
 | `status` | When | What the page does |
 | --- | --- | --- |
 | `snapshot` | No cursor was sent. | Shows the board in `board`. A snapshot is the authority, even when it is older than the board the page holds. |
 | `unchanged` | The digest is the one in the cursor. | Keeps its board and notes the time of the answer. |
 | `changes` | The board changed. Each card whose revision the page named in `held` is sent as `{id, rev, held: true}`, every other card in full, and `base` is the cursor the page sent. | Puts each held card back by ID and revision. A held card it does not have, a `base` that is not its cursor, or an `observedAt` older than its own makes it read a snapshot. |
-| `reset` | The cursor is not one (`cursor_invalid`), it names another schema or build (`build_changed`), other records (`instance_changed`), or a `sequence` this reading does not have (`cursor_ahead`). | Reads a snapshot. For `build_changed` it stops and asks for a reload of the page, because only the new page files can show the new board. |
+| `reset` | The cursor is not one (`cursor_invalid`), it names other records (`instance_changed`) or a `sequence` this reading does not have (`cursor_ahead`), or the page holds another schema (`schema_changed`) or other page files (`build_changed`). | Reads a snapshot. For `schema_changed` and `build_changed` it stops and asks for a reload of the page, because only the new page files can show the new board. |
 
 `GET /molly/factory/tasks/{task}/live` with the `cursor` of a card page answers `unchanged`, `reset`, or `snapshot` with the whole card. A card that left the board is 404.
 

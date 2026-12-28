@@ -95,7 +95,8 @@ export function board(cards, n = 1, { scope = null, instance = 'inst1', build = 
         liveUrl: 'http://localhost/molly/factory/live',
         states: STATES.map((id) => ({ id, label: id, lane: STATES.indexOf(id) < 4, count: cards.filter((one) => one.state === id).length, cards: cards.filter((one) => one.state === id) })),
         workers,
-        revision: { schema: 2, build, instance, sequence: n, digest: `digest${n}`, observedAt: 1000 * n, cursor: `2.${build}.${instance}.${n}.digest${n}` },
+        build,
+        revision: { schema: 2, instance, sequence: n, digest: `digest${n}`, observedAt: 1000 * n, cursor: `2.${instance}.${n}.digest${n}` },
     };
 }
 
@@ -107,10 +108,11 @@ export function changes(held, next) {
         status: 'changes',
         base: held.revision.cursor,
         revision: next.revision,
+        build: next.build,
         board: { ...next, states: next.states.map((state) => ({ ...state, cards: state.cards.map((one) => (revs.has(one.rev) ? { id: one.id, rev: one.rev, held: true } : one)) })) },
     };
 }
 
-export const snapshot = (next) => ({ status: 'snapshot', revision: next.revision, board: next });
+export const snapshot = (next) => ({ status: 'snapshot', revision: next.revision, build: next.build, board: next });
 
-export const unchanged = (held) => ({ status: 'unchanged', revision: held.revision });
+export const unchanged = (held) => ({ status: 'unchanged', revision: held.revision, build: held.build });

@@ -156,8 +156,8 @@ class ApproveReviewCandidates
             $card,
             $again ? 'already_accepted' : 'accepted',
             null,
-            $again ? 'Approved before with this digest. Nothing new was recorded.' : 'Approved. Molly recorded approval_resolved with this digest. It opened no pull request and merged nothing.',
-            ['kind' => 'approval_resolved', 'runId' => $approved['run_id'], 'digest' => $item['digest'], 'displayStatus' => $approved['display_status']],
+            $again ? 'Approved before with this digest. Nothing new was recorded.' : 'Approved. ApproveTask recorded the approval with this digest. It opened no pull request and merged nothing.',
+            ['kind' => 'approval', 'runId' => $approved['run_id'], 'digest' => $item['digest'], 'displayStatus' => $approved['display_status']],
         );
     }
 

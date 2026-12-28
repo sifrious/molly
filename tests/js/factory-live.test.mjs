@@ -56,9 +56,13 @@ test('applies changes that follow its cursor, and discards duplicates, stale and
     assert.deepEqual(receive(three, changes(one, two)), { value: three, outcome: 'snapshot', reason: 'stale' });
     assert.deepEqual(receive(two, changes(one, three)), { value: two, outcome: 'snapshot', reason: 'gap' });
     assert.deepEqual(receive(two, unchanged(one)), { value: two, outcome: 'snapshot', reason: 'stale' });
-    assert.deepEqual(receive(one, { status: 'reset', reason: 'instance_changed', revision: two.revision }), { value: one, outcome: 'snapshot', reason: 'instance_changed' });
-    assert.deepEqual(receive(one, { status: 'reset', reason: 'build_changed', revision: two.revision }), { value: one, outcome: 'reload', reason: 'build_changed' });
+    assert.deepEqual(receive(one, { status: 'reset', reason: 'instance_changed', revision: two.revision, build: 'build1' }), { value: one, outcome: 'snapshot', reason: 'instance_changed' });
+    assert.deepEqual(receive(one, { status: 'reset', reason: 'build_changed', build: 'build2' }), { value: one, outcome: 'reload', reason: 'build_changed' }, 'the controller answers this without a revision');
+    assert.deepEqual(receive(one, { status: 'snapshot', build: 'build1' }), { value: one, outcome: 'snapshot', reason: 'answer_invalid' });
+    assert.deepEqual(receive(one, { status: 'reset', reason: 'build_changed', revision: two.revision, build: 'build2' }), { value: one, outcome: 'reload', reason: 'build_changed' });
+    assert.deepEqual(receive(one, { status: 'reset', reason: 'schema_changed', revision: two.revision, build: 'build1' }), { value: one, outcome: 'reload', reason: 'schema_changed' });
     assert.equal(receive(one, snapshot(board([], 2, { build: 'build2' }))).outcome, 'reload');
+    assert.equal(receive(one, { ...snapshot(two), revision: { ...two.revision, schema: 3 } }).outcome, 'reload');
     assert.deepEqual(receive(one, snapshot(board([], 2, { scope: 'vineyard' })), { scope: null }), { value: one, outcome: 'snapshot', reason: 'scope_changed' });
     assert.equal(receive(one, null).outcome, 'snapshot');
     assert.deepEqual(receive(three, snapshot(two)), { value: two, outcome: 'applied', reason: null }, 'a snapshot is the authority, even when older');
@@ -155,7 +159,7 @@ test('reads a new snapshot at once when the server restarted against other recor
     const page = open(one);
 
     await page.time.advance(5000);
-    page.net.last().answer({ status: 'reset', reason: 'instance_changed', revision: fresh.revision });
+    page.net.last().answer({ status: 'reset', reason: 'instance_changed', revision: fresh.revision, build: fresh.build });
     await settle();
     await page.time.advance(0);
     assert.ok(isSnapshotRequest(page.net.last()));
@@ -170,7 +174,7 @@ test('stops and says so when the server runs another build', async () => {
     const page = open(one);
 
     await page.time.advance(5000);
-    page.net.last().answer({ status: 'reset', reason: 'build_changed', revision: board([], 2, { build: 'build2' }).revision });
+    page.net.last().answer({ status: 'reset', reason: 'build_changed', revision: board([], 2).revision, build: 'build2' });
     await settle();
     await page.time.advance(120000);
 
