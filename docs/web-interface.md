@@ -34,6 +34,8 @@ Molly accepts requests only in the `local` and `testing` environments and only f
 | `/molly/status` | What Molly works on now and the step it reached, which models write changes on this machine, the results and the event log of the latest 25 runs, and the health checks. |
 | `/molly/factory` | Every saved task and molly-core run as a card, in the lanes Queued, Executing, Needs you and Verified, with Failed, Technically blocked, Interrupted, Delivered, Stale evidence and Unknown below them. See [Factory](#factory). |
 | `/molly/factory/tasks/{task}` | One card: its task, run, attempt, workspace, worker lease, approval, delivery receipts, evidence by digest and saved events. |
+| `/molly/factory/live` | The board as JSON for an open Factory page: a snapshot, or what changed since the cursor the page sends. See [Live updates](factory-contract.md#live-updates). |
+| `/molly/factory/tasks/{task}/live` | One card as JSON for its open page: unchanged, or a new snapshot. |
 | `/molly/readiness` | Doctor checks for the workspace in the `workspace` query. Unknown is not a pass. Refresh does not install a model or start a task. |
 | `/molly/tasks/{task}` | One task: status, display status, workspace, protected test, Linear ticket when it has one, nickname form, prompt, selected files, journal links, start, retry, and stop forms, the advice button, and every attempt. |
 | `/molly/runs/{run}` | One run: a summary of Pest, Tarpit, and Clever, then the full Tarpit table, measurements before and after, Pest output, changed files, and receipts. |
@@ -108,7 +110,9 @@ Open `/molly/factory` to see the work Molly holds as a board. A card is one task
 /molly/factory?show=failed
 ```
 
-The page only reads. It starts no worker, claims no task, renews no lease and resumes no run. It reads the saved records again every 5 seconds, and the time of the last reading is beside the workspace links.
+The page only reads. It starts no worker, claims no task, renews no lease and resumes no run. Molly runs the same whether the page is open or not.
+
+While the page is open, it asks `/molly/factory/live` every 5 seconds what changed since the board it holds. The line under the heading says whether the page is live, paused while the tab is hidden, offline, disconnected, or out of date, and when Molly last answered. A page that loses the server waits 10, 20, 40 and then 60 seconds between attempts, and reads a whole new board when the server answers again. Keyboard focus and the scroll position stay where they were when a card changes. [Live updates](factory-contract.md#live-updates) lists the limits.
 
 - The four counts at the top are the cards of the workspace in scope. The workspace links change the scope.
 - A card shows the ticket or the local task ID, the title, the phase, the attempt, the elapsed time, the worker, and each problem with its code. The elapsed time, the phase and the worker say "Unknown" or "None" when no record has them.
@@ -132,7 +136,7 @@ The page of a card also shows:
 
 When a record changes after the run, the page marks what depended on it as stale. Secrets are masked. A card links to its task page, its run page, Status and Loop Studio.
 
-Send `Accept: application/json` to `/molly/factory/tasks/{task}` to get the card as JSON.
+Send `Accept: application/json` to `/molly/factory/tasks/{task}` to get the card as JSON. The page of a card lists the newest 200 saved events and says how many there are.
 
 [The Factory read contract](factory-contract.md) names each record and field the board reads and what it shows when one is missing. No record has a category at this commit, so no card shows one.
 

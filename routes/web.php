@@ -69,7 +69,9 @@ Route::middleware(['web', LocalUi::class])->prefix(config('molly.ui.prefix', 'mo
         Route::post('/needs-you/{kind}/{id}', [NeedsYouController::class, 'resolve'])->whereIn('kind', ['task', 'plan'])->name('needs-you.resolve');
         Route::get('/status', [StatusController::class, 'show'])->name('status');
         Route::get('/factory', [FactoryController::class, 'index'])->name('factory');
+        Route::get('/factory/live', [FactoryController::class, 'live'])->name('factory.live');
         Route::get('/factory/tasks/{task}', [FactoryController::class, 'show'])->where('task', '[0-9a-f]{20}')->name('factory.tasks.show');
+        Route::get('/factory/tasks/{task}/live', [FactoryController::class, 'liveTask'])->where('task', '[0-9a-f]{20}')->name('factory.tasks.live');
         Route::get('/tickets', [TicketController::class, 'index'])->name('tickets.index');
         Route::get('/tickets/upcoming', [TicketController::class, 'upcoming'])->name('tickets.upcoming');
         Route::get('/tickets/milestones', [TicketController::class, 'milestones'])->name('tickets.milestones');

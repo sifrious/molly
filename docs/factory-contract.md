@@ -217,6 +217,50 @@ The pack file is read only when the journal names it as `work/evidence-pack-e<ep
 
 Everything a run wrote passes through `Sifrious\Molly\Redaction\SecretRedactor` with the `.env` of the workspace. When that file exists and cannot be read, the page shows no event, no step and no evidence of the card.
 
+## Live updates
+
+An open Factory page keeps its board up to date by polling the local server. Nothing else carries the updates: no broker, no socket and no queue. The requests are `GET`, behind the same `LocalUi` check as every other page, and they change no record. Molly runs the same whether a page is open or not.
+
+`Sifrious\Molly\Actions\ReadFactory::handle()` gives every board a `revision`, and every card a `rev`, the first 16 characters of the SHA-256 of the card as the page shows it.
+
+| Field of `revision` | What it is |
+| --- | --- |
+| `schema` | The form of the board. `ReadFactory::SCHEMA` is 2. |
+| `build` | The version of the built page files in `resources/dist`, or null when none are built. |
+| `instance` | The first 16 characters of the SHA-256 of the database, the run folders and the Molly home the server reads. |
+| `sequence` | The highest lifecycle `sequence` the reading has. |
+| `digest` | The SHA-256 of everything the board shows, apart from the moment it was read. A lease that expires changes it although no record changed. |
+| `observedAt` | The moment of the reading, in milliseconds. |
+| `cursor` | `schema.build.instance.sequence.digest`, which the page sends back. |
+
+`GET /molly/factory/live` with the `workspace` and `show` of the page, the `cursor` it holds, and `held`, the revisions of its cards, answers with one `status`:
+
+| `status` | When | What the page does |
+| --- | --- | --- |
+| `snapshot` | No cursor was sent. | Shows the board in `board`. A snapshot is the authority, even when it is older than the board the page holds. |
+| `unchanged` | The digest is the one in the cursor. | Keeps its board and notes the time of the answer. |
+| `changes` | The board changed. Each card whose revision the page named in `held` is sent as `{id, rev, held: true}`, every other card in full, and `base` is the cursor the page sent. | Puts each held card back by ID and revision. A held card it does not have, a `base` that is not its cursor, or an `observedAt` older than its own makes it read a snapshot. |
+| `reset` | The cursor is not one (`cursor_invalid`), it names another schema or build (`build_changed`), other records (`instance_changed`), or a `sequence` this reading does not have (`cursor_ahead`). | Reads a snapshot. For `build_changed` it stops and asks for a reload of the page, because only the new page files can show the new board. |
+
+`GET /molly/factory/tasks/{task}/live` with the `cursor` of a card page answers `unchanged`, `reset`, or `snapshot` with the whole card. A card that left the board is 404.
+
+The page, `resources/js/factory-live.js`, keeps these limits:
+
+| Limit | Value |
+| --- | --- |
+| Interval between two requests while the tab is visible | 5 seconds |
+| Requests out at once | 1. A request out when the page reads again is not repeated. |
+| Timeout of one request | 10 seconds, then it is cancelled and counts as a failure |
+| Wait after failures in a row | 10, 20, 40, then 60 seconds. The next request after a failure reads a snapshot. |
+| No answer before the page says it may be out of date | 20 seconds |
+| Hidden tab | No request. When the tab is shown again, the page reads a snapshot at once. |
+| Offline browser | No request. When the browser is back online, the page reads a snapshot at once. |
+| Cards of one state on the board | 24, or every card of the state named by `show` |
+| Held revisions read from one request | 500. A page that names more is sent every card in full. |
+| Saved events on the page of a card | The newest 200, with the total in `eventsTotal` |
+
+An answer that arrives after the page sent a newer request, or after it switched to another workspace, is dropped. An answer for another workspace than the page shows makes it read a snapshot. Keyboard focus returns to the same link when its card moves, and the element in view keeps its place on the screen.
+
 ## Parity with earlier work
 
 | Ticket | What it gave | State at this commit | What the Factory does |

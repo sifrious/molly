@@ -8,23 +8,40 @@ use Sifrious\Molly\Factory\FactoryCard;
 use Sifrious\Molly\Factory\FactoryEvidence;
 use Sifrious\Molly\Factory\FactoryField;
 use Sifrious\Molly\Factory\FactoryProjector;
+use Sifrious\Molly\Factory\FactoryRecord;
 use Sifrious\Molly\Factory\FactoryRecordKind as Kind;
 use Sifrious\Molly\Factory\FactoryRecords;
 use Sifrious\Molly\Factory\FactoryState;
 use Sifrious\Molly\Factory\FactoryWorker;
 use Sifrious\Molly\Factory\LoopJournal;
 use Sifrious\Molly\Factory\LoopSteps;
+use Sifrious\Molly\Http\UiAssets;
 use Sifrious\Molly\Redaction\SecretRedactor;
+use Sifrious\Molly\Settings\MollyHome;
 use Sifrious\Molly\Work\LoopRun;
 
 /**
  * The Factory board and the page of one card, as the pages show them. Every number and every card
  * comes from FactoryProjector. Nothing here is written, started or resumed.
+ *
+ * Each board and each card page carries a revision. A page that is open sends the cursor of its
+ * revision back, and changes() answers with nothing new, the cards that changed, or a reason to
+ * read a new snapshot. The server keeps nothing between two requests: the projection is read again
+ * each time, and the cursor alone says what the page holds.
  */
 class ReadFactory
 {
     /** The cards of one state that the board loads at first. */
     public const WINDOW = 24;
+
+    /** The form of the board and the card page. A page that holds another form reads a new snapshot. */
+    public const SCHEMA = 2;
+
+    /** The newest saved events the page of a card lists. The total is shown beside them. */
+    public const EVENTS = 200;
+
+    /** The most card revisions a page may say it holds. A page with more is sent every card again. */
+    public const HELD = 500;
 
     public function __construct(
         private ReadFactoryRecords $records,
@@ -32,6 +49,7 @@ class ReadFactory
         private SecretRedactor $redactor,
         private LoopSteps $steps,
         private FactoryEvidence $proof,
+        private UiAssets $assets,
     ) {}
 
     /**
@@ -53,9 +71,10 @@ class ReadFactory
             }
         }
 
-        return $this->redactor->value([
+        $board = $this->redactor->value([
             'observedAt' => $snapshot->observedAt,
             'scope' => $snapshot->scope,
+            'show' => $all,
             'workspaces' => array_map(fn (array $one): array => [...$one, 'url' => route('molly.factory', ['workspace' => $one['key']])], $snapshot->workspaces),
             'allUrl' => route('molly.factory'),
             'states' => array_map(fn (FactoryState $state): array => [
@@ -79,7 +98,122 @@ class ReadFactory
             'problems' => $snapshot->problems,
             'cursor' => $snapshot->cursor,
             'error' => $error,
+            'liveUrl' => route('molly.factory.live'),
         ]);
+        foreach ($board['states'] as $index => $state) {
+            $board['states'][$index]['cards'] = array_map(fn (array $card): array => [...$card, 'rev' => substr(hash('sha256', FactoryRecord::canonical($card)), 0, 16)], $state['cards']);
+        }
+
+        return [...$board, 'revision' => $this->revision($board, $snapshot->cursor['lifecycle_sequence'], $snapshot->observedAt)];
+    }
+
+    /**
+     * What an open board needs after the one it holds. Without a cursor it gets a new snapshot. With
+     * one it gets `unchanged`, `reset` with the reason to read a new snapshot, or `changes`: the
+     * whole board, where each card the page said it holds is only its ID and revision.
+     *
+     * @param  list<string>  $held  the revisions of the cards the page holds
+     * @return array<string, mixed>
+     */
+    public function changes(?string $workspace, ?string $all, ?string $cursor, array $held): array
+    {
+        $board = $this->handle($workspace, $all);
+        $known = $cursor === null ? ['status' => 'snapshot'] : $this->compare($board['revision'], $cursor);
+        if ($known !== null) {
+            return [...$known, 'revision' => $board['revision'], ...($known['status'] === 'snapshot' ? ['board' => $board] : [])];
+        }
+
+        $held = array_flip(array_filter(array_slice($held, 0, self::HELD), fn (string $rev): bool => preg_match('/\A[0-9a-f]{16}\z/', $rev) === 1));
+        foreach ($board['states'] as $index => $state) {
+            $board['states'][$index]['cards'] = array_map(fn (array $card): array => isset($held[$card['rev']]) ? ['id' => $card['id'], 'rev' => $card['rev'], 'held' => true] : $card, $state['cards']);
+        }
+
+        return ['status' => 'changes', 'base' => $cursor, 'revision' => $board['revision'], 'board' => $board];
+    }
+
+    /**
+     * What an open card page needs after the one it holds: `unchanged`, `reset`, or the whole card
+     * as a new snapshot. Null when the board no longer has the card.
+     *
+     * @return array<string, mixed>|null
+     */
+    public function cardChanges(string $id, ?string $cursor): ?array
+    {
+        $card = $this->task($id);
+        if ($card === null) {
+            return null;
+        }
+        $known = $cursor === null ? null : $this->compare($card['revision'], $cursor);
+
+        return $known === null
+            ? ['status' => 'snapshot', 'revision' => $card['revision'], 'card' => $card]
+            : [...$known, 'revision' => $card['revision']];
+    }
+
+    /**
+     * The revision of a board or a card page. The digest covers everything the page shows apart from
+     * the moment it was read, so a lease that expires changes it although no record did. The cursor
+     * is what the page sends back.
+     *
+     * @param  array<string, mixed>  $shown
+     * @return array{schema: int, build: string|null, instance: string, sequence: int|null, digest: string, observedAt: int, cursor: string}
+     */
+    private function revision(array $shown, ?int $sequence, int $observedAt): array
+    {
+        $digest = hash('sha256', FactoryRecord::canonical(array_diff_key($shown, ['observedAt' => true, 'revision' => true])));
+        $build = $this->assets->version();
+        $instance = $this->instance();
+
+        return [
+            'schema' => self::SCHEMA,
+            'build' => $build,
+            'instance' => $instance,
+            'sequence' => $sequence,
+            'digest' => $digest,
+            'observedAt' => $observedAt,
+            'cursor' => implode('.', [self::SCHEMA, $build ?? '-', $instance, $sequence ?? '-', $digest]),
+        ];
+    }
+
+    /**
+     * Whether the page that sent $cursor holds this revision, or must read a new snapshot. Null when
+     * it holds an older revision of the same records, so the changes answer it.
+     *
+     * @param  array<string, mixed>  $revision
+     * @return array{status: string, reason?: string}|null
+     */
+    private function compare(array $revision, string $cursor): ?array
+    {
+        $parts = explode('.', $cursor);
+        if (count($parts) !== 5 || ! ctype_digit($parts[0]) || ($parts[3] !== '-' && ! ctype_digit($parts[3])) || preg_match('/\A[0-9a-f]{64}\z/', $parts[4]) !== 1) {
+            return ['status' => 'reset', 'reason' => 'cursor_invalid'];
+        }
+        [$schema, $build, $instance, $sequence, $digest] = $parts;
+
+        return match (true) {
+            (int) $schema !== self::SCHEMA, $build !== ($revision['build'] ?? '-') => ['status' => 'reset', 'reason' => 'build_changed'],
+            $instance !== $revision['instance'] => ['status' => 'reset', 'reason' => 'instance_changed'],
+            // The page saw an event this reading does not have: the records were replaced or restored.
+            $sequence !== '-' && (int) $sequence > ($revision['sequence'] ?? -1) => ['status' => 'reset', 'reason' => 'cursor_ahead'],
+            $digest === $revision['digest'] => ['status' => 'unchanged'],
+            default => null,
+        };
+    }
+
+    /**
+     * Which records the board reads: the database, the run folders and the Molly home. Another value
+     * means other records, as after a restart against another database.
+     */
+    private function instance(): string
+    {
+        $connection = (string) config('database.default');
+
+        return substr(hash('sha256', implode("\n", [
+            $connection,
+            (string) json_encode(config('database.connections.'.$connection.'.database')),
+            (string) json_encode(config('molly.runs.paths')),
+            MollyHome::inWebRequest(),
+        ])), 0, 16);
     }
 
     /**
@@ -114,7 +248,7 @@ class ReadFactory
             'delivery' => $card->delivery,
             'artifacts' => $card->artifacts,
             'cursor' => $card->cursor,
-            'events' => $this->events($card, $records),
+            ...$this->latestEvents($this->events($card, $records)),
             ...$this->evidence($card, $records),
             'links' => $this->links($card),
             'observedAt' => $snapshot->observedAt,
@@ -124,10 +258,22 @@ class ReadFactory
         $redacted = $this->secretsReadable($workspace) ? $this->redactor->value($shown, $workspace) : [];
         if (! array_key_exists('id', $redacted)) {
             // The .env of the workspace cannot be read, so its secrets cannot be masked. Nothing a run wrote is shown.
-            $redacted = $this->redactor->value([...$shown, 'events' => [], 'loop' => null, 'evidence' => null]);
+            $redacted = $this->redactor->value([...$shown, 'events' => [], 'eventsTotal' => 0, 'loop' => null, 'evidence' => null]);
         }
 
-        return $redacted;
+        return [...$redacted, 'liveUrl' => route('molly.factory.tasks.live', $card->id()), 'revision' => $this->revision($redacted, $snapshot->cursor['lifecycle_sequence'], $snapshot->observedAt)];
+    }
+
+    /**
+     * The newest EVENTS events, oldest first, and how many the records hold. A long journal does
+     * not make the page longer than that.
+     *
+     * @param  list<array<string, mixed>>  $events  oldest first
+     * @return array{events: list<array<string, mixed>>, eventsTotal: int}
+     */
+    private function latestEvents(array $events): array
+    {
+        return ['events' => array_values(array_slice($events, -self::EVENTS)), 'eventsTotal' => count($events)];
     }
 
     /**

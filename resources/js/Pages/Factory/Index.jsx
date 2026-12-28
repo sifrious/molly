@@ -1,14 +1,18 @@
 import { useRef } from 'react';
-import { Link, usePoll, useRemember } from '@inertiajs/react';
+import { Link, useRemember } from '@inertiajs/react';
 import { Grad, Heading, Page, Plate, Problem } from '../../ui';
-import { elapsed, FROM_BOARD, StateChip, time } from '../../factory';
+import { elapsed, FROM_BOARD, LiveStatus, StateChip, time, useSteady } from '../../factory';
+import { boardUrl, useLive } from '../../factory-live';
 
-export default function Factory({ factory }) {
+export default function Factory({ factory: initial }) {
+    const root = useRef(null);
+    const steady = useRef(() => {});
+    const { value: factory, connection, refresh } = useLive(initial, { url: boardUrl, key: 'board', scope: initial.scope, before: (next) => steady.current(next) });
+    steady.current = useSteady(root, factory);
     const lanes = factory.states.filter((state) => state.lane);
     const others = factory.states.filter((state) => ! state.lane);
     const [lane, setLane] = useRemember(lanes[0].id, 'factory-lane');
     const [other, setOther] = useRemember(others.find((state) => state.count > 0)?.id ?? others[0].id, 'factory-other');
-    usePoll(5000, { only: ['factory'] });
 
     const shownOther = others.find((state) => state.id === other) ?? others[0];
     const scope = factory.workspaces.find((workspace) => workspace.key === factory.scope);
@@ -17,10 +21,12 @@ export default function Factory({ factory }) {
         <Page title="Factory" wide>
             <Heading
                 kicker={`${factory.total} ${factory.total === 1 ? 'card' : 'cards'} in ${factory.scope === null ? 'every workspace' : scope?.label ?? factory.scope}`}
-                lede="Every task Molly holds, by what its saved records show. The page reads the records again every 5 seconds and changes none of them. It starts no worker and resumes no run."
+                lede="Every task Molly holds, by what its saved records show. While this page is open it asks Molly what changed and changes none of the records. Molly runs the same whether the page is open or not."
             >
                 The <Grad>factory.</Grad>
             </Heading>
+
+            <LiveStatus connection={connection} refresh={refresh} />
 
             {factory.error && <p className="notice errors" role="alert">{factory.error}</p>}
             {factory.problems.map((problem) => <p key={problem.code} className="notice" role="status">{problem.text}</p>)}
@@ -44,7 +50,7 @@ export default function Factory({ factory }) {
                 ))}
             </div>
 
-            <div className="factory">
+            <div className="factory" ref={root}>
                 <div className="factory-main">
                     <Tabs label="Lanes" states={lanes} selected={lane} select={setLane} prefix="lane" className="factory-lane-tabs" />
                     <div className="factory-lanes">
@@ -163,6 +169,7 @@ function Tabs({ label, states, selected, select, prefix, counts = false, classNa
                     type="button"
                     role="tab"
                     id={`${prefix}-tab-${state.id}`}
+                    data-focus-key={`${prefix}-tab-${state.id}`}
                     aria-selected={state.id === selected}
                     aria-controls={`${prefix}-${state.id}`}
                     tabIndex={state.id === selected ? 0 : -1}
@@ -205,7 +212,7 @@ function Card({ card }) {
                 {card.category && <span className="chip">{card.category}</span>}
                 <StateChip id={card.state} label={card.stateLabel} />
             </header>
-            <h3 id={heading}><Link href={card.url} onClick={() => opened(card)}>{card.title}</Link></h3>
+            <h3 id={heading}><Link href={card.url} onClick={() => opened(card)} data-focus-key={`card-${card.id}`}>{card.title}</Link></h3>
             <dl className="factory-facts">
                 <div><dt>Phase</dt><dd>{card.phase ?? 'Unknown'}</dd></div>
                 <div><dt>Attempt</dt><dd>{card.attempt ?? 'None yet'}{card.attempts > 1 ? ` (${card.attempts} runs)` : ''}</dd></div>
@@ -224,7 +231,7 @@ function Card({ card }) {
                 </p>
             )}
             {card.problems.map((problem) => <Problem key={problem.code} text={`${problem.code}: ${problem.text}`} />)}
-            <footer><Link href={`${card.url}#evidence`} onClick={() => opened(card)}>Evidence<span className="sr"> of {card.title}</span></Link></footer>
+            <footer><Link href={`${card.url}#evidence`} onClick={() => opened(card)} data-focus-key={`card-${card.id}-evidence`}>Evidence<span className="sr"> of {card.title}</span></Link></footer>
         </article>
     );
 }
