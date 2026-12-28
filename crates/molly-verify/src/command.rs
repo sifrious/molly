@@ -140,6 +140,9 @@ fn process(
     if let Some((variables, _)) = contain.environment() {
         builder.envs(variables);
     }
+    if crate::runner::go::is_go(&[program.to_owned()]) {
+        builder.envs(crate::runner::go::environment(workspace, scratch));
+    }
     #[cfg(unix)]
     {
         use std::os::unix::process::CommandExt as _;
@@ -288,6 +291,12 @@ pub(crate) fn run_command(
         "cleared; allowlist PATH HOME USER LOGNAME LANG LC_ALL TMPDIR CARGO_HOME RUSTUP_HOME RUSTUP_TOOLCHAIN, plus CARGO_TARGET_DIR CARGO_TERM_COLOR CARGO_NET_OFFLINE"
     };
 
+    let go = if crate::runner::go::is_go(&command.cmd) {
+        crate::runner::go::ENVIRONMENT
+    } else {
+        ""
+    };
+
     let (printed, complained) = (scrub.clean(&stdout), scrub.clean(&stderr));
     let elapsed = started.elapsed();
     let mut record = json!({
@@ -297,7 +306,7 @@ pub(crate) fn run_command(
         "timed_out": timed_out,
         "escaped_group": escaped,
         "duration_ms": u64::try_from(elapsed.as_millis()).unwrap_or(u64::MAX),
-        "env": env,
+        "env": format!("{env}{go}"),
         "stdout_sha256": sha256_hex(&stdout),
         "stderr_sha256": sha256_hex(&stderr),
         "stdout_tail": tail(&printed),
@@ -451,7 +460,7 @@ fn civil_from_days(days: u64) -> (u64, u64, u64) {
     (year, month, day)
 }
 
-fn tail(text: &str) -> &str {
+pub(crate) fn tail(text: &str) -> &str {
     let mut start = text.len().saturating_sub(4000);
     while !text.is_char_boundary(start) {
         start += 1;

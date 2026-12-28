@@ -66,6 +66,8 @@ That lists every attempt Pest blocked and the tasks that made them. Pick the tas
 
 With the [web interface](web-interface.md) enabled, open `/molly/graph`, enter the workspace path, and choose "Rebuild graph". Blockers are listed first and the page stops at 40 nodes. For anything larger, use the queries above.
 
+Each card shows the whole name of its test or file and wraps a long path onto more lines, and the card grows with it. A name longer than three lines, about 66 characters, can make its card cover the top of the next card in the same column.
+
 ## What is in it
 
 `molly:project:index` reads Molly's saved records for one workspace: tasks, their runs, run reports, test locks, and recorded pull requests. It does not read your application's PHP source.

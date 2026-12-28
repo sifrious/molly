@@ -1,0 +1,754 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "One planned task in one arm and repetition, whatever became of it",
+  "description": "One JSON object on each line. Files are append-only. null means unknown and never zero. A failed, blocked, interrupted or abandoned task has a record like any other.",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "schema_version",
+    "bench_id",
+    "manifest_sha256",
+    "recorded_on",
+    "run_id",
+    "order",
+    "task",
+    "arm",
+    "repetition",
+    "started",
+    "outcome",
+    "ended",
+    "reason",
+    "first_pass",
+    "cache_state",
+    "pins",
+    "verdict",
+    "requests",
+    "usage",
+    "billing",
+    "prompt",
+    "context",
+    "tool_calls",
+    "time_ms",
+    "resources",
+    "patch",
+    "human",
+    "receipts"
+  ],
+  "properties": {
+    "schema_version": {
+      "const": "bench-task.v1"
+    },
+    "bench_id": {
+      "type": "string"
+    },
+    "manifest_sha256": {
+      "type": "string"
+    },
+    "recorded_on": {
+      "type": "string"
+    },
+    "run_id": {
+      "type": [
+        "string",
+        "null"
+      ]
+    },
+    "order": {
+      "type": [
+        "integer",
+        "null"
+      ],
+      "minimum": 0
+    },
+    "task": {
+      "type": "string"
+    },
+    "arm": {
+      "type": "string"
+    },
+    "repetition": {
+      "type": "integer",
+      "minimum": 1
+    },
+    "started": {
+      "type": "boolean",
+      "description": "false only when no process began work on the task."
+    },
+    "outcome": {
+      "enum": [
+        "ACCEPTED",
+        "FAILED",
+        "BLOCKED",
+        "NOT_RUN"
+      ],
+      "description": "ACCEPTED needs an independent verdict and every required check. NOT_RUN means there is no verdict; with started true the run still used what it used."
+    },
+    "ended": {
+      "enum": [
+        "completed",
+        "budget_stop",
+        "timed_out",
+        "interrupted",
+        "abandoned",
+        "not_started",
+        "unknown"
+      ]
+    },
+    "reason": {
+      "type": [
+        "string",
+        "null"
+      ],
+      "description": "Why, for every outcome that is not ACCEPTED."
+    },
+    "first_pass": {
+      "type": [
+        "boolean",
+        "null"
+      ],
+      "description": "Accepted with the first reply that did the work: no reply was refused, no verdict was FAIL and no repair was asked for, not even one that was lost. Reviews and a lost first request do not count."
+    },
+    "cache_state": {
+      "enum": [
+        "cold",
+        "warm",
+        "unknown"
+      ]
+    },
+    "pins": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "contract_sha256",
+        "base_commit",
+        "verifier_sha256",
+        "model",
+        "model_digest",
+        "quantization",
+        "runtime",
+        "runtime_version",
+        "tokenizer",
+        "settings_sha256",
+        "hardware_id"
+      ],
+      "properties": {
+        "contract_sha256": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "base_commit": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "verifier_sha256": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "model": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "model_digest": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "quantization": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "runtime": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "runtime_version": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "tokenizer": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "settings_sha256": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "hardware_id": {
+          "type": [
+            "string",
+            "null"
+          ]
+        }
+      },
+      "description": "What the run really used. The scorecard compares it with the manifest."
+    },
+    "verdict": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "decided_by",
+        "independent",
+        "required_checks_unresolved",
+        "formatting",
+        "preexisting_failures"
+      ],
+      "properties": {
+        "decided_by": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "independent": {
+          "type": [
+            "boolean",
+            "null"
+          ]
+        },
+        "required_checks_unresolved": {
+          "type": [
+            "integer",
+            "null"
+          ],
+          "minimum": 0
+        },
+        "formatting": {
+          "enum": [
+            "passed",
+            "failed",
+            "not_required",
+            "unknown"
+          ]
+        },
+        "preexisting_failures": {
+          "type": [
+            "integer",
+            "null"
+          ],
+          "minimum": 0,
+          "description": "Tests that already failed on the base commit."
+        }
+      }
+    },
+    "requests": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "total",
+        "implementation",
+        "repair",
+        "review",
+        "supervision",
+        "other",
+        "interrupted"
+      ],
+      "properties": {
+        "total": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "implementation": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "repair": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "review": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "supervision": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "other": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "interrupted": {
+          "type": "integer",
+          "minimum": 0
+        }
+      },
+      "description": "Model requests by the work they did. interrupted counts requests whose process died before the reply; they are in total too. A run that started and left no evidence holds one interrupted request of the kind other, because nobody knows how many it made."
+    },
+    "usage": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "source",
+        "estimated",
+        "logical_input_tokens",
+        "evaluated_input_tokens",
+        "cache_read_tokens",
+        "cache_write_tokens",
+        "output_tokens",
+        "total"
+      ],
+      "properties": {
+        "source": {
+          "enum": [
+            "provider",
+            "agent_tool_total",
+            "bytes_divided_by_four",
+            "not_reported",
+            "mixed",
+            "no_request"
+          ]
+        },
+        "estimated": {
+          "type": "boolean"
+        },
+        "logical_input_tokens": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "known",
+            "missing_requests"
+          ],
+          "properties": {
+            "known": {
+              "type": [
+                "integer",
+                "null"
+              ],
+              "minimum": 0
+            },
+            "missing_requests": {
+              "type": "integer",
+              "minimum": 0
+            }
+          },
+          "description": "The whole prompt, whatever was cached."
+        },
+        "evaluated_input_tokens": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "known",
+            "missing_requests"
+          ],
+          "properties": {
+            "known": {
+              "type": [
+                "integer",
+                "null"
+              ],
+              "minimum": 0
+            },
+            "missing_requests": {
+              "type": "integer",
+              "minimum": 0
+            }
+          },
+          "description": "The provider's own prompt count. Some Ollama versions include the cached prefix in it."
+        },
+        "cache_read_tokens": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "known",
+            "missing_requests"
+          ],
+          "properties": {
+            "known": {
+              "type": [
+                "integer",
+                "null"
+              ],
+              "minimum": 0
+            },
+            "missing_requests": {
+              "type": "integer",
+              "minimum": 0
+            }
+          },
+          "description": "What the provider says it read from its cache."
+        },
+        "cache_write_tokens": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "known",
+            "missing_requests"
+          ],
+          "properties": {
+            "known": {
+              "type": [
+                "integer",
+                "null"
+              ],
+              "minimum": 0
+            },
+            "missing_requests": {
+              "type": "integer",
+              "minimum": 0
+            }
+          },
+          "description": "What the provider says it wrote to its cache."
+        },
+        "output_tokens": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "known",
+            "missing_requests"
+          ],
+          "properties": {
+            "known": {
+              "type": [
+                "integer",
+                "null"
+              ],
+              "minimum": 0
+            },
+            "missing_requests": {
+              "type": "integer",
+              "minimum": 0
+            }
+          },
+          "description": "What the provider says it generated."
+        },
+        "total": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "known",
+            "complete"
+          ],
+          "properties": {
+            "known": {
+              "type": [
+                "integer",
+                "null"
+              ],
+              "minimum": 0
+            },
+            "complete": {
+              "type": "boolean"
+            }
+          },
+          "description": "Input and output of every request, with nothing counted twice. When complete is false, known is a lower bound."
+        }
+      },
+      "description": "known adds the counts that were reported. missing_requests says how many requests reported none. The input counters can overlap, so they are never added to each other here."
+    },
+    "billing": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "cost_class",
+        "billed_usd",
+        "price_estimate_usd"
+      ],
+      "properties": {
+        "cost_class": {
+          "enum": [
+            "none",
+            "local",
+            "subscription",
+            "metered",
+            "mixed",
+            "unknown"
+          ]
+        },
+        "billed_usd": {
+          "type": [
+            "number",
+            "null"
+          ],
+          "minimum": 0,
+          "description": "From a receipt, or 0 for local models. Never worked out from token prices."
+        },
+        "price_estimate_usd": {
+          "type": [
+            "number",
+            "null"
+          ],
+          "minimum": 0,
+          "description": "Tokens times a price list. Not a bill."
+        }
+      }
+    },
+    "prompt": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "bytes",
+        "sha256"
+      ],
+      "properties": {
+        "bytes": {
+          "type": [
+            "integer",
+            "null"
+          ],
+          "minimum": 0
+        },
+        "sha256": {
+          "type": "array",
+          "items": {
+            "type": [
+              "string",
+              "null"
+            ]
+          }
+        }
+      },
+      "description": "Digests of the prompts, never their text."
+    },
+    "context": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "bytes",
+        "omissions",
+        "asked_for"
+      ],
+      "properties": {
+        "bytes": {
+          "type": [
+            "integer",
+            "null"
+          ],
+          "minimum": 0
+        },
+        "omissions": {
+          "type": [
+            "integer",
+            "null"
+          ],
+          "minimum": 0,
+          "description": "Items that the context step left out."
+        },
+        "asked_for": {
+          "type": [
+            "integer",
+            "null"
+          ],
+          "minimum": 0,
+          "description": "Items that a model said were missing."
+        }
+      }
+    },
+    "tool_calls": {
+      "type": [
+        "integer",
+        "null"
+      ],
+      "minimum": 0,
+      "description": "Tool calls made by the model."
+    },
+    "time_ms": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "queue",
+        "startup",
+        "retrieval",
+        "inference",
+        "verification",
+        "end_to_end",
+        "first_useful_result"
+      ],
+      "properties": {
+        "queue": {
+          "type": [
+            "integer",
+            "null"
+          ],
+          "minimum": 0
+        },
+        "startup": {
+          "type": [
+            "integer",
+            "null"
+          ],
+          "minimum": 0
+        },
+        "retrieval": {
+          "type": [
+            "integer",
+            "null"
+          ],
+          "minimum": 0
+        },
+        "inference": {
+          "type": [
+            "integer",
+            "null"
+          ],
+          "minimum": 0
+        },
+        "verification": {
+          "type": [
+            "integer",
+            "null"
+          ],
+          "minimum": 0
+        },
+        "end_to_end": {
+          "type": [
+            "integer",
+            "null"
+          ],
+          "minimum": 0
+        },
+        "first_useful_result": {
+          "type": [
+            "integer",
+            "null"
+          ],
+          "minimum": 0,
+          "description": "From the start to the first PASS or FAIL of the independent verifier. Before that, nobody knows anything about the work."
+        }
+      }
+    },
+    "resources": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "peak_rss_bytes",
+        "cpu_ms",
+        "gpu_ms",
+        "energy_joules"
+      ],
+      "properties": {
+        "peak_rss_bytes": {
+          "type": [
+            "integer",
+            "null"
+          ],
+          "minimum": 0
+        },
+        "cpu_ms": {
+          "type": [
+            "integer",
+            "null"
+          ],
+          "minimum": 0
+        },
+        "gpu_ms": {
+          "type": [
+            "integer",
+            "null"
+          ],
+          "minimum": 0
+        },
+        "energy_joules": {
+          "type": [
+            "number",
+            "null"
+          ],
+          "minimum": 0
+        }
+      },
+      "description": "Measured values only."
+    },
+    "patch": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "files",
+        "lines_added",
+        "lines_removed",
+        "files_outside_scope"
+      ],
+      "properties": {
+        "files": {
+          "type": [
+            "integer",
+            "null"
+          ],
+          "minimum": 0
+        },
+        "lines_added": {
+          "type": [
+            "integer",
+            "null"
+          ],
+          "minimum": 0
+        },
+        "lines_removed": {
+          "type": [
+            "integer",
+            "null"
+          ],
+          "minimum": 0
+        },
+        "files_outside_scope": {
+          "type": [
+            "integer",
+            "null"
+          ],
+          "minimum": 0
+        }
+      },
+      "description": "The scope of the last candidate."
+    },
+    "human": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "interventions",
+        "note"
+      ],
+      "properties": {
+        "interventions": {
+          "type": [
+            "integer",
+            "null"
+          ],
+          "minimum": 0,
+          "description": "How often a person changed, answered, approved or restarted something between the start and the verdict."
+        },
+        "note": {
+          "type": [
+            "string",
+            "null"
+          ]
+        }
+      }
+    },
+    "receipts": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "name",
+          "sha256"
+        ],
+        "properties": {
+          "name": {
+            "type": "string"
+          },
+          "sha256": {
+            "type": "string"
+          }
+        }
+      }
+    }
+  }
+}

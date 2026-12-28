@@ -36,7 +36,8 @@ fn eight_clients_that_do_nothing_stall_the_dashboard_for_five_seconds() {
     let dashboard = Dashboard::start(
         Command::new(env!("CARGO_BIN_EXE_molly-core"))
             .arg("serve")
-            .args(nowhere),
+            .args(nowhere)
+            .env("MOLLY_HOME", "/nonexistent"),
     );
     let address = dashboard.address.as_str();
     let header = "GET / HTTP/1.1\r\nHost: localhost\r\n";

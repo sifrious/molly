@@ -1,0 +1,24 @@
+consumer	check	result	detail
+all	candidate	PASS	HEAD packaged as 0.2.0-RC999
+all	package-without-rust-core	PASS	no root Cargo.toml, Cargo.lock, crates/ or target/; other Rust files shipped: contracts/wave0/rust/provider.rs rust-toolchain.toml
+laravel-12	create	PASS	new application with Pest
+laravel-12	install	PASS	composer require, config publish, migrate and artisan list molly exit 0
+laravel-12	bridge-off	PASS	MOLLY_RUST_CORE unset: state disabled, PHP counts, no fallback
+laravel-12	bridge-missing	PASS	MOLLY_RUST_CORE names no file: PHP counts and says rust_core_binary_missing
+laravel-12	demo	PASS	molly:demo saved demo-greeting without a model
+laravel-12	demo-test-red	PASS	the protected test fails its assertion before any change
+laravel-12	bloom-php	PASS	molly:bloom-contract wrote .molly/bloom-contract.json
+laravel-12	bridge-on	PASS	MOLLY_RUST_CORE set: state ready, Rust counts equal PHP counts
+laravel-12	bloom-parity	FAIL	molly-core refused the new application: REDACTION_UNSUPPORTED: The workspace .env uses variable interpolation, which molly-core does not resolve, so Molly wrote nothing.
+laravel-12	bloom-parity-plain-env	PASS	PHP and Rust wrote the same bytes, sha256 276d81c11e17953d9a4c51d30bec88ee4ff3cb3a14ba35a17aeba5d9e6bdeff0
+laravel-13	create	PASS	new application with Pest
+laravel-13	install	PASS	composer require, config publish, migrate and artisan list molly exit 0
+laravel-13	bridge-off	PASS	MOLLY_RUST_CORE unset: state disabled, PHP counts, no fallback
+laravel-13	bridge-missing	PASS	MOLLY_RUST_CORE names no file: PHP counts and says rust_core_binary_missing
+laravel-13	demo	PASS	molly:demo saved demo-greeting without a model
+laravel-13	demo-test-red	PASS	the protected test fails its assertion before any change
+laravel-13	bloom-php	PASS	molly:bloom-contract wrote .molly/bloom-contract.json
+laravel-13	bridge-on	PASS	MOLLY_RUST_CORE set: state ready, Rust counts equal PHP counts
+laravel-13	bloom-parity	FAIL	molly-core refused the new application: REDACTION_UNSUPPORTED: The workspace .env uses variable interpolation, which molly-core does not resolve, so Molly wrote nothing.
+laravel-13	bloom-parity-plain-env	PASS	PHP and Rust wrote the same bytes, sha256 80405bfe147212ba925498da7195029248309e1d5f18ed953b98a7da49ff3f12
+all	model-run	NOT_RUN	molly:start needs a local model, which this script does not call

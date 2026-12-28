@@ -32,6 +32,7 @@ fn a_spent_task_exits_five_with_its_stop_on_stdout() {
         .arg(root.join("state"))
         // Nobody listens here: a request would end the run as local_model_unavailable.
         .args(["--ollama", "http://127.0.0.1:1", "--run-id", "again"])
+        .env("MOLLY_HOME", root.join("molly-home"))
         .output()
         .expect("molly-core");
     assert_eq!(

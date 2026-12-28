@@ -149,13 +149,16 @@ impl Run {
         }
     }
 
-    fn with_lease_ttl_ms(mut self, ttl_ms: u64) -> Self {
-        self.lease_ttl_ms = ttl_ms;
-        self
-    }
-
     fn command(&self) -> Command {
         self.command_with(&self.root.join("evidence"))
+    }
+
+    /// The Molly home of this run, inside its own folder. It exists, so the task is bound to
+    /// the state root, and only this run reads that binding.
+    fn molly_home(&self) -> PathBuf {
+        let home = self.root.join("molly-home");
+        std::fs::create_dir_all(&home).expect("Molly home");
+        home
     }
 
     fn command_with(&self, evidence: &Path) -> Command {
@@ -178,7 +181,8 @@ impl Run {
                 &self.lease_ttl_ms.to_string(),
                 "--ollama",
                 &self.ollama,
-            ]);
+            ])
+            .env("MOLLY_HOME", self.molly_home());
         command
     }
 
@@ -311,17 +315,22 @@ fn kill_9(child: &mut Child) {
 
 /// The one end-to-end test of real expiry. Every other test backdates the lease with
 /// `expire_lease`, so none of them waits out a TTL or depends on machine load. Here the
-/// holder is killed at once, so a slow machine can only make the wait longer, never fail it.
+/// holder has a shorter lease and is killed at once, so a slow machine can only make the wait
+/// longer. It is not shorter than 10 s: the holder renews at a third of it, and with 1500 ms a
+/// loaded machine made it lose its lease before it asked the model. The run that takes over
+/// has the normal lease.
 #[test]
 fn a_killed_holders_lease_expires_by_wall_clock_alone() {
     let model = fake_ollama(vec![Reply::Hang, Reply::Answer(FIXED, 100, 10)]);
-    let run = Run::new("kill-wall-clock", &model.url).with_lease_ttl_ms(1500);
+    let mut run = Run::new("kill-wall-clock", &model.url);
+    let normal = std::mem::replace(&mut run.lease_ttl_ms, 10_000);
     let mut child = run.spawn();
     wait_until("the first model request", || model.hits() >= 1);
     kill_9(&mut child);
 
     run.wait_for_lease_expiry();
 
+    run.lease_ttl_ms = normal;
     let (code, summary) = run.once();
     assert_eq!(code, 0, "{summary}");
     assert_eq!(summary["resumed"], true);
@@ -521,6 +530,7 @@ fn a_changed_task_cannot_resume_a_killed_run() {
         .arg("--state")
         .arg(run.root.join("state"))
         .args(["--run-id", run.run_id, "--ollama", &model.url])
+        .env("MOLLY_HOME", run.molly_home())
         .output()
         .expect("runs");
     assert_eq!(output.status.code(), Some(1));
@@ -713,6 +723,7 @@ fn a_relative_default_state_root_is_resolved_against_the_caller_cwd() {
             "--ollama",
         ])
         .arg(&run.ollama)
+        .env("MOLLY_HOME", run.molly_home())
         .output()
         .expect("molly-core runs");
 

@@ -49,6 +49,7 @@ class RunTask
         private EnsureRunConversation $ensureConversation,
         private EndInterruptedRuns $interrupted,
         private CaptureWorktreeDiff $worktreeDiff,
+        private MeasureStructure $measureStructure,
     ) {}
 
     /**
@@ -183,6 +184,10 @@ class RunTask
             }
             $this->record($workspace->path, LifecycleEventType::EditsAccepted, $taskId, $run->id);
 
+            $this->checkpoint($heartbeat, $shouldStop, $recordProgress, 'Measuring the changed files for Tarpit check F');
+            [$structure, $report['structure']] = $this->measureStructure->handle($before, $after, $evidence.'/structure');
+            $run->update(['report' => $report]);
+
             if (! is_bool(config('molly.parallel_checks', true))) {
                 throw new RuntimeException('PARALLEL_CONFIG_INVALID: Set molly.parallel_checks to true or false.');
             }
@@ -195,7 +200,7 @@ class RunTask
                 $results = $this->evaluate->handle($run->prompt, $workspace->path, $before, $after, $testPath, $evidence, $settings, $shouldStop, $workspaceLease, function (array $branches) use ($run, &$report): void {
                     $report['branches'] = $branches;
                     $run->update(['report' => $report]);
-                }, $report['execution_target']['target_id'] ?? 'local');
+                }, $report['execution_target']['target_id'] ?? 'local', $structure);
                 $report['verification'] = $results['verification'];
                 $report['review'] = $results['review'];
                 $report['branches'] = $results['branches'];
@@ -206,7 +211,7 @@ class RunTask
                 $run->update(['report' => $report]);
 
                 $this->checkpoint($heartbeat, $shouldStop, $recordProgress, 'Reviewing complexity with the seven Tarpit checks');
-                $report['review'] = InferenceTrace::within($evidence.'/inference', 'review', fn (): array => $this->review->handle($run->prompt, $before, $after, $settings, $workspace->path));
+                $report['review'] = InferenceTrace::within($evidence.'/inference', 'review', fn (): array => $this->review->handle($run->prompt, $before, $after, $settings, $workspace->path, $structure));
             }
             if ($allowTestEdits) {
                 $report['authored_test'] = $this->checkAuthoredTest(is_array($report['verification'] ?? null) ? $report['verification'] : [], $workspace->path, $testPath);

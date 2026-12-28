@@ -52,7 +52,7 @@ class DecideRunCompletion
                 'failure_action' => $this->failureAction('pest', FailureAction::Retry),
             ],
             'tarpit' => [
-                'state' => $this->review->passed($report['review'] ?? [], $after)
+                'state' => $this->review->passed($report['review'] ?? [], $after, is_array($report['structure'] ?? null) ? $report['structure'] : null)
                     ? VerificationState::Pass
                     : VerificationState::Fail,
                 'policy' => $this->policy('tarpit'),

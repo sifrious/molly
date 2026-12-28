@@ -6,12 +6,12 @@ use super::*;
 #[test]
 fn only_a_sandbox_that_passed_its_self_test_says_enforced() {
     let contained = Isolation::Contained(None, ResourceLimits::default()).to_json();
-    assert_eq!(contained["mode"], "macos-seatbelt");
+    assert_eq!(contained["mode"], HERE.mode);
     assert_eq!(contained["self_test"], "passed");
     for control in ["filesystem_read", "filesystem_write", "network"] {
         assert_eq!(contained[control], "enforced", "{control}");
     }
-    assert_eq!(contained["descendants"], "sandbox-membership-sweep");
+    assert_eq!(contained["descendants"], HERE.descendants);
     assert_eq!(contained["limits"]["enforced"]["processes"]["maximum"], 256);
     assert_eq!(
         contained["limits"]["enforced"]["memory_mb"]["maximum"],
@@ -59,7 +59,7 @@ fn a_verdict_without_the_sandbox_says_limited() {
     assert_eq!(limited.uncertainty()[1], ISOLATION);
     for isolation in [
         Isolation::Waiting,
-        Isolation::Limited(NO_SANDBOX),
+        Isolation::Limited("a unit test"),
         Isolation::Unavailable("no".to_owned()),
     ] {
         assert!(
@@ -78,7 +78,7 @@ fn every_isolation_names_its_limits() {
     for isolation in [
         Isolation::Waiting,
         Isolation::Contained(None, ResourceLimits::default()),
-        Isolation::Limited(NO_SANDBOX),
+        Isolation::Limited("a unit test"),
         Isolation::Unavailable("no".to_owned()),
     ] {
         let limits = isolation.to_json()["limits"].clone();
@@ -122,13 +122,13 @@ fn another_program_than_sandbox_exec_is_named() {
     assert_eq!(other["sandbox_exec"], "/somewhere/sandbox-exec");
     assert_eq!(
         other["limits"]["open"].as_array().map(Vec::len),
-        Some(SEATBELT_LIMITS.len() + 1)
+        Some(HERE.open.len() + 1)
     );
     assert_eq!(
         other["limits"]["open"]
             .as_array()
             .and_then(|limits| limits.last()),
-        Some(&json!(OTHER_PROGRAM))
+        Some(&json!(HERE.other_program))
     );
     assert!(
         Isolation::Contained(None, ResourceLimits::default())
@@ -146,4 +146,43 @@ fn without_a_sandbox_a_command_is_the_program_itself() {
     assert!(contain.environment().is_none());
     assert!(contain.sweep(1).is_none());
     assert_eq!(contain.isolation(), Isolation::Limited("a unit test"));
+}
+
+/// The words of each system, read on every system. Only a sandbox that passed its self-test says
+/// `enforced`, and a system without a sandbox never does.
+#[test]
+fn each_system_names_its_own_sandbox() {
+    let contained = Isolation::Contained(None, ResourceLimits::default());
+    for (sandbox, mode, descendants) in [
+        (&SEATBELT, "macos-seatbelt", "sandbox-membership-sweep"),
+        (&BUBBLEWRAP, "linux-bubblewrap", "pid-namespace"),
+    ] {
+        let value = contained.to_json_with(sandbox);
+        assert_eq!(value["mode"], mode);
+        assert_eq!(value["descendants"], descendants);
+        assert_eq!(value["self_test"], "passed");
+        assert_eq!(
+            value["limits"]["enforced"]["processes"]["method"],
+            sandbox.process_method
+        );
+        assert_eq!(value["limits"]["open"], json!(sandbox.open));
+        assert!(sandbox.contained.contains(mode));
+
+        let failed = Isolation::Unavailable("no".to_owned()).to_json_with(sandbox);
+        assert_eq!(failed["mode"], mode);
+        assert_eq!(failed["self_test"], "failed");
+        assert_eq!(failed["network"], "not_enforced");
+        assert_eq!(failed["limits"]["enforced"], json!({}));
+    }
+    let nowhere = Isolation::Unavailable(NO_SANDBOX.to_owned()).to_json_with(&UNSUPPORTED);
+    assert_eq!(nowhere["mode"], "unsupported");
+    assert_eq!(nowhere["filesystem_write"], "not_enforced");
+}
+
+/// Before a command has run, no system plans to run one without a sandbox.
+#[test]
+fn no_system_plans_to_run_without_a_sandbox() {
+    if !opted_out() {
+        assert_eq!(Isolation::planned(), Isolation::Waiting);
+    }
 }

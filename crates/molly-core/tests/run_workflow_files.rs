@@ -35,6 +35,8 @@ fn run_on(workflow: &Path, scratch: &Path) -> Output {
         .arg("--state")
         .arg(scratch.join("state"))
         .args(["--ollama", UNREACHABLE_OLLAMA])
+        // It does not exist, so nothing is bound and a refused run writes nothing at all.
+        .env("MOLLY_HOME", scratch.join("molly-home"))
         .output()
         .expect("molly-core runs")
 }

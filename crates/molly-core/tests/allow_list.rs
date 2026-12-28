@@ -111,6 +111,7 @@ fn the_dashboard_asks_no_provider_the_list_leaves_out() {
         .arg(&state)
         .arg("--evidence")
         .arg(run.root.join("evidence"))
+        .env("MOLLY_HOME", run.molly_home())
         .env("MOLLY_PROVIDERS", "claude")
         .env("OPENAI_API_KEY", "not-a-key")
         .stdout(Stdio::piped())

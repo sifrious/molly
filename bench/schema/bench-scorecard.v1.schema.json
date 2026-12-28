@@ -1,0 +1,1323 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "What a cohort shows for each arm",
+  "description": "Written by molly_bench.py scorecard from one manifest and its bench-task.v1 records.",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "schema_version",
+    "bench_id",
+    "manifest_sha256",
+    "purpose",
+    "complete",
+    "not_recorded",
+    "notes",
+    "arms",
+    "comparisons"
+  ],
+  "properties": {
+    "schema_version": {
+      "const": "bench-scorecard.v1"
+    },
+    "bench_id": {
+      "type": "string"
+    },
+    "manifest_sha256": {
+      "type": "string"
+    },
+    "purpose": {
+      "enum": [
+        "synthetic",
+        "measurement"
+      ]
+    },
+    "complete": {
+      "type": "boolean",
+      "description": "Every planned cell has a record."
+    },
+    "not_recorded": {
+      "type": "array",
+      "items": {
+        "type": "string"
+      }
+    },
+    "notes": {
+      "type": "array",
+      "items": {
+        "type": "string"
+      }
+    },
+    "arms": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "arm",
+          "support",
+          "planned",
+          "not_recorded",
+          "never_started",
+          "started",
+          "accepted",
+          "failed",
+          "blocked",
+          "not_run_after_start",
+          "distinct_tasks_accepted",
+          "success",
+          "first_pass",
+          "cohort_tokens",
+          "tokens_per_accepted",
+          "accepted_only_tokens",
+          "cohort_billed",
+          "billed_usd_per_accepted",
+          "metrics",
+          "controls"
+        ],
+        "properties": {
+          "arm": {
+            "type": "string"
+          },
+          "support": {
+            "enum": [
+              "supported",
+              "unsupported"
+            ]
+          },
+          "planned": {
+            "type": "integer",
+            "minimum": 0
+          },
+          "not_recorded": {
+            "type": "integer",
+            "minimum": 0
+          },
+          "never_started": {
+            "type": "integer",
+            "minimum": 0
+          },
+          "started": {
+            "type": "integer",
+            "minimum": 0
+          },
+          "accepted": {
+            "type": "integer",
+            "minimum": 0
+          },
+          "failed": {
+            "type": "integer",
+            "minimum": 0
+          },
+          "blocked": {
+            "type": "integer",
+            "minimum": 0
+          },
+          "not_run_after_start": {
+            "type": "integer",
+            "minimum": 0
+          },
+          "distinct_tasks_accepted": {
+            "type": "integer",
+            "minimum": 0
+          },
+          "success": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": [
+              "count",
+              "of",
+              "rate"
+            ],
+            "properties": {
+              "count": {
+                "type": "integer",
+                "minimum": 0
+              },
+              "of": {
+                "type": "integer",
+                "minimum": 0
+              },
+              "rate": {
+                "type": [
+                  "number",
+                  "null"
+                ],
+                "minimum": 0
+              }
+            }
+          },
+          "first_pass": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": [
+              "count",
+              "of",
+              "rate"
+            ],
+            "properties": {
+              "count": {
+                "type": "integer",
+                "minimum": 0
+              },
+              "of": {
+                "type": "integer",
+                "minimum": 0
+              },
+              "rate": {
+                "type": [
+                  "number",
+                  "null"
+                ],
+                "minimum": 0
+              }
+            }
+          },
+          "cohort_tokens": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": [
+              "known",
+              "complete",
+              "estimated",
+              "tasks_incomplete"
+            ],
+            "properties": {
+              "known": {
+                "type": [
+                  "integer",
+                  "null"
+                ],
+                "minimum": 0
+              },
+              "complete": {
+                "type": "boolean"
+              },
+              "estimated": {
+                "type": "boolean"
+              },
+              "tasks_incomplete": {
+                "type": "integer",
+                "minimum": 0
+              }
+            }
+          },
+          "tokens_per_accepted": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": [
+              "value",
+              "status",
+              "estimated"
+            ],
+            "properties": {
+              "value": {
+                "type": [
+                  "number",
+                  "null"
+                ],
+                "minimum": 0
+              },
+              "status": {
+                "enum": [
+                  "exact",
+                  "lower_bound",
+                  "undefined",
+                  "unknown"
+                ]
+              },
+              "estimated": {
+                "type": "boolean",
+                "description": "A count of a started task is an estimate, whatever the status says."
+              }
+            },
+            "description": "exact: every started task has a complete count. undefined: nothing was accepted. unknown: no count was reported, or a planned cell has no record."
+          },
+          "accepted_only_tokens": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": [
+              "known",
+              "complete",
+              "estimated",
+              "tasks_incomplete"
+            ],
+            "properties": {
+              "known": {
+                "type": [
+                  "integer",
+                  "null"
+                ],
+                "minimum": 0
+              },
+              "complete": {
+                "type": "boolean"
+              },
+              "estimated": {
+                "type": "boolean"
+              },
+              "tasks_incomplete": {
+                "type": "integer",
+                "minimum": 0
+              }
+            }
+          },
+          "cohort_billed": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": [
+              "known_usd",
+              "complete",
+              "tasks_incomplete"
+            ],
+            "properties": {
+              "known_usd": {
+                "type": [
+                  "number",
+                  "null"
+                ],
+                "minimum": 0
+              },
+              "complete": {
+                "type": "boolean"
+              },
+              "tasks_incomplete": {
+                "type": "integer",
+                "minimum": 0
+              }
+            }
+          },
+          "billed_usd_per_accepted": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": [
+              "value",
+              "status"
+            ],
+            "properties": {
+              "value": {
+                "type": [
+                  "number",
+                  "null"
+                ],
+                "minimum": 0
+              },
+              "status": {
+                "enum": [
+                  "exact",
+                  "lower_bound",
+                  "undefined",
+                  "unknown"
+                ]
+              }
+            },
+            "description": "undefined: nothing was accepted. unknown: no count was reported, or a planned cell has no record."
+          },
+          "metrics": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": [
+              "end_to_end_ms",
+              "first_useful_result_ms",
+              "queue_ms",
+              "startup_ms",
+              "retrieval_ms",
+              "inference_ms",
+              "verification_ms",
+              "peak_rss_bytes",
+              "cpu_ms",
+              "tool_calls",
+              "context_bytes",
+              "context_omissions",
+              "human_interventions",
+              "patch_files",
+              "patch_lines",
+              "files_outside_scope"
+            ],
+            "properties": {
+              "end_to_end_ms": {
+                "type": "object",
+                "additionalProperties": false,
+                "required": [
+                  "measured",
+                  "unknown",
+                  "median",
+                  "p95",
+                  "sum"
+                ],
+                "properties": {
+                  "measured": {
+                    "type": "integer",
+                    "minimum": 0
+                  },
+                  "unknown": {
+                    "type": "integer",
+                    "minimum": 0
+                  },
+                  "median": {
+                    "type": [
+                      "number",
+                      "null"
+                    ],
+                    "minimum": 0
+                  },
+                  "p95": {
+                    "type": [
+                      "number",
+                      "null"
+                    ],
+                    "minimum": 0,
+                    "description": "null under 20 measured values."
+                  },
+                  "sum": {
+                    "type": [
+                      "number",
+                      "null"
+                    ],
+                    "minimum": 0
+                  }
+                }
+              },
+              "first_useful_result_ms": {
+                "type": "object",
+                "additionalProperties": false,
+                "required": [
+                  "measured",
+                  "unknown",
+                  "median",
+                  "p95",
+                  "sum"
+                ],
+                "properties": {
+                  "measured": {
+                    "type": "integer",
+                    "minimum": 0
+                  },
+                  "unknown": {
+                    "type": "integer",
+                    "minimum": 0
+                  },
+                  "median": {
+                    "type": [
+                      "number",
+                      "null"
+                    ],
+                    "minimum": 0
+                  },
+                  "p95": {
+                    "type": [
+                      "number",
+                      "null"
+                    ],
+                    "minimum": 0,
+                    "description": "null under 20 measured values."
+                  },
+                  "sum": {
+                    "type": [
+                      "number",
+                      "null"
+                    ],
+                    "minimum": 0
+                  }
+                }
+              },
+              "queue_ms": {
+                "type": "object",
+                "additionalProperties": false,
+                "required": [
+                  "measured",
+                  "unknown",
+                  "median",
+                  "p95",
+                  "sum"
+                ],
+                "properties": {
+                  "measured": {
+                    "type": "integer",
+                    "minimum": 0
+                  },
+                  "unknown": {
+                    "type": "integer",
+                    "minimum": 0
+                  },
+                  "median": {
+                    "type": [
+                      "number",
+                      "null"
+                    ],
+                    "minimum": 0
+                  },
+                  "p95": {
+                    "type": [
+                      "number",
+                      "null"
+                    ],
+                    "minimum": 0,
+                    "description": "null under 20 measured values."
+                  },
+                  "sum": {
+                    "type": [
+                      "number",
+                      "null"
+                    ],
+                    "minimum": 0
+                  }
+                }
+              },
+              "startup_ms": {
+                "type": "object",
+                "additionalProperties": false,
+                "required": [
+                  "measured",
+                  "unknown",
+                  "median",
+                  "p95",
+                  "sum"
+                ],
+                "properties": {
+                  "measured": {
+                    "type": "integer",
+                    "minimum": 0
+                  },
+                  "unknown": {
+                    "type": "integer",
+                    "minimum": 0
+                  },
+                  "median": {
+                    "type": [
+                      "number",
+                      "null"
+                    ],
+                    "minimum": 0
+                  },
+                  "p95": {
+                    "type": [
+                      "number",
+                      "null"
+                    ],
+                    "minimum": 0,
+                    "description": "null under 20 measured values."
+                  },
+                  "sum": {
+                    "type": [
+                      "number",
+                      "null"
+                    ],
+                    "minimum": 0
+                  }
+                }
+              },
+              "retrieval_ms": {
+                "type": "object",
+                "additionalProperties": false,
+                "required": [
+                  "measured",
+                  "unknown",
+                  "median",
+                  "p95",
+                  "sum"
+                ],
+                "properties": {
+                  "measured": {
+                    "type": "integer",
+                    "minimum": 0
+                  },
+                  "unknown": {
+                    "type": "integer",
+                    "minimum": 0
+                  },
+                  "median": {
+                    "type": [
+                      "number",
+                      "null"
+                    ],
+                    "minimum": 0
+                  },
+                  "p95": {
+                    "type": [
+                      "number",
+                      "null"
+                    ],
+                    "minimum": 0,
+                    "description": "null under 20 measured values."
+                  },
+                  "sum": {
+                    "type": [
+                      "number",
+                      "null"
+                    ],
+                    "minimum": 0
+                  }
+                }
+              },
+              "inference_ms": {
+                "type": "object",
+                "additionalProperties": false,
+                "required": [
+                  "measured",
+                  "unknown",
+                  "median",
+                  "p95",
+                  "sum"
+                ],
+                "properties": {
+                  "measured": {
+                    "type": "integer",
+                    "minimum": 0
+                  },
+                  "unknown": {
+                    "type": "integer",
+                    "minimum": 0
+                  },
+                  "median": {
+                    "type": [
+                      "number",
+                      "null"
+                    ],
+                    "minimum": 0
+                  },
+                  "p95": {
+                    "type": [
+                      "number",
+                      "null"
+                    ],
+                    "minimum": 0,
+                    "description": "null under 20 measured values."
+                  },
+                  "sum": {
+                    "type": [
+                      "number",
+                      "null"
+                    ],
+                    "minimum": 0
+                  }
+                }
+              },
+              "verification_ms": {
+                "type": "object",
+                "additionalProperties": false,
+                "required": [
+                  "measured",
+                  "unknown",
+                  "median",
+                  "p95",
+                  "sum"
+                ],
+                "properties": {
+                  "measured": {
+                    "type": "integer",
+                    "minimum": 0
+                  },
+                  "unknown": {
+                    "type": "integer",
+                    "minimum": 0
+                  },
+                  "median": {
+                    "type": [
+                      "number",
+                      "null"
+                    ],
+                    "minimum": 0
+                  },
+                  "p95": {
+                    "type": [
+                      "number",
+                      "null"
+                    ],
+                    "minimum": 0,
+                    "description": "null under 20 measured values."
+                  },
+                  "sum": {
+                    "type": [
+                      "number",
+                      "null"
+                    ],
+                    "minimum": 0
+                  }
+                }
+              },
+              "peak_rss_bytes": {
+                "type": "object",
+                "additionalProperties": false,
+                "required": [
+                  "measured",
+                  "unknown",
+                  "median",
+                  "p95",
+                  "sum"
+                ],
+                "properties": {
+                  "measured": {
+                    "type": "integer",
+                    "minimum": 0
+                  },
+                  "unknown": {
+                    "type": "integer",
+                    "minimum": 0
+                  },
+                  "median": {
+                    "type": [
+                      "number",
+                      "null"
+                    ],
+                    "minimum": 0
+                  },
+                  "p95": {
+                    "type": [
+                      "number",
+                      "null"
+                    ],
+                    "minimum": 0,
+                    "description": "null under 20 measured values."
+                  },
+                  "sum": {
+                    "type": [
+                      "number",
+                      "null"
+                    ],
+                    "minimum": 0
+                  }
+                }
+              },
+              "cpu_ms": {
+                "type": "object",
+                "additionalProperties": false,
+                "required": [
+                  "measured",
+                  "unknown",
+                  "median",
+                  "p95",
+                  "sum"
+                ],
+                "properties": {
+                  "measured": {
+                    "type": "integer",
+                    "minimum": 0
+                  },
+                  "unknown": {
+                    "type": "integer",
+                    "minimum": 0
+                  },
+                  "median": {
+                    "type": [
+                      "number",
+                      "null"
+                    ],
+                    "minimum": 0
+                  },
+                  "p95": {
+                    "type": [
+                      "number",
+                      "null"
+                    ],
+                    "minimum": 0,
+                    "description": "null under 20 measured values."
+                  },
+                  "sum": {
+                    "type": [
+                      "number",
+                      "null"
+                    ],
+                    "minimum": 0
+                  }
+                }
+              },
+              "tool_calls": {
+                "type": "object",
+                "additionalProperties": false,
+                "required": [
+                  "measured",
+                  "unknown",
+                  "median",
+                  "p95",
+                  "sum"
+                ],
+                "properties": {
+                  "measured": {
+                    "type": "integer",
+                    "minimum": 0
+                  },
+                  "unknown": {
+                    "type": "integer",
+                    "minimum": 0
+                  },
+                  "median": {
+                    "type": [
+                      "number",
+                      "null"
+                    ],
+                    "minimum": 0
+                  },
+                  "p95": {
+                    "type": [
+                      "number",
+                      "null"
+                    ],
+                    "minimum": 0,
+                    "description": "null under 20 measured values."
+                  },
+                  "sum": {
+                    "type": [
+                      "number",
+                      "null"
+                    ],
+                    "minimum": 0
+                  }
+                }
+              },
+              "context_bytes": {
+                "type": "object",
+                "additionalProperties": false,
+                "required": [
+                  "measured",
+                  "unknown",
+                  "median",
+                  "p95",
+                  "sum"
+                ],
+                "properties": {
+                  "measured": {
+                    "type": "integer",
+                    "minimum": 0
+                  },
+                  "unknown": {
+                    "type": "integer",
+                    "minimum": 0
+                  },
+                  "median": {
+                    "type": [
+                      "number",
+                      "null"
+                    ],
+                    "minimum": 0
+                  },
+                  "p95": {
+                    "type": [
+                      "number",
+                      "null"
+                    ],
+                    "minimum": 0,
+                    "description": "null under 20 measured values."
+                  },
+                  "sum": {
+                    "type": [
+                      "number",
+                      "null"
+                    ],
+                    "minimum": 0
+                  }
+                }
+              },
+              "context_omissions": {
+                "type": "object",
+                "additionalProperties": false,
+                "required": [
+                  "measured",
+                  "unknown",
+                  "median",
+                  "p95",
+                  "sum"
+                ],
+                "properties": {
+                  "measured": {
+                    "type": "integer",
+                    "minimum": 0
+                  },
+                  "unknown": {
+                    "type": "integer",
+                    "minimum": 0
+                  },
+                  "median": {
+                    "type": [
+                      "number",
+                      "null"
+                    ],
+                    "minimum": 0
+                  },
+                  "p95": {
+                    "type": [
+                      "number",
+                      "null"
+                    ],
+                    "minimum": 0,
+                    "description": "null under 20 measured values."
+                  },
+                  "sum": {
+                    "type": [
+                      "number",
+                      "null"
+                    ],
+                    "minimum": 0
+                  }
+                }
+              },
+              "human_interventions": {
+                "type": "object",
+                "additionalProperties": false,
+                "required": [
+                  "measured",
+                  "unknown",
+                  "median",
+                  "p95",
+                  "sum"
+                ],
+                "properties": {
+                  "measured": {
+                    "type": "integer",
+                    "minimum": 0
+                  },
+                  "unknown": {
+                    "type": "integer",
+                    "minimum": 0
+                  },
+                  "median": {
+                    "type": [
+                      "number",
+                      "null"
+                    ],
+                    "minimum": 0
+                  },
+                  "p95": {
+                    "type": [
+                      "number",
+                      "null"
+                    ],
+                    "minimum": 0,
+                    "description": "null under 20 measured values."
+                  },
+                  "sum": {
+                    "type": [
+                      "number",
+                      "null"
+                    ],
+                    "minimum": 0
+                  }
+                }
+              },
+              "patch_files": {
+                "type": "object",
+                "additionalProperties": false,
+                "required": [
+                  "measured",
+                  "unknown",
+                  "median",
+                  "p95",
+                  "sum"
+                ],
+                "properties": {
+                  "measured": {
+                    "type": "integer",
+                    "minimum": 0
+                  },
+                  "unknown": {
+                    "type": "integer",
+                    "minimum": 0
+                  },
+                  "median": {
+                    "type": [
+                      "number",
+                      "null"
+                    ],
+                    "minimum": 0
+                  },
+                  "p95": {
+                    "type": [
+                      "number",
+                      "null"
+                    ],
+                    "minimum": 0,
+                    "description": "null under 20 measured values."
+                  },
+                  "sum": {
+                    "type": [
+                      "number",
+                      "null"
+                    ],
+                    "minimum": 0
+                  }
+                }
+              },
+              "patch_lines": {
+                "type": "object",
+                "additionalProperties": false,
+                "required": [
+                  "measured",
+                  "unknown",
+                  "median",
+                  "p95",
+                  "sum"
+                ],
+                "properties": {
+                  "measured": {
+                    "type": "integer",
+                    "minimum": 0
+                  },
+                  "unknown": {
+                    "type": "integer",
+                    "minimum": 0
+                  },
+                  "median": {
+                    "type": [
+                      "number",
+                      "null"
+                    ],
+                    "minimum": 0
+                  },
+                  "p95": {
+                    "type": [
+                      "number",
+                      "null"
+                    ],
+                    "minimum": 0,
+                    "description": "null under 20 measured values."
+                  },
+                  "sum": {
+                    "type": [
+                      "number",
+                      "null"
+                    ],
+                    "minimum": 0
+                  }
+                }
+              },
+              "files_outside_scope": {
+                "type": "object",
+                "additionalProperties": false,
+                "required": [
+                  "measured",
+                  "unknown",
+                  "median",
+                  "p95",
+                  "sum"
+                ],
+                "properties": {
+                  "measured": {
+                    "type": "integer",
+                    "minimum": 0
+                  },
+                  "unknown": {
+                    "type": "integer",
+                    "minimum": 0
+                  },
+                  "median": {
+                    "type": [
+                      "number",
+                      "null"
+                    ],
+                    "minimum": 0
+                  },
+                  "p95": {
+                    "type": [
+                      "number",
+                      "null"
+                    ],
+                    "minimum": 0,
+                    "description": "null under 20 measured values."
+                  },
+                  "sum": {
+                    "type": [
+                      "number",
+                      "null"
+                    ],
+                    "minimum": 0
+                  }
+                }
+              }
+            }
+          },
+          "controls": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": [
+              "planned",
+              "not_recorded",
+              "started",
+              "as_expected",
+              "tokens"
+            ],
+            "properties": {
+              "planned": {
+                "type": "integer",
+                "minimum": 0
+              },
+              "not_recorded": {
+                "type": "integer",
+                "minimum": 0
+              },
+              "started": {
+                "type": "integer",
+                "minimum": 0
+              },
+              "as_expected": {
+                "type": "integer",
+                "minimum": 0
+              },
+              "tokens": {
+                "type": "object",
+                "additionalProperties": false,
+                "required": [
+                  "known",
+                  "complete",
+                  "estimated",
+                  "tasks_incomplete"
+                ],
+                "properties": {
+                  "known": {
+                    "type": [
+                      "integer",
+                      "null"
+                    ],
+                    "minimum": 0
+                  },
+                  "complete": {
+                    "type": "boolean"
+                  },
+                  "estimated": {
+                    "type": "boolean"
+                  },
+                  "tasks_incomplete": {
+                    "type": "integer",
+                    "minimum": 0
+                  }
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "comparisons": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "id",
+          "baseline",
+          "candidate",
+          "changes",
+          "planned",
+          "matched",
+          "not_comparable",
+          "not_run",
+          "baseline_accepted",
+          "candidate_accepted",
+          "both_accepted",
+          "acceptance_rate_difference",
+          "tokens",
+          "end_to_end_ms",
+          "pairs"
+        ],
+        "properties": {
+          "id": {
+            "type": "string"
+          },
+          "baseline": {
+            "type": "string"
+          },
+          "candidate": {
+            "type": "string"
+          },
+          "changes": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "planned": {
+            "type": "integer",
+            "minimum": 0
+          },
+          "matched": {
+            "type": "integer",
+            "minimum": 0
+          },
+          "not_comparable": {
+            "type": "integer",
+            "minimum": 0
+          },
+          "not_run": {
+            "type": "integer",
+            "minimum": 0
+          },
+          "baseline_accepted": {
+            "type": "integer",
+            "minimum": 0
+          },
+          "candidate_accepted": {
+            "type": "integer",
+            "minimum": 0
+          },
+          "both_accepted": {
+            "type": "integer",
+            "minimum": 0
+          },
+          "acceptance_rate_difference": {
+            "type": [
+              "number",
+              "null"
+            ]
+          },
+          "tokens": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": [
+              "pairs",
+              "baseline",
+              "candidate",
+              "percent_saved",
+              "pair_percent_min",
+              "pair_percent_max",
+              "estimated",
+              "reason"
+            ],
+            "properties": {
+              "pairs": {
+                "type": "integer",
+                "minimum": 0
+              },
+              "baseline": {
+                "type": [
+                  "number",
+                  "null"
+                ],
+                "minimum": 0
+              },
+              "candidate": {
+                "type": [
+                  "number",
+                  "null"
+                ],
+                "minimum": 0
+              },
+              "percent_saved": {
+                "type": [
+                  "number",
+                  "null"
+                ]
+              },
+              "pair_percent_min": {
+                "type": [
+                  "number",
+                  "null"
+                ]
+              },
+              "pair_percent_max": {
+                "type": [
+                  "number",
+                  "null"
+                ]
+              },
+              "estimated": {
+                "type": "boolean"
+              },
+              "reason": {
+                "type": [
+                  "string",
+                  "null"
+                ]
+              }
+            },
+            "description": "percent_saved is null, with a reason, whenever a saving may not be claimed, such as when a planned run has no record."
+          },
+          "end_to_end_ms": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": [
+              "pairs",
+              "baseline",
+              "candidate",
+              "percent_saved",
+              "pair_percent_min",
+              "pair_percent_max",
+              "estimated",
+              "reason"
+            ],
+            "properties": {
+              "pairs": {
+                "type": "integer",
+                "minimum": 0
+              },
+              "baseline": {
+                "type": [
+                  "number",
+                  "null"
+                ],
+                "minimum": 0
+              },
+              "candidate": {
+                "type": [
+                  "number",
+                  "null"
+                ],
+                "minimum": 0
+              },
+              "percent_saved": {
+                "type": [
+                  "number",
+                  "null"
+                ]
+              },
+              "pair_percent_min": {
+                "type": [
+                  "number",
+                  "null"
+                ]
+              },
+              "pair_percent_max": {
+                "type": [
+                  "number",
+                  "null"
+                ]
+              },
+              "estimated": {
+                "type": "boolean"
+              },
+              "reason": {
+                "type": [
+                  "string",
+                  "null"
+                ]
+              }
+            },
+            "description": "percent_saved is null, with a reason, whenever a saving may not be claimed, such as when a planned run has no record."
+          },
+          "pairs": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "additionalProperties": false,
+              "required": [
+                "task",
+                "repetition",
+                "status",
+                "reasons"
+              ],
+              "properties": {
+                "task": {
+                  "type": "string"
+                },
+                "repetition": {
+                  "type": "integer",
+                  "minimum": 1
+                },
+                "status": {
+                  "enum": [
+                    "MATCHED",
+                    "NOT_COMPARABLE",
+                    "NOT_RUN"
+                  ]
+                },
+                "reasons": {
+                  "type": "array",
+                  "items": {
+                    "type": "string"
+                  }
+                }
+              }
+            }
+          }
+        }
+      }
+    }
+  }
+}

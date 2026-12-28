@@ -30,7 +30,7 @@ pub(crate) const SANDBOX_EXEC: &str = "/usr/bin/sandbox-exec";
 
 /// The areas whose files no command may read. The home directory, the given repository and the
 /// temp directory of the verifier come on top. Below them only the scratch directory, `CARGO_HOME`
-/// and `RUSTUP_HOME` stay readable.
+/// and `RUSTUP_HOME` stay readable, and for a Go module the module cache of Go.
 const DENIED: [&str; 5] = [
     "/Users",
     "/Volumes",
@@ -142,6 +142,22 @@ fn real(path: &Path) -> Option<PathBuf> {
     std::fs::canonicalize(path).ok()
 }
 
+/// The module cache of Go, when the workspace is a Go module or a Go workspace. A candidate cannot
+/// make it one: both files are build control. A cache that holds the home directory or the given
+/// repository would open them, so it stays closed.
+fn go_modules(workspace: &Path, given: &Path) -> Option<PathBuf> {
+    if !["go.mod", "go.work"]
+        .iter()
+        .any(|name| workspace.join(name).is_file())
+    {
+        return None;
+    }
+    let cache = crate::runner::go::module_cache()?;
+    let home = std::env::var_os("HOME").and_then(|home| real(Path::new(&home)));
+    let holds = |path: Option<PathBuf>| path.is_some_and(|path| path.starts_with(&cache));
+    (cache.parent().is_some() && !holds(home) && !holds(real(given))).then_some(cache)
+}
+
 /// The profile for these numbers of denied, readable and parent directories. The paths are the
 /// parameters `DENIED_<n>`, `READABLE_<n>` and `ABOVE_<n>`. Rules that come later win.
 ///
@@ -251,9 +267,12 @@ impl Seatbelt {
         if !program.is_file() {
             return Err(format!("{} is not there", program.display()));
         }
-        let places = Places::of(scratch, given, &tools.reads)?;
         let workspace = real(workspace)
             .ok_or_else(|| "the workspace of the verifier is not there".to_owned())?;
+        let modules = go_modules(&workspace, given);
+        let mut reads = tools.reads.clone();
+        reads.extend(modules.clone());
+        let places = Places::of(scratch, given, &reads)?;
         let mut protected_paths = Vec::new();
         let mut protected_parents = BTreeSet::new();
         for path in protected {
@@ -312,16 +331,23 @@ impl Seatbelt {
             }
         }
 
+        let mut profile = profile(
+            places.denied.len(),
+            places.readable.len(),
+            places.above.len(),
+            places.credentials.len(),
+            protected_paths.len(),
+            protected_parents.len(),
+        );
+        if let Some(modules) = modules {
+            // Clones of repositories, with the addresses that they came from. A build needs none.
+            profile.push_str("(deny file-read* (subpath (param \"GO_CLONES\")))\n");
+            params.insert("GO_CLONES".to_owned(), modules.join("cache/vcs"));
+        }
+
         let seatbelt = Self {
             program: program.to_path_buf(),
-            profile: profile(
-                places.denied.len(),
-                places.readable.len(),
-                places.above.len(),
-                places.credentials.len(),
-                protected_paths.len(),
-                protected_parents.len(),
-            ),
+            profile,
             params,
             deny: path_text(&deny)?,
             allow: path_text(&allow)?,

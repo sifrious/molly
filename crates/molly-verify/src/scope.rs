@@ -49,7 +49,7 @@ pub(crate) fn path_blockers(paths: &[String], task: &Task) -> Vec<String> {
 /// Files that change how code is built or checked out. Refused even when authorized,
 /// because they run code or redirect the build before any test does. The files that direct
 /// the test programs and the formatter of PHP are among them, and everything that Composer
-/// installs.
+/// installs, and the files that say which modules Go builds.
 #[must_use]
 pub fn is_build_control(path: &str) -> bool {
     let lower = path.to_ascii_lowercase();
@@ -90,7 +90,24 @@ pub fn is_build_control(path: &str) -> bool {
                 | "phpunit.dist.xml"
                 | "pint.json"
                 | "go.mod"
+                | "go.sum"
+                | "go.work"
+                | "go.work.sum"
         )
+        || is_vendored_go(&components)
+}
+
+/// Whether a file is one that Go builds from the `vendor/` of a module, which can be in any
+/// directory of the repository. The path is in lower case.
+fn is_vendored_go(components: &[&str]) -> bool {
+    let Some((name, directories)) = components.split_last() else {
+        return false;
+    };
+    directories.contains(&"vendor")
+        && (*name == "modules.txt"
+            || [".go", ".s", ".syso", ".c", ".h"]
+                .iter()
+                .any(|ending| name.ends_with(ending)))
 }
 
 /// The mode a mode line names when it is not a plain file mode. Git reads modes as

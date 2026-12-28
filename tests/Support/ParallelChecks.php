@@ -88,12 +88,12 @@ PHPPEST);
     return $directory;
 }
 
-function runParallelChecks(string $directory, ?Closure $stop = null, ?Closure $recordBranches = null, ?RunSettings $settings = null): array
+function runParallelChecks(string $directory, ?Closure $stop = null, ?Closure $recordBranches = null, ?RunSettings $settings = null, array $before = ['src/Example.php' => 'old'], array $after = ['src/Example.php' => 'new'], ?array $structure = null): array
 {
     $base = app()->basePath();
     app()->setBasePath($directory);
     try {
-        return (new Workspace($directory))->exclusively(fn (string $lease): array => app(EvaluateChanges::class)->handle('Use the existing function.', $directory, ['src/Example.php' => 'old'], ['src/Example.php' => 'new'], 'tests/ExampleTest.php', $directory.'/evidence', $settings ?? runSettings(), $stop, $lease, $recordBranches));
+        return (new Workspace($directory))->exclusively(fn (string $lease): array => app(EvaluateChanges::class)->handle('Use the existing function.', $directory, $before, $after, 'tests/ExampleTest.php', $directory.'/evidence', $settings ?? runSettings(), $stop, $lease, $recordBranches, structure: $structure));
     } finally {
         app()->setBasePath($base);
     }

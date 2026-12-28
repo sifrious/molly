@@ -1,0 +1,10 @@
+commit d7beac9d4c509b766f26931a7c6aaf3584d54344
+php 8.4.23
+composer 2.11.2
+os Darwin arm64
+molly-core sha256 8716f47ed22571e4b258bf2f2b9778ac8b3d984cb9f49bc78538cef5e7c2d5bb
+artifact sha256 504789de5d14784e5edcb9b142c9e361f706009b56d1f8dc0e35fb9b2cf4bcde
+laravel-12 laravel/framework v12.78.0
+laravel-12 composer.lock sha256 681fd27247f3a97e835e03be430c2a50a2257157da582f6f784190138ecc9307
+laravel-13 laravel/framework v13.49.0
+laravel-13 composer.lock sha256 e2bd2ad096b972837c21638a25ac50574ca66804851b9434f25f76b752325c0b

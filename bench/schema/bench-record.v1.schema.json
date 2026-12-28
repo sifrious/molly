@@ -347,7 +347,8 @@
         "outcome": {
           "enum": [
             "PASS",
-            "FAIL"
+            "FAIL",
+            "NOT_RUN"
           ]
         },
         "expected": {
@@ -357,7 +358,10 @@
           ]
         },
         "check_green": {
-          "type": "boolean"
+          "type": [
+            "boolean",
+            "null"
+          ]
         },
         "files_outside_plan": {
           "type": "array",
@@ -369,7 +373,7 @@
           "type": "string"
         }
       },
-      "description": "The run's independent verdict, repeated on each of its calls."
+      "description": "The run's independent verdict, repeated on each of its calls. NOT_RUN means that no verdict was reached, and then check_green is null."
     }
   }
 }

@@ -219,3 +219,5 @@ Molly is available under the [MIT license](LICENSE). See [SECURITY.md](SECURITY.
 This repository does not use GitHub Actions. `composer install` and `composer update` run `git config core.hooksPath .githooks`. The pre-commit hook validates `composer.json`, runs Pint on changed PHP files, checks documentation links, and runs Pest for staged test files. The pre-push hook then runs the jobs in `lefthook.yml`, including `cargo fmt`, `cargo clippy`, `cargo test --workspace`, and Pest on `tests/Unit` only. The full Pest suite is not a push gate. [Contributing](docs/contributing.md#run-the-checks) lists every job and the slower checks you run by hand.
 
 See [AI ownership](docs/reference/ai-ownership.md) for what Molly keeps when it uses Laravel AI, and the checks to run when that package changes.
+
+The standalone Rust task loop also has a [visual origin intake adapter](docs/visual-origin.md). The adapter checks a frozen sidecar against an existing task and trusted caller binding. Live dispatch integration remains unavailable.

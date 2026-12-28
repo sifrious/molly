@@ -163,6 +163,35 @@ fn the_files_that_direct_the_php_tools_are_refused_even_when_authorized() {
     }
 }
 
+/// These files say which modules Go builds, and `vendor/` of a module can be in any directory.
+#[test]
+fn the_files_that_direct_go_are_recognized_at_any_depth() {
+    for path in [
+        "go.mod",
+        "go.sum",
+        "go.work",
+        "go.work.sum",
+        "tools/go.mod",
+        "tools/GO.SUM",
+        "tools/vendor/modules.txt",
+        "tools/vendor/example.com/a/a.go",
+        "tools/vendor/example.com/a/a_arm64.s",
+    ] {
+        assert!(is_build_control(path), "{path}");
+    }
+    for path in [
+        "go.go",
+        "calc/go_mod.go",
+        "docs/go.mod.md",
+        "modules.txt",
+        "vendors/a.go",
+        "calc/vendor.go",
+        "resources/views/vendor/mail/a.blade.php",
+    ] {
+        assert!(!is_build_control(path), "{path}");
+    }
+}
+
 /// Which paths a patch touches is nothing that this text can say. Git says it.
 #[test]
 fn the_text_of_a_patch_is_refused_for_a_mode_or_for_binary_content_alone() {

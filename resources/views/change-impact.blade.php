@@ -19,8 +19,8 @@
 
     @if($delta->beforeRevision || $delta->afterRevision)
     <dl style="margin-bottom: 1rem;">
-        @if($delta->beforeRevision)<dt style="display: inline; font-weight: 650;">Before:</dt><dd style="display: inline; margin-left: .25rem;"><code>{{ $delta->beforeRevision }}</code></dd><br>@endif
-        @if($delta->afterRevision)<dt style="display: inline; font-weight: 650;">After:</dt><dd style="display: inline; margin-left: .25rem;"><code>{{ $delta->afterRevision }}</code></dd>@endif
+        @if($delta->beforeRevision)<dt>Before</dt><dd><code>{{ $delta->beforeRevision }}</code></dd>@endif
+        @if($delta->afterRevision)<dt>After</dt><dd><code>{{ $delta->afterRevision }}</code></dd>@endif
     </dl>
     @endif
 
@@ -35,7 +35,7 @@
             @forelse($items as $item)
                 <button
                     wire:click="selectItem('{{ $item->id }}')"
-                    style="display: block; width: 100%; text-align: left; font: inherit; padding: .6rem .8rem; margin-bottom: .5rem; border-radius: .3rem; cursor: pointer; border: 1px solid {{ $selected && $selected->id === $item->id ? '#174f40' : '#bac2ba' }}; background: {{ $selected && $selected->id === $item->id ? '#eef6ee' : 'white' }};"
+                    style="display: block; width: 100%; text-align: left; font: inherit; padding: .6rem .8rem; margin-bottom: .5rem; border-radius: .3rem; cursor: pointer; border: 1px solid {{ $selected && $selected->id === $item->id ? '#174f40' : '#bac2ba' }}; background: {{ $selected && $selected->id === $item->id ? '#eef6ee' : 'white' }}; color: #17202a;"
                 >
                     <span style="display: flex; align-items: center; gap: .5rem; flex-wrap: wrap;">
                         <span style="font-weight: 650;">{{ $item->key }}</span>

@@ -6,7 +6,8 @@
 //! ```
 //!
 //! Options: `--seeds A,B,C` (default `1`), `--count N` random inputs per seed (default 4000),
-//! `--php PATH` (default `$PHP` or `php`). It needs PHP 8.4 and is not part of `cargo test`.
+//! `--floats N` generated floats per seed (default 0), `--php PATH` (default `$PHP` or `php`).
+//! It needs PHP 8.4 and is not part of `cargo test`.
 //!
 //! Each seed builds three kinds of input, then PHP's `json_decode` and `json_encode` and
 //! this crate answer each one:
@@ -16,6 +17,11 @@
 //!    brackets, quotes, backslashes, non-ASCII), swapped, repeated or cut off.
 //! 3. Depth boundaries: nesting at and around the `$depth` limit, and around the 9,996
 //!    parser-stack limit with four different opening shapes, plus random mixes.
+//!
+//! `--floats N` adds a fourth kind: N floats, about half of them short binary fractions, plus every
+//! power of two and the doubles on both sides of it. Short binary fractions are often exactly
+//! halfway between two shortest decimals, where PHP takes the one with the even last digit.
+//! The first three kinds are the same with and without it.
 //!
 //! The checks per input are the decode outcome (`json_last_error()` code, or a bad `$depth`),
 //! then, for a text that decodes, `json_encode` bytes or error code under five flag sets.
@@ -334,6 +340,47 @@ fn random_cases(rng: &mut Rng, count: usize) -> Vec<Case> {
     cases
 }
 
+/// `count` floats, then every power of two with the double below it and the double above it.
+fn float_cases(rng: &mut Rng, count: usize) -> Vec<f64> {
+    let mut floats = Vec::new();
+    while floats.len() < count {
+        let negative = rng.chance(2);
+        let float = if rng.chance(2) {
+            // An integer of up to 53 bits, divided by a power of two.
+            let bits = 53 - rng.below(12);
+            let mantissa = (rng.next() >> (64 - bits)) as f64;
+            mantissa / (1u64 << rng.below(20)) as f64
+        } else {
+            f64::from_bits(rng.next() >> 1)
+        };
+        if float.is_finite() {
+            floats.push(if negative { -float } else { float });
+        }
+    }
+    let subnormal = (0..52).map(|shift| 1u64 << shift);
+    let normal = (1..2047).map(|exponent: u64| exponent << 52);
+    for bits in subnormal.chain(normal) {
+        floats.extend([bits - 1, bits, bits + 1].map(f64::from_bits));
+    }
+
+    floats
+}
+
+/// Whether `value` is exactly halfway between two decimals of its shortest length: its exact
+/// decimal expansion is one digit longer and ends in 5.
+fn is_tie(value: f64) -> bool {
+    let digits = |scientific: String| {
+        let mantissa = scientific.split('e').next().unwrap_or_default();
+        let digits: String = mantissa.chars().filter(char::is_ascii_digit).collect();
+
+        digits.trim_end_matches('0').to_owned()
+    };
+    // No double has more than 767 significant decimal digits.
+    let exact = digits(format!("{value:.766e}"));
+
+    exact.ends_with('5') && exact.len() == digits(format!("{value:e}")).len() + 1
+}
+
 fn hex(bytes: &[u8]) -> String {
     let mut out = String::new();
     for byte in bytes {
@@ -413,9 +460,20 @@ fn describe(line: &str) -> String {
     line.to_owned()
 }
 
-fn run_seed(seed: u64, count: usize, php: &str) -> Result<usize, String> {
+fn run_seed(seed: u64, count: usize, float_count: usize, php: &str) -> Result<usize, String> {
     let mut rng = Rng(seed);
-    let cases = random_cases(&mut rng, count);
+    let mut cases = random_cases(&mut rng, count);
+    let floats = if float_count > 0 {
+        float_cases(&mut rng, float_count)
+    } else {
+        Vec::new()
+    };
+    let first_float = cases.len();
+    cases.extend(floats.iter().map(|float| Case {
+        text: format!("{float:e}"),
+        depth: 512,
+        bigint: false,
+    }));
     let sets = flag_sets();
     let flags: Vec<String> = sets.iter().map(|set| set.php_flags().to_string()).collect();
 
@@ -463,10 +521,11 @@ fn run_seed(seed: u64, count: usize, php: &str) -> Result<usize, String> {
     }
 
     let mut differences = 0;
+    let mut float_differences = 0;
     let mut checks = 0;
     // How often PHP gave each answer, so a run shows which codes it reached.
     let mut outcomes: BTreeMap<String, usize> = BTreeMap::new();
-    for (case, php_line) in cases.iter().zip(expected) {
+    for (index, (case, php_line)) in cases.iter().zip(expected).enumerate() {
         for field in php_line.split('\t') {
             let kind = if field.starts_with('E') || field.starts_with('D') || field == "V" {
                 field
@@ -479,6 +538,7 @@ fn run_seed(seed: u64, count: usize, php: &str) -> Result<usize, String> {
         checks += rust.split('\t').count();
         if rust != php_line {
             differences += 1;
+            float_differences += usize::from(index >= first_float);
             if differences <= 10 {
                 let shown: String = case.text.chars().take(120).collect();
                 eprintln!(
@@ -495,6 +555,13 @@ fn run_seed(seed: u64, count: usize, php: &str) -> Result<usize, String> {
         "seed {seed}: {} inputs, {checks} checks, {differences} differences",
         cases.len()
     );
+    if !floats.is_empty() {
+        println!(
+            "  floats: {} values, {} ties, {float_differences} differences",
+            floats.len(),
+            floats.iter().filter(|float| is_tie(**float)).count()
+        );
+    }
     let summary: Vec<String> = outcomes
         .iter()
         .map(|(kind, number)| format!("{kind}={number}"))
@@ -507,6 +574,7 @@ fn run_seed(seed: u64, count: usize, php: &str) -> Result<usize, String> {
 fn main() -> ExitCode {
     let mut seeds = vec![1u64];
     let mut count = 4000;
+    let mut floats = 0;
     let mut php = std::env::var("PHP").unwrap_or_else(|_| "php".to_owned());
     let mut args = std::env::args().skip(1);
     while let Some(flag) = args.next() {
@@ -519,9 +587,12 @@ fn main() -> ExitCode {
                     .collect();
             }
             ("--count", Some(number)) => count = number.parse().unwrap_or(count),
+            ("--floats", Some(number)) => floats = number.parse().unwrap_or(floats),
             ("--php", Some(path)) => php = path,
             _ => {
-                eprintln!("usage: php_differential [--seeds 1,2,3] [--count 4000] [--php PATH]");
+                eprintln!(
+                    "usage: php_differential [--seeds 1,2,3] [--count 4000] [--floats 0] [--php PATH]"
+                );
                 return ExitCode::from(2);
             }
         }
@@ -529,7 +600,7 @@ fn main() -> ExitCode {
 
     let mut failed = false;
     for seed in seeds {
-        match run_seed(seed, count, &php) {
+        match run_seed(seed, count, floats, &php) {
             Ok(0) => {}
             Ok(_) => failed = true,
             Err(message) => {

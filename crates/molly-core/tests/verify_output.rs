@@ -60,6 +60,7 @@ fn record(environment: &[(&str, String)], stdout: &str, stderr: &str) -> Value {
         .arg(root.join("candidate.diff"))
         .arg("--out")
         .arg(root.join("out"))
+        .env("MOLLY_HOME", root.join("molly-home"))
         .envs(environment.iter().cloned())
         .output()
         .expect("molly-core verify");

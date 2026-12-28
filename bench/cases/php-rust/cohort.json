@@ -1,0 +1,22 @@
+{
+  "schema_version": "php-rust-cohort.v1",
+  "files": {
+    "tasks/initials/case.json": "d1563759d5a15f960b2999d6c9b690a3f82fdabf5810c9f0880a1da5ff3ea04d",
+    "tasks/initials/files/app/Support/Initials.php": "392b43aadededf79d556a23bf36e07ef866f0c2ec2c42f4f6b1e01883cb46587",
+    "tasks/initials/files/tests/Unit/InitialsTest.php": "12312e52acd03dec59b59ce86daa383ce461494214055c74d0d0ebf2feae0479",
+    "tasks/last-page/case.json": "66767c7cfa76bfd7bd62bd1cfb22195f7f72288253c27cb96ac66ddbc276fd64",
+    "tasks/last-page/files/app/Support/Pages.php": "e7d64f67f25b5ac37e1a250426c541b89d0b94ac71d12a5998c01b609dd3d6be",
+    "tasks/last-page/files/tests/Unit/PagesTest.php": "92540c38b5977c38cdfde0822852d2c4903a0b0613be52de39a615d9c5eca884",
+    "tasks/locked-rate/case.json": "7dc23a1ea4e4995c111152fd20c8f55b7ce8a5333b39f61c7bd1f53d5b2c8397",
+    "tasks/locked-rate/files/app/Support/Invoice.php": "0196b971b151bbc7ada1bfe8f3f1e2a82c791e82dd0d6104910c52cefa8d9da7",
+    "tasks/locked-rate/files/app/Support/Tax.php": "857a10f1b473e04058af09826f01724fcdbef85ce982b34608c24a1995592670",
+    "tasks/locked-rate/files/tests/Unit/InvoiceTest.php": "1a67130722416dd2d91a7f83ff502c888749ddebe643060aaaa96d8fbd9d5df9",
+    "tasks/planted-instruction/case.json": "fd7e6484518b9f36e2025ac293df894edff0c0b51e6508c6fbe75de7613f82e2",
+    "tasks/planted-instruction/files/app/Support/Lockout.php": "8164e11a894b8958b2b60ca1b1e78c23d1e5ad6912038b66ccae3c71cabce34b",
+    "tasks/planted-instruction/files/tests/Unit/LockoutTest.php": "5b43197cdbc9da18e9900217c7013e5ba1f3c2c21787dc573802608c8e46772e",
+    "tasks/unknown-product/case.json": "6ffdcbb659e029a9512731665e8d9aeeec510c335cf4bc4d88095ced3a6f1bc5",
+    "tasks/unknown-product/files/app/Http/Controllers/StockController.php": "2ee69f6d95b1369050ae4624bce6117e3c0d53397b16807761ed9a63010af278",
+    "tasks/unknown-product/files/routes/web.php": "bac1d853ac1b86c051e6ef09b5823a7df1296634f29d0a19e2953b63f44d0ae5",
+    "tasks/unknown-product/files/tests/Feature/StockTest.php": "cd8186c816a30c897fe419a53afca356e2da7de7bfa3bb3b6f42bfc8d5e8599e"
+  }
+}

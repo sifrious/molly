@@ -41,6 +41,12 @@ fn the_known_gates_are_accepted() {
         "vendor/bin/pint --test src/Calc.php",
         "vendor/bin/pint --test src tests/Unit/a b.php",
         "vendor/bin/pint src/Calc.php --test",
+        "gofmt -l .",
+        "gofmt -l -s calc main.go",
+        "go vet",
+        "go vet .",
+        "go vet ./...",
+        "go vet ./calc ./tools/...",
     ] {
         assert_eq!(refused(gate), Vec::<String>::new(), "{gate}");
     }
@@ -126,6 +132,24 @@ fn a_gate_that_checks_nothing_is_refused() {
         "vendor/bin/pint --test src/../../other",
         "vendor/bin/pint --test /tmp",
         "vendor/bin/pint --test ",
+        "gofmt -l",
+        "gofmt .",
+        "gofmt -s .",
+        "gofmt -l -w .",
+        "gofmt -l -r a->b .",
+        "gofmt -l ../other",
+        "gofmt -l /tmp",
+        "gofmt -l -- .",
+        "go vet -vettool=./x ./...",
+        "go vet -printf=false ./...",
+        "go vet -n ./...",
+        "go vet -C other ./...",
+        "go vet -tags=x ./...",
+        "go vet fmt",
+        "go vet ../...",
+        "go vet ./../other",
+        "go vet ./a...",
+        "go vet ./.../a",
     ] {
         assert_eq!(refused(gate).len(), 1, "{gate}");
     }
@@ -162,11 +186,17 @@ fn any_other_command_is_no_gate() {
         "vendor/bin/../bin/pint --test",
         "vendor/bin/pest",
         "vendor/bin/phpunit tests/Unit",
+        "go",
+        "go test ./...",
+        "go build ./...",
+        "go -C other vet ./...",
+        "/usr/local/go/bin/gofmt -l .",
+        "./go vet ./...",
     ] {
         assert_eq!(
             refused(gate),
             [format!(
-                "gate_refused: {gate} (a gate begins with the words cargo fmt, cargo clippy or vendor/bin/pint)"
+                "gate_refused: {gate} (a gate begins with the words cargo fmt, cargo clippy, vendor/bin/pint, gofmt or go vet)"
             )]
         );
     }
@@ -438,6 +468,63 @@ fn a_command_that_can_say_something_else_has_no_test_runner() {
         assert_eq!(test_runner(&words(text)), None, "{text}");
     }
     assert_eq!(test_runner(&[]), None);
+}
+
+#[test]
+fn a_go_test_is_known_when_its_words_change_neither_the_tests_nor_the_build() {
+    for text in [
+        "go test",
+        "go test .",
+        "go test ./...",
+        "go test ./calc ./tools/...",
+        "go test -v -race -count=1 ./...",
+    ] {
+        assert_eq!(test_runner(&words(text)), Some(TestRunner::Go), "{text}");
+    }
+    for word in [
+        "-run",
+        "-run=TestA",
+        "-skip=TestA",
+        "-short",
+        "-json",
+        "-count=0",
+        "-list=.",
+        "-c",
+        "-n",
+        "-exec=true",
+        "-toolexec=./x",
+        "-overlay=x.json",
+        "-modfile=x.mod",
+        "-mod=mod",
+        "-tags=x",
+        "-ldflags=-X",
+        "-vet=off",
+        "-C",
+        "-args",
+        "--",
+        "",
+        "fmt",
+        "example.com/calc",
+        "calc_test.go",
+        "./../other",
+        "../...",
+        "/tmp",
+        "./a...",
+    ] {
+        let cmd = ["go", "test", word, "./..."].map(str::to_owned);
+        assert_eq!(test_runner(&cmd), None, "{cmd:?}");
+    }
+    for text in [
+        "go",
+        "go vet ./...",
+        "go -C x test ./...",
+        "/usr/local/go/bin/go test ./...",
+        "./go test ./...",
+        "gotestsum ./...",
+        "sh -c go test ./...",
+    ] {
+        assert_eq!(test_runner(&words(text)), None, "{text}");
+    }
 }
 
 /// The folder has to be there for every program in it, also when nobody can confirm the run.

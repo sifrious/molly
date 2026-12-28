@@ -70,6 +70,9 @@ impl Sandbox {
             .args(extra)
             // Nothing listens here; a refusal must come before any model request.
             .args(["--ollama", "http://127.0.0.1:9"])
+            // Not created: `assert_refused` lists this folder, and a refusal comes before the
+            // task is bound.
+            .env("MOLLY_HOME", self.root.join("molly-home"))
             .output()
             .expect("molly-core runs")
     }

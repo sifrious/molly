@@ -114,6 +114,8 @@ fn asked(rust: &[&str], found: Result<Found, String>) -> Vec<String> {
     let mut repository = repository("commands-asked", &["cargo test", PEST]);
     repository.task.required_tests = Some(list(&["src/guard.rs", "tests/ATest.php"]));
     let tests = Tests {
+        go: BTreeMap::new(),
+        plans: BTreeMap::new(),
         files: list(&["src/guard.rs", "tests/ATest.php"]),
         sources: Sources::new(),
         listings: Listings::from([(

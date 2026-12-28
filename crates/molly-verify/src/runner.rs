@@ -3,6 +3,11 @@
 
 use std::path::Path;
 
+// This belongs in `lib.rs` with the other modules. It moves there when the open changes to that file
+// have landed (MME-9313).
+#[path = "go.rs"]
+pub(crate) mod go;
+
 use crate::scope::escapes;
 use crate::{Kind, VerificationCommand};
 
@@ -18,14 +23,17 @@ struct Gate {
     passed_on: &'static [&'static str],
     /// The option without which it writes files.
     only_checks_with: Option<&'static str>,
+    /// Whether it looks at nothing without a path.
+    needs_a_path: bool,
 }
 
-const GATES: [Gate; 3] = [
+const GATES: [Gate; 5] = [
     Gate {
         program: "cargo fmt",
         options: &["--all", "--check", "-p <package>", "--package <package>"],
         passed_on: &["--check"],
         only_checks_with: Some("--check"),
+        needs_a_path: false,
     },
     Gate {
         program: "cargo clippy",
@@ -45,14 +53,37 @@ const GATES: [Gate; 3] = [
         // Clippy only warns about a lint that it does not know, so no other name is accepted here.
         passed_on: &["-D", "warnings"],
         only_checks_with: None,
+        needs_a_path: false,
     },
     Gate {
         program: "vendor/bin/pint",
         options: &["--test", "<path>"],
         passed_on: &[],
         only_checks_with: Some("--test"),
+        needs_a_path: false,
+    },
+    // `gofmt -l` exits 0 also when it names a file. `commands` reads what it prints.
+    Gate {
+        program: "gofmt",
+        options: &["-l", "-s", GO_PATH],
+        passed_on: &[],
+        only_checks_with: Some("-l"),
+        needs_a_path: true,
+    },
+    Gate {
+        program: "go vet",
+        options: &[GO_PACKAGES],
+        passed_on: &[],
+        only_checks_with: None,
+        needs_a_path: false,
     },
 ];
+
+/// Stands for a path from the root of the repository, or `.` for all of it.
+const GO_PATH: &str = "<path-or-dot>";
+
+/// Stands for packages below the root of the repository, as Go names them.
+const GO_PACKAGES: &str = "<./packages>";
 
 /// What is wrong with the verification list of a task: one text for each gate that is
 /// refused.
@@ -78,7 +109,7 @@ fn gate_problem(cmd: &[String]) -> Option<String> {
             .map(|options| (gate, options))
     }) else {
         return Some(
-            "a gate begins with the words cargo fmt, cargo clippy or vendor/bin/pint".to_owned(),
+            "a gate begins with the words cargo fmt, cargo clippy, vendor/bin/pint, gofmt or go vet".to_owned(),
         );
     };
     option_problem(gate, options)
@@ -107,6 +138,11 @@ fn option_problem(gate: &Gate, options: &[&str]) -> Option<String> {
                 None
             }
         })
+        .or_else(|| {
+            let has_a_path = before.iter().any(|word| !word.starts_with('-'));
+            (gate.needs_a_path && !has_a_path)
+                .then(|| format!("{} without a path looks at nothing", gate.program))
+        })
 }
 
 /// The first word that is not accepted, with the reason.
@@ -115,10 +151,11 @@ fn refused_option(words: &[&str], accepted: &[&str]) -> Option<String> {
     while let Some(word) = words.next() {
         let option = match accepted.iter().find(|option| {
             let first = option.split(' ').next();
-            if first == Some("<path>") {
-                is_path(word)
-            } else {
-                first == Some(*word)
+            match first {
+                Some("<path>") => is_path(word),
+                Some(GO_PATH) => *word == "." || is_path(word),
+                Some(GO_PACKAGES) => is_go_packages(word),
+                _ => first == Some(*word),
             }
         }) {
             Some(option) => option,
@@ -148,11 +185,35 @@ fn is_path(word: &str) -> bool {
     !word.is_empty() && !word.starts_with('-') && !escapes(word)
 }
 
+/// Whether a word names packages below the root of the repository: `.`, `./calc`, `./...` or
+/// `./calc/...`. The name of a module could be code from somewhere else.
+fn is_go_packages(word: &str) -> bool {
+    if word == "." || word == "./..." {
+        return true;
+    }
+    word.strip_prefix("./").is_some_and(|path| {
+        let path = path.strip_suffix("/...").unwrap_or(path);
+        is_path(path) && !path.contains("...")
+    })
+}
+
+/// Whether a command is a `go test` whose words change neither the tests that run nor the code that
+/// is built. The verifier adds `-json` and `-count=1` itself.
+fn is_go_test(cmd: &[String]) -> bool {
+    let words: Vec<&str> = cmd.iter().map(String::as_str).collect();
+    words.strip_prefix(&["go", "test"]).is_some_and(|words| {
+        words
+            .iter()
+            .all(|word| matches!(*word, "-v" | "-race" | "-count=1") || is_go_packages(word))
+    })
+}
+
 /// A program that runs tests, and whose result the verifier can read test by test.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(crate) enum TestRunner {
     Cargo,
     Php(Php),
+    Go,
 }
 
 /// The test runners of PHP.
@@ -166,6 +227,9 @@ pub(crate) enum Php {
 pub(crate) fn test_runner(cmd: &[String]) -> Option<TestRunner> {
     if is_cargo_test(cmd) {
         return Some(TestRunner::Cargo);
+    }
+    if is_go_test(cmd) {
+        return Some(TestRunner::Go);
     }
     let mut words = cmd.iter().map(String::as_str);
     let first = words.next()?;

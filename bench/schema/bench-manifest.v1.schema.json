@@ -1,0 +1,374 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "What a comparison will run, fixed before the first run",
+  "description": "One JSON document. Its SHA-256 is in every bench-task.v1 record, so a manifest that changes needs a new cohort. molly_bench.py also checks rules that this schema cannot say.",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "schema_version",
+    "bench_id",
+    "frozen_on",
+    "purpose",
+    "paid_compute",
+    "repetitions",
+    "seed",
+    "hardware",
+    "limits",
+    "tasks",
+    "arms",
+    "comparisons"
+  ],
+  "properties": {
+    "schema_version": {
+      "const": "bench-manifest.v1"
+    },
+    "bench_id": {
+      "type": "string"
+    },
+    "frozen_on": {
+      "type": "string"
+    },
+    "purpose": {
+      "enum": [
+        "synthetic",
+        "measurement"
+      ],
+      "description": "synthetic proves the instruments only. It says nothing about a model or a harness."
+    },
+    "paid_compute": {
+      "const": false,
+      "description": "No arm that makes a run may use a metered or subscription provider."
+    },
+    "repetitions": {
+      "type": "integer",
+      "minimum": 1
+    },
+    "seed": {
+      "type": "integer",
+      "minimum": 0
+    },
+    "hardware": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "id",
+        "cpu",
+        "memory_bytes",
+        "os"
+      ],
+      "properties": {
+        "id": {
+          "type": "string"
+        },
+        "cpu": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "memory_bytes": {
+          "type": [
+            "integer",
+            "null"
+          ],
+          "minimum": 0
+        },
+        "os": {
+          "type": [
+            "string",
+            "null"
+          ]
+        }
+      }
+    },
+    "limits": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "model_requests",
+        "prompt_tokens",
+        "wall_ms"
+      ],
+      "properties": {
+        "model_requests": {
+          "type": [
+            "integer",
+            "null"
+          ],
+          "minimum": 0
+        },
+        "prompt_tokens": {
+          "type": [
+            "integer",
+            "null"
+          ],
+          "minimum": 0
+        },
+        "wall_ms": {
+          "type": [
+            "integer",
+            "null"
+          ],
+          "minimum": 0
+        }
+      },
+      "description": "The bounds given to each run. null means that no bound was set. This file records them and does not enforce them."
+    },
+    "tasks": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "id",
+          "kind",
+          "counts_as",
+          "availability",
+          "reason",
+          "pins",
+          "formatting"
+        ],
+        "properties": {
+          "id": {
+            "type": "string"
+          },
+          "kind": {
+            "enum": [
+              "retrieval",
+              "repair",
+              "migration",
+              "review",
+              "bug",
+              "feature",
+              "refactor",
+              "performance",
+              "contract_integration"
+            ]
+          },
+          "counts_as": {
+            "enum": [
+              "ticket",
+              "negative_control",
+              "replay"
+            ],
+            "description": "Only a ticket counts toward accepted work. Controls and replays are reported apart."
+          },
+          "availability": {
+            "enum": [
+              "available",
+              "unavailable"
+            ]
+          },
+          "reason": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "pins": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": [
+              "contract_sha256",
+              "base_commit",
+              "verifier_sha256"
+            ],
+            "properties": {
+              "contract_sha256": {
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "base_commit": {
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "verifier_sha256": {
+                "type": [
+                  "string",
+                  "null"
+                ]
+              }
+            },
+            "description": "The frozen contract, the commit it starts from and the verifier. An available task has all three."
+          },
+          "formatting": {
+            "enum": [
+              "required",
+              "not_required"
+            ],
+            "description": "Whether the task is accepted only when its formatting check passes."
+          }
+        }
+      }
+    },
+    "arms": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "id",
+          "evidence",
+          "support",
+          "reason",
+          "harness",
+          "harness_version",
+          "cost_class",
+          "retrieval",
+          "execution",
+          "conditional_inference",
+          "pins"
+        ],
+        "properties": {
+          "id": {
+            "type": "string"
+          },
+          "evidence": {
+            "enum": [
+              "run",
+              "historical"
+            ],
+            "description": "historical arms are read from records that exist already. Nothing is run for them."
+          },
+          "support": {
+            "enum": [
+              "supported",
+              "unsupported"
+            ]
+          },
+          "reason": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "harness": {
+            "type": "string"
+          },
+          "harness_version": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "cost_class": {
+            "enum": [
+              "none",
+              "local",
+              "subscription",
+              "metered"
+            ],
+            "description": "none calls no model."
+          },
+          "retrieval": {
+            "type": "string"
+          },
+          "execution": {
+            "enum": [
+              "one_shot",
+              "persistent"
+            ]
+          },
+          "conditional_inference": {
+            "type": [
+              "boolean",
+              "null"
+            ]
+          },
+          "pins": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": [
+              "model",
+              "model_digest",
+              "quantization",
+              "runtime",
+              "runtime_version",
+              "tokenizer",
+              "settings_sha256"
+            ],
+            "properties": {
+              "model": {
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "model_digest": {
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "quantization": {
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "runtime": {
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "runtime_version": {
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "tokenizer": {
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "settings_sha256": {
+                "type": [
+                  "string",
+                  "null"
+                ]
+              }
+            }
+          }
+        }
+      }
+    },
+    "comparisons": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "id",
+          "baseline",
+          "candidate",
+          "changes"
+        ],
+        "properties": {
+          "id": {
+            "type": "string"
+          },
+          "baseline": {
+            "type": "string"
+          },
+          "candidate": {
+            "type": "string"
+          },
+          "changes": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "description": "Every field in which the two arms differ, such as retrieval or pins.model. A difference that is not listed is refused."
+          }
+        }
+      }
+    }
+  }
+}

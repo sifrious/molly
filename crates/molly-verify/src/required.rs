@@ -5,28 +5,31 @@ use std::collections::BTreeSet;
 
 use crate::Task;
 use crate::cases::first_ten;
-use crate::runner::{TestRunner, test_runner};
+use crate::runner::{TestRunner, go, test_runner};
 use crate::scope::matches;
 
 /// What a task asks for, worked out from the files of its frozen base.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Required {
-    /// The `.rs` and `.php` files whose tests have to run.
+    /// The `.rs`, `.php` and `_test.go` files whose tests have to run.
     pub files: Vec<String>,
     /// Why nobody can run what the task asks for, as blockers. Empty when nothing is wrong.
     pub blockers: Vec<String>,
 }
 
-/// A test file ends with `.rs` or `.php` and is below `tests/` or named `tests.rs`.
-/// A fixture or snapshot is no test file.
+/// A test file ends with `.rs` or `.php` and is below `tests/` or named `tests.rs`, or it is a
+/// `_test.go` file that Go looks at. A fixture or snapshot is no test file.
 fn is_test_file(path: &str) -> bool {
+    if go::is_test_file(path) {
+        return true;
+    }
     let below_tests = path.starts_with("tests/") || path.contains("/tests/");
     is_code(path) && (below_tests || path.ends_with("/tests.rs") || path == "tests.rs")
 }
 
 /// Whether a file can have tests that Molly knows.
 fn is_code(path: &str) -> bool {
-    path.ends_with(".rs") || path.ends_with(".php")
+    path.ends_with(".rs") || path.ends_with(".php") || go::is_test_file(path)
 }
 
 /// The entries of `required_tests` that no entry of `protected` covers. Their tests could
@@ -41,8 +44,8 @@ pub fn uncovered<'a>(protected: &[String], required_tests: &'a [String]) -> Vec<
         .collect()
 }
 
-/// Whether this is a file whose tests have to run. With `required_tests` it is every `.rs` and
-/// `.php` file that an entry selects, without it every protected test file.
+/// Whether this is a file whose tests have to run. With `required_tests` it is every `.rs`,
+/// `.php` and `_test.go` file that an entry selects, without it every protected test file.
 #[must_use]
 pub fn has_to_run(protected: &[String], required_tests: Option<&[String]>, path: &str) -> bool {
     match required_tests {
@@ -80,7 +83,7 @@ pub fn required(
             blockers.push(missing(entry));
         } else if !files.iter().any(|file| matches(entry, file)) {
             blockers.push(format!(
-                "required_test_missing: {entry} (no .rs or .php file)"
+                "required_test_missing: {entry} (no .rs, .php or _test.go file)"
             ));
         }
     }
@@ -103,6 +106,7 @@ pub(crate) fn runs(task: &Task, ending: &str) -> bool {
         .any(|command| match test_runner(&command.cmd) {
             Some(TestRunner::Cargo) => ending == ".rs",
             Some(TestRunner::Php(_)) => ending == ".php",
+            Some(TestRunner::Go) => ending == "_test.go",
             None => false,
         })
 }
@@ -112,7 +116,7 @@ pub(crate) fn runs(task: &Task, ending: &str) -> bool {
 /// ran.
 pub(crate) fn not_run(task: &Task, files: &[String], with_a_test: &BTreeSet<&str>) -> Vec<String> {
     let mut blockers: Vec<String> = Vec::new();
-    for (ending, language) in [(".rs", "Rust"), (".php", "PHP")] {
+    for (ending, language) in [(".rs", "Rust"), (".php", "PHP"), ("_test.go", "Go")] {
         if runs(task, ending) {
             continue;
         }
@@ -134,13 +138,9 @@ pub(crate) fn not_run(task: &Task, files: &[String], with_a_test: &BTreeSet<&str
             .iter()
             .filter(|file| matches(entry, file))
             .all(|file| {
-                let runs_language = if file.ends_with(".rs") {
-                    runs(task, ".rs")
-                } else if file.ends_with(".php") {
-                    runs(task, ".php")
-                } else {
-                    false
-                };
+                let runs_language = [".rs", ".php", "_test.go"]
+                    .iter()
+                    .any(|ending| file.ends_with(ending) && runs(task, ending));
                 runs_language && !with_a_test.contains(file.as_str())
             })
         {

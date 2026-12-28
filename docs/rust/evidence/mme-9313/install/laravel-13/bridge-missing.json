@@ -1,0 +1,48 @@
+{
+    "status": {
+        "state": "unavailable",
+        "binary": "<work>/no-such-molly-core",
+        "version": null,
+        "capabilities": [],
+        "reason": "rust_core_binary_missing",
+        "message": "<work>/no-such-molly-core is not an executable file."
+    },
+    "line_counts": [
+        {
+            "counts": {
+                "code": 2,
+                "comment": 2,
+                "blank": 1
+            },
+            "engine": "php",
+            "fallback": {
+                "reason": "rust_core_binary_missing",
+                "message": "<work>/no-such-molly-core is not an executable file."
+            }
+        },
+        {
+            "counts": {
+                "code": 1,
+                "comment": 2,
+                "blank": 1
+            },
+            "engine": "php",
+            "fallback": {
+                "reason": "rust_core_binary_missing",
+                "message": "<work>/no-such-molly-core is not an executable file."
+            }
+        },
+        {
+            "counts": {
+                "code": 0,
+                "comment": 0,
+                "blank": 0
+            },
+            "engine": "php",
+            "fallback": {
+                "reason": "rust_core_binary_missing",
+                "message": "<work>/no-such-molly-core is not an executable file."
+            }
+        }
+    ]
+}

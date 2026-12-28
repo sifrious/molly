@@ -278,6 +278,7 @@ fn verify(root: &Path, trusted: &Path, commit: &str, candidate_base: &str, diff:
         .arg(root.join("candidate.diff"))
         .arg("--out")
         .arg(root.join("out"))
+        .env("MOLLY_HOME", root.join("molly-home"))
         .output()
         .expect("molly-core verify");
     assert_ne!(output.status.code(), Some(0));
