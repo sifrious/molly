@@ -25,6 +25,7 @@ class Navigation
             'Needs you' => 'molly.needs-you',
             ...$tickets,
             'Tasks' => 'molly.tasks.index',
+            'Factory' => 'molly.factory',
             'Project graph' => 'molly.graph',
             'Loop Studio' => 'molly.loop.index',
             'Status' => 'molly.status',

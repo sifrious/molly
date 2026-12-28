@@ -2,6 +2,7 @@
 
 use Illuminate\Support\Facades\Route;
 use Sifrious\Molly\Http\ChangeImpactController;
+use Sifrious\Molly\Http\FactoryController;
 use Sifrious\Molly\Http\HandleInertiaRequests;
 use Sifrious\Molly\Http\LearningPathController;
 use Sifrious\Molly\Http\LocalUi;
@@ -67,6 +68,8 @@ Route::middleware(['web', LocalUi::class])->prefix(config('molly.ui.prefix', 'mo
         Route::get('/needs-you/{kind}/{id}', [NeedsYouController::class, 'show'])->whereIn('kind', ['run', 'task', 'plan', 'ticket'])->name('needs-you.show');
         Route::post('/needs-you/{kind}/{id}', [NeedsYouController::class, 'resolve'])->whereIn('kind', ['task', 'plan'])->name('needs-you.resolve');
         Route::get('/status', [StatusController::class, 'show'])->name('status');
+        Route::get('/factory', [FactoryController::class, 'index'])->name('factory');
+        Route::get('/factory/tasks/{task}', [FactoryController::class, 'show'])->where('task', '[0-9a-f]{20}')->name('factory.tasks.show');
         Route::get('/tickets', [TicketController::class, 'index'])->name('tickets.index');
         Route::get('/tickets/upcoming', [TicketController::class, 'upcoming'])->name('tickets.upcoming');
         Route::get('/tickets/milestones', [TicketController::class, 'milestones'])->name('tickets.milestones');

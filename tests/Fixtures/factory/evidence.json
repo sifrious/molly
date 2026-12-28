@@ -1,0 +1,1602 @@
+{
+ "description": "Records for the loop steps and the engineering evidence of a card, read by tests/Unit/FactoryEvidenceTest.php and tests/Feature/FactoryEvidencePageTest.php. In documents, @digest:N is the digest of the record entry N hands over and @loop is the SHA-256 of loop.json. In journals, @loop and @pack are the SHA-256 of loop.json and of the pack file. __ENV_SECRET__ stands for a value the tests put in the workspace .env.",
+ "observed_at": "2026-12-20T12:00:00Z",
+ "records": [
+  {
+   "kind": "task",
+   "data": {
+    "id": "018f3c2a-0000-7000-8000-0000000f0001",
+    "nickname": "evidence-task",
+    "prompt": "Task evidence-task",
+    "workspace": "/srv/apps/orchard",
+    "test_path": "tests/Feature/GreetingTest.php",
+    "test_digest": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+    "allow_test_edits": false,
+    "status": "completed",
+    "worker_id": null,
+    "claimed_at": null,
+    "lease_expires_at": null,
+    "heartbeat_at": null,
+    "attempt_number": 1,
+    "source": {
+     "test_lock": {
+      "approved_by": "mary",
+      "red_baseline": {
+       "classification": "missing_behavior",
+       "test_digest": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+       "reason": "GreetingController does not exist."
+      }
+     }
+    },
+    "workspace_id": null,
+    "base_sha": "1111111111111111111111111111111111111111",
+    "ticket": null,
+    "created_at": "2026-12-20T09:00:00Z",
+    "updated_at": "2026-12-20T10:01:00Z"
+   }
+  },
+  {
+   "kind": "run",
+   "data": {
+    "id": "018f3c2a-0000-7000-8000-0000001f0001",
+    "task_id": "018f3c2a-0000-7000-8000-0000000f0001",
+    "prompt": "p",
+    "workspace": "/srv/apps/orchard",
+    "status": "completed",
+    "report": {
+     "phase": "Recording the result.",
+     "protected_test": {
+      "path": "tests/Feature/GreetingTest.php",
+      "digest": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+      "writable": false
+     },
+     "red_baseline": {
+      "classification": "missing_behavior",
+      "test_digest": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+      "reason": "GreetingController does not exist."
+     },
+     "verification": {
+      "status": "passed",
+      "tests": 3,
+      "assertions": 7,
+      "failures": 0,
+      "errors": 0,
+      "skipped": 0,
+      "command": [
+       "vendor/bin/pest",
+       "tests/Feature/GreetingTest.php"
+      ],
+      "exit_code": 0,
+      "output": "PASS with key sk-ant-api03-ABCDEFGHIJKLMNOPQRSTUVWXYZ012345"
+     },
+     "verification_outcomes": {
+      "pest": {
+       "state": "PASS",
+       "policy": "required",
+       "failure_action": "retry"
+      },
+      "tarpit": {
+       "state": "PASS",
+       "policy": "required",
+       "failure_action": "retry"
+      },
+      "false_green": {
+       "state": "NOT_RUN",
+       "policy": "advisory",
+       "failure_action": "warn"
+      }
+     },
+     "verification_receipts": [
+      {
+       "schema": "molly.verification_outcome.v1",
+       "verifier": "pest",
+       "state": "PASS",
+       "policy": "required",
+       "failure_action": "retry",
+       "diagnostics_ref": null,
+       "evidence_digest": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+       "started_at": "2026-12-20T10:08:00Z",
+       "finished_at": "2026-12-20T10:09:00Z",
+       "another_attempt_permitted": false
+      },
+      {
+       "schema": "molly.verification_outcome.v1",
+       "verifier": "tarpit",
+       "state": "PASS",
+       "policy": "required",
+       "failure_action": "retry",
+       "diagnostics_ref": null,
+       "evidence_digest": "cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc",
+       "started_at": "2026-12-20T10:08:00Z",
+       "finished_at": "2026-12-20T10:09:00Z",
+       "another_attempt_permitted": false
+      }
+     ],
+     "diff": {
+      "id": "dddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddd",
+      "status": "captured"
+     },
+     "review": {
+      "checks": {
+       "A": {
+        "status": "clean",
+        "evidence": "No finding in the supplied files."
+       },
+       "B": {
+        "status": "findings",
+        "evidence": "GreetingController reads the token sk-ant-api03-ABCDEFGHIJKLMNOPQRSTUVWXYZ012345 and __ENV_SECRET__ in the action."
+       },
+       "C": {
+        "status": "clean",
+        "evidence": "No finding in the supplied files."
+       },
+       "D": {
+        "status": "skipped",
+        "evidence": "No ordering was reviewed: the diff has one file."
+       },
+       "E": {
+        "status": "refused",
+        "evidence": "The reviewer refused the check without the route file."
+       },
+       "G": {
+        "status": "not_run",
+        "evidence": "The dependency check did not run."
+       }
+      },
+      "findings": [
+       {
+        "code": "B",
+        "classification": "accidental",
+        "severity": "blocking",
+        "path": "app/Http/Controllers/GreetingController.php",
+        "line": 14,
+        "problem": "The controller decides the greeting and reads __ENV_SECRET__ from the request.",
+        "recommendation": "Move the decision into an action."
+       }
+      ]
+     },
+     "complexity_before": {
+      "status": "ok",
+      "probes": [
+       {
+        "key": "c1",
+        "name": "Owned diff",
+        "prints": "table",
+        "status": "ok",
+        "skip_reason": null,
+        "metrics": {
+         "changed_files": 2,
+         "added_lines": 10,
+         "branch": "main"
+        },
+        "headline": null,
+        "caveats": [
+         "Counts only the owned paths. Tests and resources/views are left out."
+        ],
+        "warnings": [],
+        "duration_ms": 12
+       },
+       {
+        "key": "c2",
+        "name": "Welded call sites",
+        "prints": "table",
+        "status": "skipped",
+        "skip_reason": "No baseline commit to compare with.",
+        "metrics": {},
+        "headline": null,
+        "caveats": [],
+        "warnings": [],
+        "duration_ms": 12
+       }
+      ]
+     },
+     "complexity_after": {
+      "status": "ok",
+      "probes": [
+       {
+        "key": "c1",
+        "name": "Owned diff",
+        "prints": "table",
+        "status": "ok",
+        "skip_reason": null,
+        "metrics": {
+         "changed_files": 3,
+         "added_lines": 42,
+         "branch": "main"
+        },
+        "headline": null,
+        "caveats": [
+         "Counts only the owned paths. Tests and resources/views are left out."
+        ],
+        "warnings": [],
+        "duration_ms": 12
+       },
+       {
+        "key": "c3",
+        "name": "Lonely files",
+        "prints": "table",
+        "status": "ok",
+        "skip_reason": null,
+        "metrics": {
+         "lonely_files": 1
+        },
+        "headline": null,
+        "caveats": [],
+        "warnings": [],
+        "duration_ms": 12
+       }
+      ]
+     }
+    },
+    "effective_config": null,
+    "base_sha": "1111111111111111111111111111111111111111",
+    "ended_at": "2026-12-20T10:10:00Z",
+    "created_at": "2026-12-20T10:00:05Z",
+    "updated_at": "2026-12-20T10:10:00Z"
+   }
+  },
+  {
+   "kind": "task",
+   "data": {
+    "id": "018f3c2a-0000-7000-8000-0000000f0002",
+    "nickname": "stale-evidence-task",
+    "prompt": "Task stale-evidence-task",
+    "workspace": "/srv/apps/orchard",
+    "test_path": "tests/Feature/GreetingTest.php",
+    "test_digest": "ffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffff",
+    "allow_test_edits": false,
+    "status": "completed",
+    "worker_id": null,
+    "claimed_at": null,
+    "lease_expires_at": null,
+    "heartbeat_at": null,
+    "attempt_number": 1,
+    "source": null,
+    "workspace_id": null,
+    "base_sha": "1111111111111111111111111111111111111111",
+    "ticket": null,
+    "created_at": "2026-12-20T09:00:00Z",
+    "updated_at": "2026-12-20T10:02:00Z"
+   }
+  },
+  {
+   "kind": "run",
+   "data": {
+    "id": "018f3c2a-0000-7000-8000-0000001f0002",
+    "task_id": "018f3c2a-0000-7000-8000-0000000f0002",
+    "prompt": "p",
+    "workspace": "/srv/apps/orchard",
+    "status": "completed",
+    "report": {
+     "protected_test": {
+      "path": "tests/Feature/GreetingTest.php",
+      "digest": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+      "writable": false
+     },
+     "verification": {
+      "status": "passed",
+      "tests": 1,
+      "assertions": 1,
+      "command": [
+       "vendor/bin/pest"
+      ],
+      "exit_code": 0
+     },
+     "verification_outcomes": {
+      "pest": {
+       "state": "PASS",
+       "policy": "required"
+      },
+      "tarpit": {
+       "state": "PASS",
+       "policy": "required"
+      }
+     },
+     "verification_receipts": [
+      {
+       "schema": "molly.verification_outcome.v1",
+       "verifier": "pest",
+       "state": "PASS",
+       "policy": "required",
+       "failure_action": "retry",
+       "diagnostics_ref": null,
+       "evidence_digest": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+       "started_at": "2026-12-20T10:08:00Z",
+       "finished_at": "2026-12-20T10:09:00Z",
+       "another_attempt_permitted": false
+      },
+      {
+       "schema": "molly.verification_outcome.v1",
+       "verifier": "tarpit",
+       "state": "PASS",
+       "policy": "required",
+       "failure_action": "retry",
+       "diagnostics_ref": null,
+       "evidence_digest": "cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc",
+       "started_at": "2026-12-20T10:08:00Z",
+       "finished_at": "2026-12-20T10:09:00Z",
+       "another_attempt_permitted": false
+      }
+     ],
+     "review": {
+      "checks": {
+       "A": {
+        "status": "clean",
+        "evidence": "No finding in the supplied files."
+       },
+       "B": {
+        "status": "clean",
+        "evidence": "No finding in the supplied files."
+       },
+       "C": {
+        "status": "clean",
+        "evidence": "No finding in the supplied files."
+       },
+       "D": {
+        "status": "clean",
+        "evidence": "No finding in the supplied files."
+       },
+       "E": {
+        "status": "clean",
+        "evidence": "No finding in the supplied files."
+       },
+       "F": {
+        "status": "clean",
+        "evidence": "No finding in the supplied files."
+       },
+       "G": {
+        "status": "clean",
+        "evidence": "No finding in the supplied files."
+       }
+      },
+      "findings": []
+     }
+    },
+    "effective_config": null,
+    "base_sha": "1111111111111111111111111111111111111111",
+    "ended_at": "2026-12-20T10:10:00Z",
+    "created_at": "2026-12-20T10:00:05Z",
+    "updated_at": "2026-12-20T10:10:00Z"
+   }
+  },
+  {
+   "kind": "task",
+   "data": {
+    "id": "018f3c2a-0000-7000-8000-0000000f0003",
+    "nickname": "no-evidence-task",
+    "prompt": "Task no-evidence-task",
+    "workspace": "/srv/apps/orchard",
+    "test_path": "tests/Feature/GreetingTest.php",
+    "test_digest": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+    "allow_test_edits": false,
+    "status": "failed",
+    "worker_id": null,
+    "claimed_at": null,
+    "lease_expires_at": null,
+    "heartbeat_at": null,
+    "attempt_number": 1,
+    "source": null,
+    "workspace_id": null,
+    "base_sha": "1111111111111111111111111111111111111111",
+    "ticket": null,
+    "created_at": "2026-12-20T09:00:00Z",
+    "updated_at": "2026-12-20T10:03:00Z"
+   }
+  },
+  {
+   "kind": "run",
+   "data": {
+    "id": "018f3c2a-0000-7000-8000-0000001f0003",
+    "task_id": "018f3c2a-0000-7000-8000-0000000f0003",
+    "prompt": "p",
+    "workspace": "/srv/apps/orchard",
+    "status": "failed",
+    "report": {
+     "error": "GENERATION_FAILED: The model returned no change.",
+     "verification_outcomes": {
+      "pest": {
+       "state": "NOT_RUN",
+       "policy": "required"
+      },
+      "tarpit": {
+       "state": "NOT_RUN",
+       "policy": "required"
+      }
+     }
+    },
+    "effective_config": null,
+    "base_sha": "1111111111111111111111111111111111111111",
+    "ended_at": "2026-12-20T10:10:00Z",
+    "created_at": "2026-12-20T10:00:05Z",
+    "updated_at": "2026-12-20T10:10:00Z"
+   }
+  },
+  {
+   "kind": "loop_task",
+   "data": {
+    "run_id": "evi-1-accepted",
+    "directory": "/srv/molly/runs/evi-1-accepted",
+    "model": "qwen3-coder:30b-a3b-q8",
+    "task": {
+     "id": "evi-1-accepted",
+     "title": "Say queued: false",
+     "repo": "../../orchard",
+     "authorized_files": [
+      "src/Actions/QueueTask.php"
+     ],
+     "protected": [
+      "tests/Feature/QueueReplyTest.php"
+     ],
+     "required_tests": [
+      "tests/Feature/QueueReplyTest.php"
+     ],
+     "verification": [
+      {
+       "name": "pest",
+       "command": [
+        "vendor/bin/pest",
+        "tests/Feature/QueueReplyTest.php"
+       ]
+      }
+     ],
+     "test_contract": {
+      "approved_by": "mary",
+      "protected_sha256": {
+       "tests/Feature/QueueReplyTest.php": "7777777777777777777777777777777777777777777777777777777777777777"
+      }
+     }
+    }
+   }
+  },
+  {
+   "kind": "loop_lease",
+   "data": {
+    "run_id": "evi-1-accepted",
+    "process_alive": false,
+    "lease": {
+     "lease_id": "lease:evi-1-accepted:1",
+     "holder": {
+      "pid": 4242,
+      "node": "mac-studio"
+     },
+     "epoch": 1,
+     "acquired_at_ms": 1797757200000,
+     "renewed_at_ms": 1797757300000,
+     "ttl_ms": 60000,
+     "released": true
+    }
+   }
+  },
+  {
+   "kind": "loop_task",
+   "data": {
+    "run_id": "evi-2-returned",
+    "directory": "/srv/molly/runs/evi-2-returned",
+    "model": "qwen3-coder:30b-a3b-q8",
+    "task": {
+     "id": "evi-2-returned",
+     "title": "Statement sent back",
+     "repo": "../../orchard",
+     "authorized_files": [
+      "src/Actions/QueueTask.php"
+     ],
+     "protected": [
+      "tests/Feature/QueueReplyTest.php"
+     ],
+     "required_tests": [
+      "tests/Feature/QueueReplyTest.php"
+     ],
+     "verification": [
+      {
+       "name": "pest",
+       "command": [
+        "vendor/bin/pest",
+        "tests/Feature/QueueReplyTest.php"
+       ]
+      }
+     ],
+     "test_contract": {
+      "approved_by": "mary",
+      "protected_sha256": {
+       "tests/Feature/QueueReplyTest.php": "7777777777777777777777777777777777777777777777777777777777777777"
+      }
+     }
+    }
+   }
+  },
+  {
+   "kind": "loop_lease",
+   "data": {
+    "run_id": "evi-2-returned",
+    "process_alive": false,
+    "lease": {
+     "lease_id": "lease:evi-2-returned:1",
+     "holder": {
+      "pid": 4242,
+      "node": "mac-studio"
+     },
+     "epoch": 1,
+     "acquired_at_ms": 1797757200000,
+     "renewed_at_ms": 1797757300000,
+     "ttl_ms": 60000,
+     "released": true
+    }
+   }
+  },
+  {
+   "kind": "loop_task",
+   "data": {
+    "run_id": "evi-3-refused",
+    "directory": "/srv/molly/runs/evi-3-refused",
+    "model": "qwen3-coder:30b-a3b-q8",
+    "task": {
+     "id": "evi-3-refused",
+     "title": "Evidence refused",
+     "repo": "../../orchard",
+     "authorized_files": [
+      "src/Actions/QueueTask.php"
+     ],
+     "protected": [
+      "tests/Feature/QueueReplyTest.php"
+     ],
+     "required_tests": [
+      "tests/Feature/QueueReplyTest.php"
+     ],
+     "verification": [
+      {
+       "name": "pest",
+       "command": [
+        "vendor/bin/pest",
+        "tests/Feature/QueueReplyTest.php"
+       ]
+      }
+     ],
+     "test_contract": {
+      "approved_by": "mary",
+      "protected_sha256": {
+       "tests/Feature/QueueReplyTest.php": "7777777777777777777777777777777777777777777777777777777777777777"
+      }
+     }
+    }
+   }
+  },
+  {
+   "kind": "loop_lease",
+   "data": {
+    "run_id": "evi-3-refused",
+    "process_alive": false,
+    "lease": {
+     "lease_id": "lease:evi-3-refused:1",
+     "holder": {
+      "pid": 4242,
+      "node": "mac-studio"
+     },
+     "epoch": 1,
+     "acquired_at_ms": 1797757200000,
+     "renewed_at_ms": 1797757300000,
+     "ttl_ms": 60000,
+     "released": true
+    }
+   }
+  },
+  {
+   "kind": "loop_task",
+   "data": {
+    "run_id": "evi-4-changed",
+    "directory": "/srv/molly/runs/evi-4-changed",
+    "model": "qwen3-coder:30b-a3b-q8",
+    "task": {
+     "id": "evi-4-changed",
+     "title": "Records changed afterwards",
+     "repo": "../../orchard",
+     "authorized_files": [
+      "src/Actions/QueueTask.php"
+     ],
+     "protected": [
+      "tests/Feature/QueueReplyTest.php"
+     ],
+     "required_tests": [
+      "tests/Feature/QueueReplyTest.php"
+     ],
+     "verification": [
+      {
+       "name": "pest",
+       "command": [
+        "vendor/bin/pest",
+        "tests/Feature/QueueReplyTest.php"
+       ]
+      }
+     ],
+     "test_contract": {
+      "approved_by": "mary",
+      "protected_sha256": {
+       "tests/Feature/QueueReplyTest.php": "7777777777777777777777777777777777777777777777777777777777777777"
+      }
+     }
+    }
+   }
+  },
+  {
+   "kind": "loop_lease",
+   "data": {
+    "run_id": "evi-4-changed",
+    "process_alive": false,
+    "lease": {
+     "lease_id": "lease:evi-4-changed:1",
+     "holder": {
+      "pid": 4242,
+      "node": "mac-studio"
+     },
+     "epoch": 1,
+     "acquired_at_ms": 1797757200000,
+     "renewed_at_ms": 1797757300000,
+     "ttl_ms": 60000,
+     "released": true
+    }
+   }
+  },
+  {
+   "kind": "loop_task",
+   "data": {
+    "run_id": "evi-5-bare",
+    "directory": "/srv/molly/runs/evi-5-bare",
+    "model": "qwen3-coder:30b-a3b-q8",
+    "task": {
+     "id": "evi-5-bare",
+     "title": "No loop records and no pack",
+     "repo": "../../orchard",
+     "authorized_files": [
+      "src/Actions/QueueTask.php"
+     ],
+     "protected": [],
+     "required_tests": [
+      "tests/Feature/QueueReplyTest.php"
+     ],
+     "verification": [],
+     "test_contract": null
+    }
+   }
+  },
+  {
+   "kind": "loop_lease",
+   "data": {
+    "run_id": "evi-5-bare",
+    "process_alive": false,
+    "lease": {
+     "lease_id": "lease:evi-5-bare:1",
+     "holder": {
+      "pid": 4242,
+      "node": "mac-studio"
+     },
+     "epoch": 1,
+     "acquired_at_ms": 1797757200000,
+     "renewed_at_ms": 1797757300000,
+     "ttl_ms": 60000,
+     "released": true
+    }
+   }
+  }
+ ],
+ "journals": {
+  "evi-1-accepted": [
+   {
+    "phase": "lease_acquired",
+    "holder": {
+     "pid": 4242,
+     "node": "mac-studio"
+    },
+    "ttl_ms": 60000,
+    "at_ms": 1797757200000
+   },
+   {
+    "phase": "started",
+    "task_sha256": "1111111111111111111111111111111111111111111111111111111111111111",
+    "workflow_sha256": "2222222222222222222222222222222222222222222222222222222222222222",
+    "at_ms": 1797757200100
+   },
+   {
+    "phase": "base_frozen",
+    "base": "2222222222222222222222222222222222222222",
+    "left_out": [],
+    "at_ms": 1797757201000
+   },
+   {
+    "phase": "loop_bound",
+    "change": "7777777777777777777777777777777777777777777777777777777777777777",
+    "loop_sha256": "@loop",
+    "statement_sha256": "9999999999999999999999999999999999999999999999999999999999999999",
+    "inventory_sha256": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+    "at_ms": 1797757201500
+   },
+   {
+    "phase": "evidence_pack_frozen",
+    "file": "work/evidence-pack-e1.v2.json",
+    "schema": "molly.evidence_pack.v2",
+    "pack_sha256": "3333333333333333333333333333333333333333333333333333333333333333",
+    "canonical_bytes_sha256": "@pack",
+    "policy_sha256": "5555555555555555555555555555555555555555555555555555555555555555",
+    "base": "2222222222222222222222222222222222222222",
+    "source_revision": "2222222222222222222222222222222222222222",
+    "workspace_id": "orchard",
+    "task_id": "t",
+    "manifest_digests": {},
+    "items": 3,
+    "omissions": 1,
+    "blockers": 0,
+    "at_ms": 1797757201600
+   },
+   {
+    "phase": "test_locked",
+    "at_ms": 1797757201700
+   },
+   {
+    "phase": "result",
+    "command": "tarpit_baseline",
+    "inputs": {},
+    "result": {
+     "receipt_sha256": "4444444444444444444444444444444444444444444444444444444444444444"
+    },
+    "result_sha256": "ffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffff",
+    "at_ms": 1797757201800
+   },
+   {
+    "phase": "intent",
+    "command": "tarpit_delta",
+    "inputs": {
+     "attempt": 1,
+     "diff_sha256": "cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc"
+    },
+    "at_ms": 1797757201810
+   },
+   {
+    "phase": "result",
+    "command": "tarpit_delta",
+    "inputs": {
+     "attempt": 1,
+     "diff_sha256": "cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc"
+    },
+    "result": {
+     "review": {
+      "checks": {
+       "A": {
+        "status": "clean",
+        "evidence": "No finding in the supplied files."
+       },
+       "B": {
+        "status": "clean",
+        "evidence": "No finding in the supplied files."
+       },
+       "C": {
+        "status": "clean",
+        "evidence": "No finding in the supplied files."
+       },
+       "D": {
+        "status": "clean",
+        "evidence": "No finding in the supplied files."
+       },
+       "E": {
+        "status": "clean",
+        "evidence": "No finding in the supplied files."
+       },
+       "F": {
+        "status": "clean",
+        "evidence": "No finding in the supplied files."
+       },
+       "G": {
+        "status": "clean",
+        "evidence": "No finding in the supplied files."
+       }
+      },
+      "findings": []
+     }
+    },
+    "result_sha256": "6666666666666666666666666666666666666666666666666666666666666666",
+    "at_ms": 1797757201820
+   },
+   {
+    "phase": "intent",
+    "command": "verify",
+    "inputs": {
+     "attempt": 1,
+     "diff_sha256": "cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc"
+    },
+    "at_ms": 1797757202000
+   },
+   {
+    "phase": "result",
+    "command": "verify",
+    "inputs": {
+     "attempt": 1,
+     "diff_sha256": "cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc"
+    },
+    "result": {
+     "verdict": {
+      "outcome": "PASS",
+      "blockers": [],
+      "uncertainty": [
+       "pass_means: the test programs reported success for the required tests on this candidate."
+      ],
+      "checks": [],
+      "commands": [
+       {
+        "cmd": [
+         "vendor/bin/pest",
+         "tests/Feature/QueueReplyTest.php"
+        ],
+        "exit_code": 0,
+        "timed_out": false
+       }
+      ]
+     }
+    },
+    "result_sha256": "dddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddd",
+    "at_ms": 1797757252000
+   },
+   {
+    "phase": "result",
+    "command": "conclude",
+    "inputs": {},
+    "result": {
+     "verdict": "PASS",
+     "attempts": 1
+    },
+    "result_sha256": "eeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee",
+    "at_ms": 1797757290000
+   }
+  ],
+  "evi-2-returned": [
+   {
+    "phase": "lease_acquired",
+    "holder": {
+     "pid": 4242,
+     "node": "mac-studio"
+    },
+    "ttl_ms": 60000,
+    "at_ms": 1797753600000
+   },
+   {
+    "phase": "started",
+    "task_sha256": "1111111111111111111111111111111111111111111111111111111111111111",
+    "workflow_sha256": "2222222222222222222222222222222222222222222222222222222222222222",
+    "at_ms": 1797753600100
+   },
+   {
+    "phase": "base_frozen",
+    "base": "2222222222222222222222222222222222222222",
+    "left_out": [],
+    "at_ms": 1797753601000
+   },
+   {
+    "phase": "intent",
+    "command": "verify",
+    "inputs": {
+     "attempt": 1,
+     "diff_sha256": "cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc"
+    },
+    "at_ms": 1797753602000
+   },
+   {
+    "phase": "result",
+    "command": "verify",
+    "inputs": {
+     "attempt": 1,
+     "diff_sha256": "cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc"
+    },
+    "result": {
+     "verdict": {
+      "outcome": "FAIL",
+      "blockers": [
+       "test_failed: QueueReplyTest saw the token sk-ant-api03-ABCDEFGHIJKLMNOPQRSTUVWXYZ012345 in the reply"
+      ],
+      "uncertainty": [],
+      "checks": [],
+      "commands": [
+       {
+        "cmd": [
+         "vendor/bin/pest",
+         "tests/Feature/QueueReplyTest.php"
+        ],
+        "exit_code": 1,
+        "timed_out": false
+       }
+      ]
+     }
+    },
+    "result_sha256": "dddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddd",
+    "at_ms": 1797753652000
+   },
+   {
+    "phase": "result",
+    "command": "conclude",
+    "inputs": {},
+    "result": {
+     "verdict": "FAIL",
+     "attempts": 1
+    },
+    "result_sha256": "eeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee",
+    "at_ms": 1797753690000
+   }
+  ],
+  "evi-3-refused": [
+   {
+    "phase": "lease_acquired",
+    "holder": {
+     "pid": 4242,
+     "node": "mac-studio"
+    },
+    "ttl_ms": 60000,
+    "at_ms": 1797750000000
+   },
+   {
+    "phase": "started",
+    "task_sha256": "1111111111111111111111111111111111111111111111111111111111111111",
+    "workflow_sha256": "2222222222222222222222222222222222222222222222222222222222222222",
+    "at_ms": 1797750000100
+   },
+   {
+    "phase": "base_frozen",
+    "base": "2222222222222222222222222222222222222222",
+    "left_out": [],
+    "at_ms": 1797750001000
+   },
+   {
+    "phase": "loop_bound",
+    "change": "7777777777777777777777777777777777777777777777777777777777777777",
+    "loop_sha256": "@loop",
+    "statement_sha256": "9999999999999999999999999999999999999999999999999999999999999999",
+    "inventory_sha256": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+    "at_ms": 1797750001500
+   },
+   {
+    "phase": "evidence_pack_frozen",
+    "file": "work/evidence-pack-e1.v2.json",
+    "schema": "molly.evidence_pack.v2",
+    "pack_sha256": "3333333333333333333333333333333333333333333333333333333333333333",
+    "canonical_bytes_sha256": "@pack",
+    "policy_sha256": "5555555555555555555555555555555555555555555555555555555555555555",
+    "base": "2222222222222222222222222222222222222222",
+    "source_revision": "2222222222222222222222222222222222222222",
+    "workspace_id": "orchard",
+    "task_id": "t",
+    "manifest_digests": {},
+    "items": 0,
+    "omissions": 1,
+    "blockers": 1,
+    "at_ms": 1797750001600
+   },
+   {
+    "phase": "result",
+    "command": "conclude",
+    "inputs": {},
+    "result": {
+     "verdict": "NOT_RUN",
+     "attempts": 1
+    },
+    "result_sha256": "eeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee",
+    "at_ms": 1797750005000
+   }
+  ],
+  "evi-4-changed": [
+   {
+    "phase": "lease_acquired",
+    "holder": {
+     "pid": 4242,
+     "node": "mac-studio"
+    },
+    "ttl_ms": 60000,
+    "at_ms": 1797746400000
+   },
+   {
+    "phase": "started",
+    "task_sha256": "1111111111111111111111111111111111111111111111111111111111111111",
+    "workflow_sha256": "2222222222222222222222222222222222222222222222222222222222222222",
+    "at_ms": 1797746400100
+   },
+   {
+    "phase": "base_frozen",
+    "base": "2222222222222222222222222222222222222222",
+    "left_out": [],
+    "at_ms": 1797746401000
+   },
+   {
+    "phase": "loop_bound",
+    "change": "7777777777777777777777777777777777777777777777777777777777777777",
+    "loop_sha256": "0000000000000000000000000000000000000000000000000000000000000000",
+    "statement_sha256": "9999999999999999999999999999999999999999999999999999999999999999",
+    "inventory_sha256": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+    "at_ms": 1797746401500
+   },
+   {
+    "phase": "evidence_pack_frozen",
+    "file": "work/evidence-pack-e1.v2.json",
+    "schema": "molly.evidence_pack.v2",
+    "pack_sha256": "3333333333333333333333333333333333333333333333333333333333333333",
+    "canonical_bytes_sha256": "0000000000000000000000000000000000000000000000000000000000000000",
+    "policy_sha256": "5555555555555555555555555555555555555555555555555555555555555555",
+    "base": "2222222222222222222222222222222222222222",
+    "source_revision": "2222222222222222222222222222222222222222",
+    "workspace_id": "orchard",
+    "task_id": "t",
+    "manifest_digests": {},
+    "items": 2,
+    "omissions": 0,
+    "blockers": 0,
+    "at_ms": 1797746401600
+   },
+   {
+    "phase": "intent",
+    "command": "verify",
+    "inputs": {
+     "attempt": 1,
+     "diff_sha256": "cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc"
+    },
+    "at_ms": 1797746402000
+   },
+   {
+    "phase": "result",
+    "command": "verify",
+    "inputs": {
+     "attempt": 1,
+     "diff_sha256": "cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc"
+    },
+    "result": {
+     "verdict": {
+      "outcome": "PASS",
+      "blockers": [],
+      "uncertainty": [
+       "pass_means: the test programs reported success for the required tests on this candidate."
+      ],
+      "checks": [],
+      "commands": [
+       {
+        "cmd": [
+         "vendor/bin/pest",
+         "tests/Feature/QueueReplyTest.php"
+        ],
+        "exit_code": 0,
+        "timed_out": false
+       }
+      ]
+     }
+    },
+    "result_sha256": "dddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddd",
+    "at_ms": 1797746452000
+   },
+   {
+    "phase": "result",
+    "command": "conclude",
+    "inputs": {},
+    "result": {
+     "verdict": "PASS",
+     "attempts": 1
+    },
+    "result_sha256": "eeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee",
+    "at_ms": 1797746490000
+   }
+  ],
+  "evi-5-bare": [
+   {
+    "phase": "lease_acquired",
+    "holder": {
+     "pid": 4242,
+     "node": "mac-studio"
+    },
+    "ttl_ms": 60000,
+    "at_ms": 1797742800000
+   },
+   {
+    "phase": "started",
+    "task_sha256": "1111111111111111111111111111111111111111111111111111111111111111",
+    "workflow_sha256": "2222222222222222222222222222222222222222222222222222222222222222",
+    "at_ms": 1797742800100
+   },
+   {
+    "phase": "base_frozen",
+    "base": "2222222222222222222222222222222222222222",
+    "left_out": [],
+    "at_ms": 1797742801000
+   },
+   {
+    "phase": "result",
+    "command": "conclude",
+    "inputs": {},
+    "result": {
+     "verdict": "NOT_RUN",
+     "attempts": 1
+    },
+    "result_sha256": "eeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee",
+    "at_ms": 1797742805000
+   }
+  ]
+ },
+ "documents": {
+  "evi-1-accepted": {
+   "loop.json": {
+    "run": {
+     "schema_version": "loop-run.v1",
+     "change": {
+      "schema_version": "loop-change.v1",
+      "id": "7777777777777777777777777777777777777777777777777777777777777777",
+      "source": "other",
+      "source_id": "note-1",
+      "signal": "An agent is told queued: true."
+     },
+     "entries": [
+      {
+       "entry": "handoff",
+       "record": {
+        "step": "hypothesis",
+        "motive": "Agents repeat a start."
+       }
+      },
+      {
+       "entry": "handoff",
+       "record": {
+        "step": "evidence",
+        "outcome": "reproduced"
+       }
+      },
+      {
+       "entry": "handoff",
+       "record": {
+        "step": "statement",
+        "problem": "The reply says queued: true."
+       }
+      },
+      {
+       "entry": "handoff",
+       "record": {
+        "step": "inventory",
+        "items": [
+         {
+          "story": "s1",
+          "test": "tests/Feature/QueueReplyTest.php"
+         }
+        ]
+       }
+      },
+      {
+       "entry": "not_needed",
+       "from": "drafts",
+       "about": "7777777777777777777777777777777777777777777777777777777777777777",
+       "reason": "No documentation names the reply."
+      },
+      {
+       "entry": "blocked",
+       "from": "publish",
+       "about": "7777777777777777777777777777777777777777777777777777777777777777",
+       "question": {
+        "id": "q1",
+        "text": "Who publishes the note? The key sk-ant-api03-ABCDEFGHIJKLMNOPQRSTUVWXYZ012345 was pasted here.",
+        "owner": "mary",
+        "affects_plan": false
+       }
+      }
+     ]
+    },
+    "texts": {
+     "base": [],
+     "fixed": []
+    }
+   },
+   "loop-result.json": {
+    "schema_version": "loop-result.v1",
+    "run_id": "evi-1-accepted",
+    "verdict": "PASS",
+    "loop_sha256": "@loop",
+    "change": "7777777777777777777777777777777777777777777777777777777777777777",
+    "next": {
+     "action": "run",
+     "step": "system_check",
+     "reason": {
+      "why": "in_order"
+     }
+    },
+    "may_act": true,
+    "open_questions": [
+     {
+      "id": "q1",
+      "text": "Who publishes the note?",
+      "owner": "mary",
+      "affects_plan": false
+     }
+    ],
+    "entry": {
+     "entry": "handoff",
+     "record": {
+      "step": "fix",
+      "diff": "diff --git a/src/Actions/QueueTask.php b/src/Actions/QueueTask.php",
+      "files": [
+       "src/Actions/QueueTask.php"
+      ]
+     }
+    },
+    "missing": [
+     {
+      "field": "captures",
+      "why": "The captures from after the change are the caller's to add."
+     }
+    ]
+   }
+  },
+  "evi-2-returned": {
+   "loop.json": {
+    "run": {
+     "schema_version": "loop-run.v1",
+     "change": {
+      "id": "7777777777777777777777777777777777777777777777777777777777777777"
+     },
+     "entries": [
+      {
+       "entry": "handoff",
+       "record": {
+        "step": "hypothesis",
+        "motive": "m"
+       }
+      },
+      {
+       "entry": "handoff",
+       "record": {
+        "step": "evidence",
+        "outcome": "reproduced"
+       }
+      },
+      {
+       "entry": "handoff",
+       "record": {
+        "step": "statement",
+        "problem": "p"
+       }
+      },
+      {
+       "entry": "handoff",
+       "record": {
+        "step": "inventory",
+        "items": []
+       }
+      },
+      {
+       "entry": "challenge",
+       "from": "fix",
+       "about": "@digest:2",
+       "reason": "The statement names two problems.",
+       "citations": []
+      },
+      {
+       "entry": "stopped",
+       "from": "fix",
+       "cause": "out_of_budget",
+       "known": "FAIL after 2 attempts."
+      }
+     ]
+    },
+    "texts": {}
+   },
+   "loop-result.json": {
+    "schema_version": "loop-result.v1",
+    "run_id": "evi-2-returned",
+    "verdict": "FAIL",
+    "loop_sha256": "@loop",
+    "next": {
+     "action": "run",
+     "step": "statement",
+     "reason": {
+      "why": "returned"
+     }
+    },
+    "may_act": false,
+    "open_questions": [],
+    "missing": []
+   }
+  },
+  "evi-3-refused": {
+   "loop.json": {
+    "run": {
+     "schema_version": "loop-run.v1",
+     "change": {
+      "id": "7777777777777777777777777777777777777777777777777777777777777777"
+     },
+     "entries": [
+      {
+       "entry": "handoff",
+       "record": {
+        "step": "hypothesis",
+        "motive": "m"
+       }
+      },
+      {
+       "entry": "handoff",
+       "record": {
+        "step": "evidence",
+        "outcome": "reproduced"
+       }
+      }
+     ]
+    },
+    "texts": {}
+   },
+   "loop-result.json": {
+    "schema_version": "loop-result.v1",
+    "run_id": "evi-3-refused",
+    "verdict": "NOT_RUN",
+    "loop_sha256": "@loop",
+    "next": {
+     "action": "run",
+     "step": "evidence",
+     "reason": {
+      "why": "refused",
+      "by": "statement",
+      "missing": [
+       {
+        "field": "control",
+        "why": "The control did not pass every time."
+       }
+      ]
+     }
+    },
+    "may_act": false,
+    "open_questions": [],
+    "missing": []
+   }
+  },
+  "evi-4-changed": {
+   "loop.json": {
+    "run": {
+     "schema_version": "loop-run.v1",
+     "change": {
+      "id": "7777777777777777777777777777777777777777777777777777777777777777"
+     },
+     "entries": [
+      {
+       "entry": "handoff",
+       "record": {
+        "step": "hypothesis",
+        "motive": "m"
+       }
+      },
+      {
+       "entry": "handoff",
+       "record": {
+        "step": "evidence",
+        "outcome": "reproduced"
+       }
+      }
+     ]
+    },
+    "texts": {}
+   },
+   "loop-result.json": {
+    "schema_version": "loop-result.v1",
+    "run_id": "evi-4-changed",
+    "verdict": "PASS",
+    "loop_sha256": "@loop",
+    "next": {
+     "action": "run",
+     "step": "statement",
+     "reason": {
+      "why": "in_order"
+     }
+    },
+    "may_act": true,
+    "open_questions": [],
+    "missing": []
+   }
+  }
+ },
+ "packs": {
+  "evi-1-accepted": {
+   "schema": "molly.evidence_pack.v2",
+   "mode": "three_graph",
+   "scope": {
+    "workspace_id": "orchard",
+    "task_id": "t"
+   },
+   "sources": {
+    "framework": {
+     "status": "available",
+     "manifest_sha256": "1111111111111111111111111111111111111111111111111111111111111111",
+     "package_version": "v12.4.0",
+     "docs_revision": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+     "compatibility": "exact"
+    },
+    "application": {
+     "status": "available",
+     "manifest_sha256": "2222222222222222222222222222222222222222222222222222222222222222",
+     "revision": "2222222222222222222222222222222222222222"
+    },
+    "work": {
+     "status": "stale",
+     "manifest_sha256": null
+    },
+    "registered": [
+     {
+      "name": "laravel-beyond-crud",
+      "namespace": "registered",
+      "status": "available",
+      "digest": "4444444444444444444444444444444444444444444444444444444444444444"
+     }
+    ]
+   },
+   "budget": {
+    "max_context_tokens": 6000,
+    "estimated_tokens": 4100,
+    "estimator": "chars_div_4.v1",
+    "provider_tokens": null
+   },
+   "items": [
+    {
+     "id": "framework:queues#dispatching",
+     "namespace": "framework",
+     "kind": "document",
+     "mandatory": true,
+     "source": {
+      "id": "framework:queues#dispatching",
+      "revision": "2222222222222222222222222222222222222222",
+      "span": "1-40",
+      "sha256": "5555555555555555555555555555555555555555555555555555555555555555"
+     },
+     "selection_reason": "The task names a queued job.",
+     "content": "..."
+    },
+    {
+     "id": "application:App\\Actions\\QueueTask",
+     "namespace": "application",
+     "kind": "reusable_structure",
+     "mandatory": false,
+     "source": {
+      "id": "application:App\\Actions\\QueueTask",
+      "revision": "2222222222222222222222222222222222222222",
+      "span": "1-40",
+      "sha256": "5555555555555555555555555555555555555555555555555555555555555555"
+     },
+     "selection_reason": "The task changes this action.",
+     "content": "..."
+    },
+    {
+     "id": "registered:laravel-beyond-crud#actions",
+     "namespace": "registered",
+     "kind": "document",
+     "mandatory": false,
+     "source": {
+      "id": "registered:laravel-beyond-crud#actions",
+      "revision": "2222222222222222222222222222222222222222",
+      "span": "1-40",
+      "sha256": "5555555555555555555555555555555555555555555555555555555555555555"
+     },
+     "selection_reason": "The plan names an action.",
+     "content": "..."
+    }
+   ],
+   "omissions": [
+    {
+     "id": "work:run:orc-9",
+     "namespace": "work",
+     "reason": "over_budget",
+     "estimated_tokens": 900,
+     "referent": "run:orc-9"
+    }
+   ],
+   "blockers": [],
+   "pack_sha256": "3333333333333333333333333333333333333333333333333333333333333333"
+  },
+  "evi-3-refused": {
+   "schema": "molly.evidence_pack.v2",
+   "mode": "three_graph",
+   "scope": {
+    "workspace_id": "orchard",
+    "task_id": "t"
+   },
+   "sources": {
+    "framework": {
+     "status": "missing",
+     "manifest_sha256": null,
+     "package_version": null,
+     "docs_revision": null,
+     "compatibility": "unknown"
+    },
+    "application": {
+     "status": "available",
+     "manifest_sha256": "2222222222222222222222222222222222222222222222222222222222222222",
+     "revision": "2222222222222222222222222222222222222222"
+    },
+    "work": {
+     "status": "stale",
+     "manifest_sha256": null
+    },
+    "registered": [
+     {
+      "name": "laravel-beyond-crud",
+      "namespace": "registered",
+      "status": "available",
+      "digest": "4444444444444444444444444444444444444444444444444444444444444444"
+     }
+    ]
+   },
+   "budget": {
+    "max_context_tokens": 6000,
+    "estimated_tokens": 4100,
+    "estimator": "chars_div_4.v1",
+    "provider_tokens": null
+   },
+   "items": [],
+   "omissions": [
+    {
+     "id": "framework:laravel/framework",
+     "namespace": "framework",
+     "reason": "No documents are indexed for laravel/framework v12.4.0 of composer.lock.",
+     "estimated_tokens": 0,
+     "referent": "laravel/framework v12.4.0"
+    }
+   ],
+   "blockers": [
+    {
+     "code": "framework_docs_missing",
+     "namespace": "framework",
+     "status": "missing",
+     "message": "The framework graph has no documents for the locked version.",
+     "referent": "laravel/framework"
+    }
+   ],
+   "pack_sha256": "3333333333333333333333333333333333333333333333333333333333333333"
+  },
+  "evi-4-changed": {
+   "schema": "molly.evidence_pack.v2",
+   "mode": "three_graph",
+   "scope": {
+    "workspace_id": "orchard",
+    "task_id": "t"
+   },
+   "sources": {
+    "framework": {
+     "status": "available",
+     "manifest_sha256": "1111111111111111111111111111111111111111111111111111111111111111",
+     "package_version": "v12.4.0",
+     "docs_revision": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+     "compatibility": "exact"
+    },
+    "application": {
+     "status": "available",
+     "manifest_sha256": "2222222222222222222222222222222222222222222222222222222222222222",
+     "revision": "2222222222222222222222222222222222222222"
+    },
+    "work": {
+     "status": "stale",
+     "manifest_sha256": null
+    },
+    "registered": [
+     {
+      "name": "laravel-beyond-crud",
+      "namespace": "registered",
+      "status": "available",
+      "digest": "4444444444444444444444444444444444444444444444444444444444444444"
+     }
+    ]
+   },
+   "budget": {
+    "max_context_tokens": 6000,
+    "estimated_tokens": 4100,
+    "estimator": "chars_div_4.v1",
+    "provider_tokens": null
+   },
+   "items": [
+    {
+     "id": "framework:queues",
+     "namespace": "framework",
+     "kind": "document",
+     "mandatory": false,
+     "source": {
+      "id": "framework:queues",
+      "revision": "2222222222222222222222222222222222222222",
+      "span": "1-40",
+      "sha256": "5555555555555555555555555555555555555555555555555555555555555555"
+     },
+     "selection_reason": "r",
+     "content": "..."
+    }
+   ],
+   "omissions": [],
+   "blockers": [],
+   "pack_sha256": "3333333333333333333333333333333333333333333333333333333333333333"
+  }
+ }
+}

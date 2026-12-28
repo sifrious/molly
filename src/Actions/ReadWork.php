@@ -2,6 +2,9 @@
 
 namespace Sifrious\Molly\Actions;
 
+use DateTimeImmutable;
+use DateTimeInterface;
+use Exception;
 use Illuminate\Database\QueryException;
 use Illuminate\Support\Str;
 use RuntimeException;
@@ -78,7 +81,8 @@ class ReadWork
         $runs = $task->runs()->get();
         $run = $runs->last();
         // An expired lease means the worker is gone. The next worker to start records the stop.
-        $lost = $task->status === 'running' && $task->lease_expires_at !== null && $task->lease_expires_at->isPast();
+        $leaseEnds = self::ms($task->getRawOriginal('lease_expires_at'));
+        $lost = $task->status === 'running' && $leaseEnds !== null && $leaseEnds < now()->getTimestampMs();
         $state = $lost ? 'stopped' : (self::TASK_STATES[$task->status] ?? 'failed');
         $phase = is_string($run?->report['phase'] ?? null) ? rtrim($run->report['phase'], '.') : null;
 
@@ -94,8 +98,8 @@ class ReadWork
             'doing' => $state === 'running' ? ($phase ?? 'Starting') : null,
             'attempt' => $runs->count() ?: null,
             'problems' => $lost ? ['The worker stopped renewing this task. Start a worker to recover it.'] : [],
-            'startedAt' => ($task->claimed_at ?? $run?->created_at ?? $task->created_at)?->getTimestampMs(),
-            'endedAt' => $state === 'running' ? null : $task->updated_at?->getTimestampMs(),
+            'startedAt' => self::ms($task->getRawOriginal('claimed_at')) ?? self::ms($run?->getRawOriginal('created_at')) ?? self::ms($task->getRawOriginal('created_at')),
+            'endedAt' => $state === 'running' ? null : self::ms($task->getRawOriginal('updated_at')),
             'events' => array_map($this->event(...), $log->events($task->id)),
         ];
     }
@@ -140,5 +144,22 @@ class ReadWork
             'url' => null,
             'ticket' => $run['ticket'] === null ? null : LinearSnapshot::ticket($run['ticket'], $issues),
         ], $runs);
+    }
+
+    /** A stored time in milliseconds, or null when it is missing or is not a date. */
+    private static function ms(mixed $time): ?int
+    {
+        if ($time instanceof DateTimeInterface) {
+            return (int) $time->format('Uv');
+        }
+        if (! is_string($time) || $time === '') {
+            return null;
+        }
+
+        try {
+            return (int) (new DateTimeImmutable($time))->format('Uv');
+        } catch (Exception) {
+            return null;
+        }
     }
 }
