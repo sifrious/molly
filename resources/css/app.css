@@ -411,6 +411,19 @@ a.stat:hover, button.stat:hover { box-shadow: var(--shadow-card); }
 .factory-legend { margin: 0; display: flex; flex-direction: column; gap: 8px; font-size: 12px; }
 .factory-legend dd { margin: 2px 0 0; color: var(--soft); }
 .factory-links { margin: 0; padding-left: 18px; }
+/* MME-10116: worker marks and motion. The motion is drawn by resources/js/factory-motion.js. */
+.factory-controls { display: flex; flex-wrap: wrap; align-items: start; justify-content: space-between; gap: 8px 16px; }
+.factory-controls .factory-live { flex: 1 1 420px; }
+.factory-controls button[aria-pressed='true'] { font-weight: 600; }
+.factory-mark { display: inline-grid; place-items: center; width: 20px; height: 20px; border-radius: var(--radius-dot); background: var(--mark, var(--teal-mid)); color: var(--night-950); font-size: 11px; font-weight: 600; line-height: 1; flex: none; vertical-align: middle; }
+.factory-mark[data-linked='true'] { box-shadow: 0 0 0 2px var(--plate), 0 0 0 4px var(--mark, var(--teal-mid)); }
+.factory-card header .factory-mark { margin-left: auto; }
+.factory-linked::before { content: '\2192\00a0'; color: var(--muted); }
+.factory-card { position: relative; }
+.factory-traveller { position: fixed; z-index: 50; margin: 0; pointer-events: none; box-shadow: 0 6px 14px rgba(12, 31, 30, 0.35); }
+.factory[data-motion='reduced'] *, .factory[data-motion='reduced'] *::before { animation: none !important; transition: none !important; }
+:root[data-motion='reduced'] .molly-now-dot, :root[data-motion='reduced'] .mw-live-dot { animation: none !important; }
+@media (prefers-reduced-motion: reduce) { .factory *, .factory-traveller { animation: none !important; transition: none !important; } }
 /* MME-10115: the connection of an open page. The sentence says the state; the dot only repeats it. */
 .factory { overflow-anchor: none; }
 .factory-live { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 12px; margin: 0 0 16px; font-size: 12px; }

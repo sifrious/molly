@@ -283,9 +283,15 @@ test('reaches the same board through repeated reconnects', async () => {
     await page.time.advance(backoff(page.connection().failures));
     page.net.last().answer(snapshot(boards[1]));
     await settle();
+    assert.equal(page.connection().via, 'snapshot', 'a reconnect is shown without motion');
     await page.time.advance(5000);
     page.net.last().answer(changes(boards[1], boards[2]));
     await settle();
+    assert.equal(page.connection().via, 'changes');
+    await page.time.advance(5000);
+    page.net.last().answer(unchanged(boards[2]));
+    await settle();
+    assert.equal(page.connection().via, 'changes', 'an unchanged answer keeps how the board arrived');
 
     assert.deepEqual(page.shown(), boards[2]);
     assert.equal(page.net.requests.every((request) => request.url.pathname === '/molly/factory/live'), true, 'only the live URL is read');

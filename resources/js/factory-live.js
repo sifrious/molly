@@ -113,11 +113,13 @@ export function receive(current, answer, { key = 'board', scope } = {}) {
  * network. `onChange` gets `{ value, connection }` after every change.
  *
  * connection.status is `live`, `stale` (no answer for staleAfter), `disconnected` (the last read
- * failed), `paused` (the tab is hidden), `offline` (the browser says so) or `reload`.
+ * failed), `gone` (the server no longer has it), `paused` (the tab is hidden), `offline` (the
+ * browser says so) or `reload`. connection.via says whether the value shown last came as
+ * `changes` or as a `snapshot`.
  */
 export function createLive({ value, url, fetch, timers, now, onChange, key = 'board', scope, limits = LIMITS }) {
     let current = value;
-    let connection = { status: 'live', failures: 0, lastOk: now(), reason: null, nextAt: null };
+    let connection = { status: 'live', failures: 0, lastOk: now(), reason: null, nextAt: null, via: null };
     let issued = 0;
     let inflight = null;
     let timer = null;
@@ -217,7 +219,9 @@ export function createLive({ value, url, fetch, timers, now, onChange, key = 'bo
             return;
         }
         wantSnapshot = result.outcome === 'snapshot';
-        set({ status: 'live', failures: 0, lastOk: now(), reason: result.reason });
+        // How the value shown last arrived: the page animates changes, and shows a snapshot as it is.
+        const via = result.outcome === 'applied' ? (answer.status === 'changes' ? 'changes' : 'snapshot') : connection.via;
+        set({ status: 'live', failures: 0, lastOk: now(), reason: result.reason, via });
         watchStale();
         schedule(wantSnapshot ? 0 : limits.interval);
         emit();
@@ -302,7 +306,7 @@ export function cardUrl(base, card, snapshot) {
  * and `refresh`.
  */
 export function useLive(initial, { url, key, scope, before = () => {} }) {
-    const [state, setState] = useState(() => ({ value: initial, connection: { status: 'live', failures: 0, lastOk: Date.now(), reason: null, nextAt: null } }));
+    const [state, setState] = useState(() => ({ value: initial, connection: { status: 'live', failures: 0, lastOk: Date.now(), reason: null, nextAt: null, via: null } }));
     const live = useRef(null);
     const shown = useRef(initial);
     const identity = `${initial.revision.instance}|${scope ?? ''}|${initial.liveUrl}`;
