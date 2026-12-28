@@ -65,6 +65,7 @@ Route::middleware(['web', LocalUi::class])->prefix(config('molly.ui.prefix', 'mo
     Route::middleware(HandleInertiaRequests::class)->group(function (): void {
         Route::get('/needs-you', [NeedsYouController::class, 'index'])->name('needs-you');
         Route::post('/needs-you', [NeedsYouController::class, 'decide'])->name('needs-you.decide');
+        Route::post('/needs-you/approvals', [NeedsYouController::class, 'approve'])->name('needs-you.approvals');
         Route::get('/needs-you/{kind}/{id}', [NeedsYouController::class, 'show'])->whereIn('kind', ['run', 'task', 'plan', 'ticket'])->name('needs-you.show');
         Route::post('/needs-you/{kind}/{id}', [NeedsYouController::class, 'resolve'])->whereIn('kind', ['task', 'plan'])->name('needs-you.resolve');
         Route::get('/status', [StatusController::class, 'show'])->name('status');

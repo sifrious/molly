@@ -3,6 +3,7 @@ import { Link } from '@inertiajs/react';
 import { Plate, Problem } from './ui';
 import { elapsed, FROM_BOARD, StateChip, time } from './factory';
 import { accent } from './factory-motion';
+import { ReviewQueue } from './factory-review';
 
 /**
  * The lanes, the other states and the roster of the Factory board. It shows what the board it is
@@ -11,7 +12,7 @@ import { accent } from './factory-motion';
  * every worker mark names its worker, so the board can be animated between two readings without a
  * stale copy left behind.
  */
-export function Board({ factory, lane, setLane, other, setOther, reduced = false, said = '', ref }) {
+export function Board({ factory, lane, setLane, other, setOther, reduced = false, said = '', onAnswered, ref }) {
     const lanes = factory.states.filter((state) => state.lane);
     const others = factory.states.filter((state) => ! state.lane);
     const shownOther = others.find((state) => state.id === other) ?? others[0];
@@ -41,7 +42,8 @@ export function Board({ factory, lane, setLane, other, setOther, reduced = false
                 </section>
             </div>
 
-            <aside className="factory-side" aria-label="Capacity">
+            <aside className="factory-side" aria-label="Approvals and capacity">
+                <ReviewQueue factory={factory} onAnswered={onAnswered} />
                 <Plate title="Capacity" rainbow>
                     <ul className="records">
                         <li><span className="name">Worker slots</span><span className="value"><Fact fact={factory.capacity.slots} /></span></li>
@@ -199,9 +201,11 @@ function Card({ card, worker }) {
             </dl>
             {card.blockers.map((blocker) => <p key={blocker.kind} className="factory-blocker"><span className="chip">{BLOCKERS[blocker.kind]}</span> {blocker.text}</p>)}
             {card.state === 'needs_you' && <p className="factory-blocker"><span className="chip factory-needs_you">Question for you</span> <code>{card.reason}</code></p>}
-            {(card.approval || card.delivered.length > 0 || card.ticketStatus) && (
+            {(card.approval || card.delivered.length > 0 || card.ticketStatus || card.review) && (
                 <p className="factory-marks">
                     {card.approval && <span className={`chip factory-approval-${card.approval}`}>Approval: {card.approval}</span>}
+                    {card.review && <Link className="chip" href={`${card.url}#review`}>{card.review.authority === 'web' ? 'Review here' : card.review.authority === 'terminal' ? 'Approve in a terminal' : 'Cannot be approved now'}<span className="sr"> for {card.title}</span></Link>}
+                    {card.review?.gate?.receipt && <span className="chip">Gate approval on record</span>}
                     {card.delivered.map((kind) => <span key={kind} className="chip">{kind.replace('_', ' ')}</span>)}
                     {card.ticketStatus && <span className="muted">Linear: {card.ticketStatus}</span>}
                 </p>

@@ -14,6 +14,16 @@
         <li><span class="name">Worker</span><span class="value">{{ $card['workerLease']['id'] ?? 'None' }}</span></li>
         <li><span class="name">Approval</span><span class="value">{{ $card['approval'] ?? 'None' }}</span></li>
     </ul>
+    @if($card['review'])
+    <h2 class="label">Review</h2>
+    <ul class="records">
+        <li><span class="name">Candidate</span><span class="value">{{ $card['review']['candidate'] ?? 'Not in the inbox' }}</span></li>
+        <li><span class="name">Run</span><span class="value">{{ $card['review']['runId'] }}</span></li>
+        <li><span class="name">Digest</span><span class="value">{{ $card['review']['digest'] ?? 'Unknown' }}</span></li>
+        @if($card['review']['terminal'] && $card['review']['authority'] !== 'web')<li><span class="name">Run in a terminal</span><span class="value"><code>{{ $card['review']['terminal'] }}</code></span></li>@endif
+        @if($card['review']['inboxUrl'])<li><span class="name">Decide</span><span class="value"><a href="{{ $card['review']['inboxUrl'] }}">Open the inbox item</a></span></li>@endif
+    </ul>
+    @endif
     <h2 class="label">Evidence by digest</h2>
     @if($card['artifacts'] === [])<p class="muted">No evidence is on record.</p>@endif
     <ul class="records">

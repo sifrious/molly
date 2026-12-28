@@ -2,6 +2,7 @@
 
 namespace Sifrious\Molly\Http;
 
+use Illuminate\Http\JsonResponse;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
 use Illuminate\Validation\Rule;
@@ -10,6 +11,7 @@ use Inertia\Inertia;
 use Inertia\Response;
 use RuntimeException;
 use Sifrious\Molly\Actions\AnswerPlan;
+use Sifrious\Molly\Actions\ApproveReviewCandidates;
 use Sifrious\Molly\Actions\ApproveTask;
 use Sifrious\Molly\Actions\LockProtectedTest;
 use Sifrious\Molly\Actions\QueueTask;
@@ -70,6 +72,26 @@ class NeedsYouController
         $what = count($data['items']) === 1 ? '"'.$first['title'].'" is ' : count($data['items']).' items are ';
 
         return redirect($next)->with('status', $what.self::SAID[$data['choice']].'.');
+    }
+
+    /**
+     * Approve the review candidates a person chose on the Factory board. Each one is read again and
+     * answered on its own: accepted, already accepted, stale or refused. The request ID comes back
+     * with the answer, so a page that sends the same request again can tell the answers apart.
+     */
+    public function approve(Request $request, ApproveReviewCandidates $approve): JsonResponse
+    {
+        $data = $request->validate([
+            'request' => ['required', 'string', 'regex:/\A[A-Za-z0-9-]{8,64}\z/'],
+            'items' => ['required', 'array', 'min:1', 'max:'.ApproveReviewCandidates::ITEMS],
+            'items.*.candidate' => ['required', 'string', 'max:300', 'distinct', 'regex:/\A(task|run):[^\/\\\\]+\z/'],
+            'items.*.run' => ['required', 'string', 'max:300'],
+            'items.*.digest' => ['required', 'string', 'regex:/\A[0-9a-f]{64}\z/'],
+            'items.*.workspace' => ['required', 'string', 'max:4096'],
+        ]);
+        $items = array_map(fn (array $item): array => array_intersect_key($item, array_flip(['candidate', 'run', 'digest', 'workspace'])), array_values($data['items']));
+
+        return response()->json(['request' => $data['request'], 'results' => $approve->handle($items)])->header('Cache-Control', 'no-store');
     }
 
     /** Do what the item waits for: approve, lock or retry a task, or answer a plan. */

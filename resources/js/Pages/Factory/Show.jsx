@@ -4,12 +4,15 @@ import { Heading, Page, Plate } from '../../ui';
 import { Digest, elapsed, FROM_BOARD, LiveStatus, moment, StateChip, useSteady } from '../../factory';
 import { cardUrl, useLive } from '../../factory-live';
 import { Evidence, LoopSteps } from '../../factory-evidence';
+import { useMotionSetting } from '../../factory-motion';
+import { ReviewPanel } from '../../factory-review';
 
 export default function FactoryTask({ card: initial }) {
     const root = useRef(null);
     const steady = useRef(() => {});
     const { value: card, connection, refresh } = useLive(initial, { url: cardUrl, key: 'card', before: (next) => steady.current(next) });
     steady.current = useSteady(root, card);
+    useMotionSetting();
     const lease = card.workerLease;
 
     return (
@@ -102,6 +105,8 @@ export default function FactoryTask({ card: initial }) {
                         </table>
                     </div>
                 </section>
+
+                <ReviewPanel card={card} approvalsUrl={card.approvalsUrl} onAnswered={refresh} />
 
                 {card.loop && <LoopSteps loop={card.loop} />}
                 {card.evidence

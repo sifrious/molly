@@ -455,6 +455,26 @@
         "orb_id": null,
         "host": "mac-studio"
       }
+    },
+    {
+      "kind": "gate_log",
+      "data": {
+        "status": "read",
+        "reason": null,
+        "approvals": [
+          {
+            "id": "dec-000002-approval",
+            "runId": "orc-14-reply-shape",
+            "taskId": "orc-14-reply-shape",
+            "at": 1797757900000,
+            "by": "mary",
+            "digest": "cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc",
+            "diffSha256": "dddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddd",
+            "verdictSha256": "eeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee",
+            "withoutPass": false
+          }
+        ]
+      }
     }
   ],
   "journals": {

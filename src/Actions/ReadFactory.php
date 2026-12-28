@@ -99,6 +99,7 @@ class ReadFactory
             'cursor' => $snapshot->cursor,
             'error' => $error,
             'liveUrl' => route('molly.factory.live'),
+            'approvalsUrl' => route('molly.needs-you.approvals'),
         ]);
         foreach ($board['states'] as $index => $state) {
             $board['states'][$index]['cards'] = array_map(fn (array $card): array => [...$card, 'rev' => substr(hash('sha256', FactoryRecord::canonical($card)), 0, 16)], $state['cards']);
@@ -253,6 +254,7 @@ class ReadFactory
             'links' => $this->links($card),
             'observedAt' => $snapshot->observedAt,
             'boardUrl' => route('molly.factory', ['workspace' => $card->workspace]),
+            'approvalsUrl' => route('molly.needs-you.approvals'),
         ];
 
         $redacted = $this->secretsReadable($workspace) ? $this->redactor->value($shown, $workspace) : [];
@@ -323,6 +325,11 @@ class ReadFactory
             'approval' => $card->approval,
             'delivered' => array_column($card->delivery, 'kind'),
             'workerId' => $card->workerKey === null ? null : substr(hash('sha256', $card->workerKey), 0, 12),
+            'review' => $card->review === null ? null : [
+                ...$card->review,
+                // The existing page of the inbox item, where a person rejects, sends back or answers.
+                'inboxUrl' => $card->review['candidate'] === null ? null : route('molly.needs-you.show', [$card->review['kind'], $card->review['kind'] === 'task' ? $card->taskId : $card->review['runId']]),
+            ],
             'problems' => $card->problems,
             'blockers' => $card->blockers,
             'claimable' => $card->claimable,

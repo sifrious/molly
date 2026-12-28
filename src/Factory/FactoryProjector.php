@@ -29,6 +29,10 @@ final class FactoryProjector
         $roster = $this->roster->project($records, $cards, $now);
         $cards = $this->withSchedulerBlockers($cards, $roster['workers'], $roster['holders']);
         array_push($problems, ...$roster['problems']);
+        $gate = $records->ofKind(Kind::GateLog)[0] ?? null;
+        if (($gate['status'] ?? null) === 'refused') {
+            $problems[] = self::problem('gate_log_unverified', 'The molly-gate decisions log failed a check, so no approval from it is shown: '.$gate['reason'].' Run molly-gate audit.');
+        }
 
         $workspaces = [];
         foreach ($cards as $card) {
@@ -215,6 +219,7 @@ final class FactoryProjector
         $ticket = is_string($task['ticket'] ?? null) ? $task['ticket'] : null;
         $claimed = self::ms($task['claimed_at'] ?? null);
         $last = $events === [] ? null : $events[array_key_last($events)];
+        $digest = is_string($task['files_digest'] ?? null) ? $task['files_digest'] : null;
 
         return new FactoryCard(
             key: 'task:'.$workspace.':'.$task['id'],
@@ -266,6 +271,23 @@ final class FactoryProjector
             blockers: $state === FactoryState::TechnicallyBlocked && $last !== null
                 ? [['kind' => 'preflight', 'text' => ($last['payload']['code'] ?? 'COMMAND_FAILED').(is_string($last['payload']['message'] ?? null) ? ': '.$last['payload']['message'] : '')]]
                 : [],
+            // A verified change that waits for approval. The inbox names it task:ID:RUNS, so a new attempt is a new candidate.
+            review: $state === FactoryState::Verified && $approval === 'awaiting' && $run !== null ? [
+                'candidate' => 'task:'.$task['id'].':'.count($runs),
+                'kind' => 'task',
+                'workspace' => $workspace,
+                'runId' => $run['id'],
+                'attempt' => $task['attempt_number'] > 0 ? (int) $task['attempt_number'] : null,
+                'revision' => $run['base_sha'] ?? $task['base_sha'] ?? null,
+                'digest' => $digest,
+                'digestOf' => 'DigestTaskFiles of the files the task may change and its Pest test, as they are now. ApproveTask records this digest.',
+                'diffDigest' => ($report['diff']['status'] ?? null) === 'captured' && is_string($report['diff']['id'] ?? null) ? $report['diff']['id'] : null,
+                'scope' => array_values(array_filter([...(is_array($task['paths'] ?? null) ? $task['paths'] : []), $task['test_path'] ?? null], is_string(...))),
+                'authority' => $digest === null ? 'unavailable' : 'web',
+                'why' => $digest === null ? 'The workspace is gone or a file cannot be read, so nothing can be approved.' : null,
+                'terminal' => 'php artisan molly:approve '.$task['id'].' --approve',
+                'gate' => null,
+            ] : null,
         );
     }
 
@@ -430,10 +452,12 @@ final class FactoryProjector
 
         $decisions = $this->decisions($records);
         $tickets = array_column($records->ofKind(Kind::Ticket), null, 'key');
+        // The latest approval molly-gate recorded for each run, from a log that passed its checks.
+        $approvals = array_column($records->ofKind(Kind::GateLog)[0]['approvals'] ?? [], null, 'runId');
 
         $groups = [];
         foreach (array_keys($tasks + $lines) as $runId) {
-            $run = $this->loopRun((string) $runId, $tasks[$runId] ?? null, $leases[$runId]['lease'] ?? null, $leases[$runId]['process_alive'] ?? null, LoopJournal::read($lines[$runId] ?? []), $documents[$runId] ?? [], $decisions['run:'.$runId] ?? null, $now);
+            $run = $this->loopRun((string) $runId, $tasks[$runId] ?? null, $leases[$runId]['lease'] ?? null, $leases[$runId]['process_alive'] ?? null, LoopJournal::read($lines[$runId] ?? []), $documents[$runId] ?? [], $decisions['run:'.$runId] ?? null, $approvals[$runId] ?? null, $now);
             $groups['loop:'.$run['workspace'].':'.$run['taskId']][] = $run;
         }
 
@@ -455,7 +479,7 @@ final class FactoryProjector
      * @param  array<string, mixed>|null  $decision
      * @return array<string, mixed>
      */
-    private function loopRun(string $id, ?array $saved, ?array $lease, ?bool $processAlive, LoopJournal $journal, array $documents, ?array $decision, int $now): array
+    private function loopRun(string $id, ?array $saved, ?array $lease, ?bool $processAlive, LoopJournal $journal, array $documents, ?array $decision, ?array $gateApproval, int $now): array
     {
         $task = is_array($saved['task'] ?? null) ? $saved['task'] : [];
         $taskId = is_string($task['id'] ?? null) && $task['id'] !== '' ? $task['id'] : $id;
@@ -530,7 +554,76 @@ final class FactoryProjector
             $artifacts[] = ['kind' => 'loop_document', 'ref' => 'loop.json', 'digest' => $bound['loop_sha256'] ?? null, 'revision' => $base];
         }
 
+        $diff = $verified['inputs']['diff_sha256'] ?? null;
+        // The inbox lists a run by the verdict of its run.json. A run folder of molly-core today has none.
+        $listed = in_array($saved['inbox_verdict'] ?? null, ['REVIEW_REQUIRED', 'FAIL'], true);
+        $inbox = $reason === 'review_required' && $listed && ($decision['choice'] ?? null) === null;
+        $gate = [
+            'command' => 'molly-gate approve --task <task.json> --run-id '.$id.' --verdict <evidence>/'.$id.'/verdict.json --evidence <evidence>',
+            'check' => 'molly-gate check --task <task.json> --approval --run-id '.$id,
+            'receipt' => $gateApproval,
+        ];
+
         return [
+            'review' => match (true) {
+                // The inbox asks about a run whose checks could not confirm the change, as run:ID.
+                $inbox => [
+                    'candidate' => 'run:'.$id,
+                    'kind' => 'run',
+                    'workspace' => $workspace,
+                    'runId' => $id,
+                    'attempt' => $journal->attempt(),
+                    'revision' => is_string($base) ? $base : null,
+                    'digest' => is_string($diff) ? $diff : null,
+                    'digestOf' => 'diff_sha256 of the verify entry of the journal: the change the checks ran against.',
+                    'diffDigest' => is_string($diff) ? $diff : null,
+                    'scope' => array_values(array_filter($task['authorized_files'] ?? [], is_string(...))),
+                    'authority' => is_string($diff) ? 'web' : 'unavailable',
+                    'why' => is_string($diff)
+                        ? 'Accepting records a decision in the inbox. Landing the change needs molly-gate approve in a terminal.'
+                        : 'The journal has no digest of the change the checks ran against, so it cannot be accepted.',
+                    'terminal' => null,
+                    'gate' => $gate,
+                ],
+                // A passing run is not in the inbox, nor a run without run.json. Only a person at a terminal approves it, with molly-gate.
+                $state === FactoryState::Verified || $reason === 'review_required' => [
+                    'candidate' => null,
+                    'kind' => 'run',
+                    'workspace' => $workspace,
+                    'runId' => $id,
+                    'attempt' => $journal->attempt(),
+                    'revision' => is_string($base) ? $base : null,
+                    'digest' => is_string($diff) ? $diff : null,
+                    'digestOf' => 'diff_sha256 of the verify entry of the journal: the change the checks ran against.',
+                    'diffDigest' => is_string($diff) ? $diff : null,
+                    'scope' => array_values(array_filter($task['authorized_files'] ?? [], is_string(...))),
+                    'authority' => 'terminal',
+                    'why' => match (true) {
+                        $state === FactoryState::Verified => 'This page cannot approve a passing molly-core run. A person approves its files in a terminal with molly-gate approve, which checks them against the run. The board shows the approval when the gate log records it.',
+                        $decision !== null => 'The inbox decision is saved. Landing the change needs molly-gate approve in a terminal.',
+                        default => 'The inbox lists a molly-core run by its run.json, which this run folder does not have, so this page cannot accept it. A person approves its files in a terminal with molly-gate approve.',
+                    },
+                    'terminal' => $gate['command'],
+                    'gate' => $gate,
+                ],
+                $reason === 'awaiting_approval' => [
+                    'candidate' => null,
+                    'kind' => 'consent',
+                    'workspace' => $workspace,
+                    'runId' => $id,
+                    'attempt' => $journal->attempt(),
+                    'revision' => is_string($base) ? $base : null,
+                    'digest' => null,
+                    'digestOf' => null,
+                    'diffDigest' => null,
+                    'scope' => array_values(array_filter($task['authorized_files'] ?? [], is_string(...))),
+                    'authority' => 'terminal',
+                    'why' => 'The run stopped before the change was written and waits for consent to its frozen contract. Consent is given in a terminal with molly-core run --run-id '.$id.' --consent <consent.json>. The board shows the approved entry when the journal records it.',
+                    'terminal' => 'molly-core run --run-id '.$id.' --consent <consent.json>',
+                    'gate' => null,
+                ],
+                default => null,
+            },
             'id' => $id,
             'taskId' => $taskId,
             'title' => is_string($task['title'] ?? null) && $task['title'] !== '' ? $task['title'] : $taskId,
@@ -609,6 +702,7 @@ final class FactoryProjector
             endedAt: $run['endedAt'],
             updatedAt: (int) ($run['endedAt'] ?? $run['worker']['heartbeatAt'] ?? $run['startedAt'] ?? 0),
             blockers: $run['state'] === FactoryState::TechnicallyBlocked ? [['kind' => 'preflight', 'text' => 'The run concluded NOT_RUN: its checks did not run.']] : [],
+            review: $run['review'],
         );
     }
 

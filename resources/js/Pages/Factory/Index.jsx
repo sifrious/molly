@@ -60,7 +60,7 @@ export default function Factory({ factory: initial }) {
                 ))}
             </div>
 
-            <Board factory={factory} lane={lane} setLane={setLane} other={other} setOther={setOther} reduced={reduced} said={said} ref={root} />
+            <Board factory={factory} lane={lane} setLane={setLane} other={other} setOther={setOther} reduced={reduced} said={said} onAnswered={refresh} ref={root} />
         </Page>
     );
 }

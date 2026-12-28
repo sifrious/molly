@@ -8,6 +8,7 @@ use Illuminate\Database\QueryException;
 use Illuminate\Support\Carbon;
 use RuntimeException;
 use Sifrious\Molly\AgentBus\LocalAgentBus;
+use Sifrious\Molly\Contracts\DisplayStatus;
 use Sifrious\Molly\Factory\FactoryRecord;
 use Sifrious\Molly\Factory\FactoryRecordKind as Kind;
 use Sifrious\Molly\Factory\FactoryRecords;
@@ -24,11 +25,15 @@ use Throwable;
 
 /**
  * Read the records the Factory shows, as docs/factory-contract.md names them: the saved tasks with
- * their runs and events, the Orbs, the inbox decisions, and the molly-core run folders. It changes
- * nothing. A lease token is never read into a record.
+ * their runs and events, the Orbs, the inbox decisions, the molly-core run folders, and the
+ * approvals of the molly-gate decisions log. It changes nothing. A lease token is never read into
+ * a record.
  */
 class ReadFactoryRecords
 {
+    /** The first line of the molly-gate decisions log names this as the one before it. */
+    private const GATE_GENESIS = '0000000000000000000000000000000000000000000000000000000000000000';
+
     /** The newest saved tasks that are read. Every pending and running task is read too. */
     public const TASKS = 300;
 
@@ -45,6 +50,7 @@ class ReadFactoryRecords
         private ManageWorker $worker,
         private LocalAgentBus $bus,
         private ReadTaskAttempts $attempts,
+        private DigestTaskFiles $files,
     ) {}
 
     /** @return array{records: FactoryRecords, error: string|null} */
@@ -65,6 +71,7 @@ class ReadFactoryRecords
         array_push($records, ...$this->loopRuns());
         array_push($records, ...$this->tickets($records));
         array_push($records, ...$this->workers($records));
+        $records[] = $this->gateLog();
 
         return ['records' => FactoryRecords::of($records), 'error' => $error];
     }
@@ -141,6 +148,8 @@ class ReadFactoryRecords
                 'prompt' => $task->redactedPrompt(),
                 // ReadDisplayStatus says whether an approval counts for the files as they are now.
                 ...(isset($statuses[$task->id]) ? ['display_status' => $statuses[$task->id]->value] : []),
+                // What an approval would record now. Read only while a task waits for one.
+                ...(($statuses[$task->id] ?? null) === DisplayStatus::AwaitingApproval ? ['files_digest' => $this->filesDigest($task)] : []),
             ]);
         }
 
@@ -183,6 +192,8 @@ class ReadFactoryRecords
                 'directory' => $directory,
                 'task' => $this->json($directory.'/task.json') ?? [],
                 'model' => Writer::inWorkflow((string) @file_get_contents($directory.'/workflow.yaml')),
+                // The verdict of run.json, which ReadLoopRuns::unsettled() reads to list a run in the inbox.
+                'inbox_verdict' => ($this->json($directory.'/run.json') ?? [])['result']['verdict'] ?? null,
             ]);
 
             $lease = $this->json($directory.'/lease.json');
@@ -292,6 +303,100 @@ class ReadFactoryRecords
         }
 
         return $workers;
+    }
+
+    /**
+     * The digest DigestTaskFiles gives the files of a task now, which ApproveTask records. Null when
+     * the workspace is gone or a file cannot be read, so nothing can be approved.
+     */
+    private function filesDigest(Task $task): ?string
+    {
+        if (! is_dir($task->workspace)) {
+            return null;
+        }
+        try {
+            return $this->files->handle($task);
+        } catch (RuntimeException) {
+            return null;
+        }
+    }
+
+    /**
+     * The approvals a person recorded with molly-gate approve, from the decisions log of the gate.
+     * The log is checked as crates/molly-gate/src/log.rs checks it: a folder only its owner can
+     * enter, files that are not links, are not shared, and only their owner can write, a chain of
+     * SHA-256 links from the first line, and a head that names the last line. A log that fails a
+     * check gives no approval. The Factory never writes there.
+     */
+    private function gateLog(): FactoryRecord
+    {
+        $log = fn (string $status, ?string $reason, array $approvals = []): FactoryRecord => new FactoryRecord(Kind::GateLog, ['status' => $status, 'reason' => $reason, 'approvals' => $approvals]);
+        $configured = config('molly.gate.home');
+        // As molly-gate, the home folder comes from the user database, not from $HOME.
+        $account = function_exists('posix_getpwuid') ? (posix_getpwuid(posix_geteuid())['dir'] ?? null) : null;
+        $home = match (true) {
+            is_string($configured) && $configured !== '' => rtrim($configured, '/'),
+            is_string($account) && $account !== '' => rtrim($account, '/').'/.molly/gate',
+            default => null,
+        };
+        clearstatcache();
+        if ($home === null || (! file_exists($home) && ! is_link($home))) {
+            return $log('absent', null);
+        }
+        if (is_link($home) || ! is_dir($home) || (fileperms($home) & 0o077) !== 0) {
+            return $log('refused', 'The gate folder is a link, is not a folder, or is open to group or others.');
+        }
+        $owner = fileowner($home);
+        $files = ['decisions.jsonl' => $home.'/decisions.jsonl', 'head' => $home.'/head'];
+        foreach ($files as $name => $file) {
+            if (! file_exists($file) && ! is_link($file)) {
+                continue;
+            }
+            $stat = @lstat($file);
+            if (is_link($file) || ! is_file($file) || $stat === false || $stat['nlink'] !== 1 || $stat['uid'] !== $owner || ($stat['mode'] & 0o022) !== 0) {
+                return $log('refused', $name.' is a link, is shared, belongs to another user, or others can write it.');
+            }
+        }
+
+        $text = is_file($files['decisions.jsonl']) ? (string) @file_get_contents($files['decisions.jsonl']) : '';
+        if ($text !== '' && ! str_ends_with($text, "\n")) {
+            return $log('refused', 'The last line of the decisions log is cut off.');
+        }
+        $prev = self::GATE_GENESIS;
+        $last = PHP_INT_MIN;
+        $seq = 0;
+        $approvals = [];
+        foreach ($text === '' ? [] : explode("\n", substr($text, 0, -1)) as $raw) {
+            $seq++;
+            $line = json_decode($raw, true);
+            if (! is_array($line) || ($line['schema_version'] ?? null) !== 'molly-gate.decision.v1' || ($line['seq'] ?? null) !== $seq || ($line['prev'] ?? null) !== $prev
+                || ! is_int($line['at_ms'] ?? null) || $line['at_ms'] < $last || ! is_string($line['kind'] ?? null) || ! is_array($line['by'] ?? null) || ! is_array($line['body'] ?? null)) {
+                return $log('refused', 'Line '.$seq.' of the decisions log does not follow the line before it.');
+            }
+            [$prev, $last] = [hash('sha256', $raw), $line['at_ms']];
+            if ($line['kind'] === 'approval' && is_string($line['body']['run_id'] ?? null)) {
+                $body = $line['body'];
+                $approvals[] = [
+                    'id' => 'dec-'.str_pad((string) $seq, 6, '0', STR_PAD_LEFT).'-approval',
+                    'runId' => $body['run_id'],
+                    'taskId' => is_string($body['task_id'] ?? null) ? $body['task_id'] : null,
+                    'at' => $line['at_ms'],
+                    'by' => is_string($line['by']['name'] ?? null) ? $line['by']['name'] : null,
+                    'digest' => is_string($body['digest'] ?? null) ? $body['digest'] : null,
+                    'diffSha256' => is_string($body['diff_sha256'] ?? null) ? $body['diff_sha256'] : null,
+                    'verdictSha256' => is_string($body['verdict_sha256'] ?? null) ? $body['verdict_sha256'] : null,
+                    'withoutPass' => ($body['without_pass'] ?? null) === true,
+                ];
+            }
+        }
+
+        $head = is_file($files['head']) ? json_decode((string) @file_get_contents($files['head']), true) : null;
+        $named = is_array($head) && count($head) === 2 && is_int($head['seq'] ?? null) && is_string($head['sha256'] ?? null) ? [$head['seq'], $head['sha256']] : null;
+        if (($seq > 0 && $named !== [$seq, $prev]) || ($seq === 0 && $named !== null && $named[0] !== 0)) {
+            return $log('refused', $named === null ? 'The decisions log has decisions but no head.' : 'The head names decision '.$named[0].', and the log ends at '.$seq.'.');
+        }
+
+        return $log('read', null, $approvals);
     }
 
     /**

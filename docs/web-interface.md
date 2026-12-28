@@ -30,6 +30,7 @@ Molly accepts requests only in the `local` and `testing` environments and only f
 | --- | --- |
 | `/molly/needs-you` | Everything that waits for a person, and the decisions already made. See [Needs you](#needs-you). |
 | `/molly/needs-you/{kind}/{id}` | One item with the request, the change, what the checks said, and the action that resolves it. |
+| `POST /molly/needs-you/approvals` | Approve the review candidates a person chose on the Factory, each read again and answered on its own. See [Review on the Factory](#review-on-the-factory). |
 | `/molly` | The latest 100 tasks with status, the model that writes them, attempts and created time. Select a status to filter by it. |
 | `/molly/status` | What Molly works on now and the step it reached, which models write changes on this machine, the results and the event log of the latest 25 runs, and the health checks. |
 | `/molly/factory` | Every saved task and molly-core run as a card, in the lanes Queued, Executing, Needs you and Verified, with Failed, Technically blocked, Interrupted, Delivered, Stale evidence and Unknown below them. See [Factory](#factory). |
@@ -137,6 +138,17 @@ The page of a card also shows:
 - **Locked test and verification.** The RED run of the locked test, who locked it, each GREEN command with its exit status, and the protected files by digest.
 
 When a record changes after the run, the page marks what depended on it as stale. Secrets are masked. A card links to its task page, its run page, Status and Loop Studio.
+
+### Review on the Factory
+
+A verified change that waits for a person shows a Review link on its card, and the side panel lists the changes this page can approve. The Review section of a card page shows what you approve: the candidate ID, the run, the attempt, the base revision, the exact digest the approval is bound to and what it covers, the diff digest, the files in scope, the protected files, the RED and GREEN commands with their outcomes, the Tarpit checks that did not pass with their findings, and the risks still open.
+
+- A saved task is approved with ApproveTask, as Approve on its inbox page does. The candidate is `task:ID:RUNS`, and the digest is the one `DigestTaskFiles` gives the task's files and its test. The approval records that digest.
+- A molly-core run whose checks could not confirm the change is accepted in the inbox, as `run:ID`, while the inbox lists it. That records a decision in `decisions.jsonl`. It applies, commits and lands nothing. The inbox lists a run by its `run.json`, which only older run folders have.
+- A passing molly-core run, and one the inbox does not list, are approved in a terminal. The page shows the `molly-gate approve` command for the run, and the approval when the gate log records it. The page cannot approve them.
+- Reject, send back and answer stay on the page of the inbox item. The Review section links there.
+
+Select one or more changes and press Approve. The page lists them, with their digests, and asks once more. Molly then reads each candidate again: it must still wait in the inbox, name the same run, workspace and digest, and have passed its checks. Each one comes back on its own as approved, already approved, stale or refused, with the reason. A stale or refused change stays unapproved and does not stop the others. A card moves only when the board reads its new state. If no answer comes, Send the same request again repeats it with the same request ID, and an approval that was recorded is reported as already approved. Nothing here commits, pushes, merges or opens a pull request.
 
 Send `Accept: application/json` to `/molly/factory/tasks/{task}` to get the card as JSON. The page of a card lists the newest 200 saved events and says how many there are.
 

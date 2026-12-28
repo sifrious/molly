@@ -128,6 +128,14 @@ return [
         'prefix' => 'molly',
     ],
     /*
+     | The folder of the molly-gate decisions log the Factory reads, to show an approval a person
+     | recorded in a terminal. Null reads ~/.molly/gate of the account, as molly-gate does. No
+     | environment variable moves it. The Factory never writes there.
+     */
+    'gate' => [
+        'home' => null,
+    ],
+    /*
      | Configured model providers allowed by the Ask Model UI endpoints for
      | non-loopback OpenAI-compatible requests. Each key names an allowed
      | environment variable and its configured base URL origin. Loopback

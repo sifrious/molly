@@ -352,6 +352,7 @@ it('leaves every earlier route as it was', function () {
     }
 
     expect(array_values(array_diff($routes, ROUTES_BEFORE_FACTORY)))->toBe([
+        'POST molly/needs-you/approvals molly.needs-you.approvals',
         'GET|HEAD molly/factory molly.factory',
         'GET|HEAD molly/factory/live molly.factory.live',
         'GET|HEAD molly/factory/tasks/{task} molly.factory.tasks.show',

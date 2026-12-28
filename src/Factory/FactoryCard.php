@@ -18,6 +18,7 @@ final readonly class FactoryCard
      * @param  list<array{code: string, text: string}>  $problems
      * @param  list<array{kind: string, text: string}>  $blockers  why the scheduler does not start it: capacity, write_scope or preflight
      * @param  string|null  $workerKey  the worker of the roster that holds it now
+     * @param  array<string, mixed>|null  $review  the change that waits for a person's approval, with the digest an approval is bound to
      */
     public function __construct(
         public string $key,
@@ -47,6 +48,7 @@ final readonly class FactoryCard
         public int $updatedAt,
         public array $blockers = [],
         public ?string $workerKey = null,
+        public ?array $review = null,
     ) {}
 
     /**

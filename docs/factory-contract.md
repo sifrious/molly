@@ -1,6 +1,6 @@
 # The Factory read contract
 
-The Factory is a read-only board of the work Molly holds. It reads the records Molly already saves and writes none. This page names each record, each field the board shows, and what the board shows when a record is missing.
+The Factory is a board of the work Molly holds. It reads the records Molly already saves, and its projection writes none. A person can send approvals from its pages to the inbox, where the actions that already own them record them: see [Review candidates](#review-candidates). This page names each record, each field the board shows, and what the board shows when a record is missing.
 
 The types are in `src/Factory`. `FactoryRecordKind` lists the records, `FactoryField` lists the fields with their sources, and `FactoryState` lists the states. `tests/Feature/FactoryContractTest.php` checks this page and those types against `tests/Fixtures/factory/contract.json`.
 
@@ -19,6 +19,8 @@ The Factory decides nothing. It starts no worker, claims no task, renews no leas
 | Which process may write a molly-core run | `crates/molly-run/src/durable.rs`, saved in `lease.json` |
 | Which loop step runs next | `crates/molly-loop/src/facilitator.rs` |
 | What a person decided in the inbox | `Sifrious\Molly\NeedsYou\Decisions`, saved in `decisions.jsonl` |
+| Whether an approval sent from the Factory is recorded | `Sifrious\Molly\Actions\ApproveReviewCandidates`, which calls `ApproveTask` or `Decisions` |
+| The approval of a molly-core run for landing | A person at a terminal with `molly-gate approve`, saved in `~/.molly/gate/decisions.jsonl` |
 
 Molly has two kinds of work, and the Factory keeps them apart as the origin of a card:
 
@@ -44,6 +46,7 @@ No record joins the two. A saved task and a molly-core run with the same ticket 
 | `loop_document` | `loop.json` or `loop-result.json` of a run folder | The run folder and the file name | None | Written by the caller of `molly-core run --loop` |
 | `worker_setting` | `molly.agent_bus.lease_seconds`, `molly.agent_bus.worker_id`, `molly.memory.headroom_gb` and `queue.default` | One for the application | None | Read on each request |
 | `worker_process` | `worker.json` or `orb-ORB_ID.json` in `.molly/worker` of the application, as `molly:worker status` reads it | The workspace and the name | None | Checked against the process table on each request |
+| `gate_log` | The `approval` records of `decisions.jsonl` in `~/.molly/gate`, as `molly-gate approve` writes them | One for the account | `seq` | Read on each request. A log that fails a check gives no approval. |
 
 A record that lacks a required field is refused with `FACTORY_RECORD_INVALID`. `FactoryRecordKind::required()` lists the required fields of each kind.
 
@@ -216,6 +219,35 @@ A Clever metric has a row with its value before, its value after and the differe
 The pack file is read only when the journal names it as `work/evidence-pack-e<epoch>.v2.json`, it is a regular file inside the run folder, and its bytes have the SHA-256 the `evidence_pack_frozen` entry recorded. A changed file is `stale` and none of its items are shown. Any other name is refused and never opened.
 
 Everything a run wrote passes through `Sifrious\Molly\Redaction\SecretRedactor` with the `.env` of the workspace. When that file exists and cannot be read, the page shows no event, no step and no evidence of the card.
+
+## Review candidates
+
+A card whose change waits for a person has a `review`. The projection works it out from the records, so it is the same on every reading of the same records.
+
+| Field of `review` | A saved task | A molly-core run |
+| --- | --- | --- |
+| `candidate` | `task:ID:RUNS`, the key of the inbox item, so a new attempt is a new candidate | `run:ID` while the inbox asks about the run, else null |
+| `runId`, `attempt`, `revision` | The latest run, `attempt_number`, the `base_sha` of the run | The run folder, the highest attempt of the journal, the base of `base_frozen` |
+| `digest` | `files_digest`: `DigestTaskFiles` of the task's files and test as they are now, which `ApproveTask` records | `diff_sha256` of the `verify` entry: the change the checks ran against |
+| `diffDigest` | `report.diff.id` when the diff was captured | The same `diff_sha256` |
+| `scope` | `paths` and `test_path` | `authorized_files` of `task.json` |
+| `authority` | `web`, or `unavailable` when the files cannot be read | `web` for `REVIEW_REQUIRED` while the inbox lists the run, else `terminal`, as for `PASS` and for a run that waits for consent |
+| `gate` | None | The `molly-gate approve` and `molly-gate check` commands, and the latest `approval` record of the gate log that names the run |
+
+A saved task has a candidate while it is `verified` and its approval is `awaiting`. A molly-core run has one while its verdict is `REVIEW_REQUIRED`, no decision is saved, and its `run.json` names a verdict the inbox lists, because `Sifrious\Molly\Actions\ReadLoopRuns::unsettled()` lists runs by `run.json`. Only older run folders have that file, so `ReadFactoryRecords` keeps its verdict in the `loop_task` record as `inbox_verdict`. A passing run, and a run the inbox does not list, are approved for landing by a person at a terminal. The Factory shows the command with `<task.json>` and `<evidence>` in place of the task file and the evidence folder, which no record of the run folder names.
+
+`ReadFactoryRecords` reads `files_digest` only for a task whose display status is `awaiting_approval`, and the `gate_log` record from `~/.molly/gate` of the account, or from `molly.gate.home`. The log is checked as `crates/molly-gate/src/log.rs` checks it: a folder only its owner can enter, files that are not links, are not shared and only their owner can write, the chain of `prev` hashes from the first line, `seq` in order, `at_ms` never going back, no cut-off line, and a `head` that names the last line. A log that fails gives no approval, and the board shows `gate_log_unverified`. The Factory does not check that a line is byte for byte what molly-gate writes. `molly-gate audit` does.
+
+`POST /molly/needs-you/approvals` takes a `request` ID and up to 50 `items`, each with the `candidate`, the `run`, the `digest` and the `workspace` the person read. `Sifrious\Molly\Actions\ApproveReviewCandidates` reads the board once, then decides each item on its own, under a lock for that candidate:
+
+| `outcome` | When |
+| --- | --- |
+| `accepted` | `ApproveTask` recorded `approval_resolved` with the digest, or `Decisions` recorded `accepted` for the run |
+| `already_accepted` | The same digest was approved before, or the run was accepted before. Nothing new is recorded. |
+| `stale` | `CANDIDATE_REPLACED`: another run is the latest. `DIGEST_CHANGED` or `APPROVAL_DIGEST_STALE`: the files or the change have another digest now. |
+| `refused` | `WORKSPACE_MISMATCH`, `WEB_AUTHORITY_UNAVAILABLE`, `ALREADY_DECIDED`, `VERIFICATION_NOT_EXECUTED`, `NOT_IN_INBOX`, `FILE_UNREADABLE` or `DECISION_BUSY` |
+
+The answer repeats the `request` ID. A second request for a candidate that was approved answers `already_accepted`, so a double click or a retry records one approval. The route sits behind `LocalUi` and the CSRF check of the `web` middleware. It takes no choice: rejecting, sending back and answering stay on the page of the inbox item.
 
 ## Live updates
 

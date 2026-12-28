@@ -424,6 +424,25 @@ a.stat:hover, button.stat:hover { box-shadow: var(--shadow-card); }
 .factory[data-motion='reduced'] *, .factory[data-motion='reduced'] *::before { animation: none !important; transition: none !important; }
 :root[data-motion='reduced'] .molly-now-dot, :root[data-motion='reduced'] .mw-live-dot { animation: none !important; }
 @media (prefers-reduced-motion: reduce) { .factory *, .factory-traveller { animation: none !important; transition: none !important; } }
+/* MME-10117: review and approvals. A receipt appears only after Molly answered, one after another. */
+.factory-review-list { border: 0; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 8px; min-width: 0; }
+.factory-review-item { display: flex; gap: 8px; align-items: start; font-size: 12px; overflow-wrap: anywhere; }
+.factory-review-item input { margin-top: 2px; }
+.factory-confirm { border: 1px solid var(--line); background: var(--plate-2); padding: 10px 12px; font-size: 12px; }
+.factory-confirm p { margin: 0 0 8px; }
+.factory-confirm ul { margin: 0 0 8px; padding-left: 18px; }
+.factory-receipts { list-style: none; margin: 10px 0 0; padding: 0; display: flex; flex-direction: column; gap: 6px; font-size: 12px; }
+.factory-receipt { border-left: 4px solid var(--line); padding: 4px 8px; background: var(--plate); animation: factory-cascade 360ms ease-out both; animation-delay: calc(var(--order, 0) * 140ms); }
+.factory-receipt-accepted, .factory-receipt-already_accepted { border-left-color: var(--teal-mid); }
+.factory-receipt-stale { border-left-color: var(--gold-deep); }
+.factory-receipt-refused { border-left-color: var(--pop); }
+@keyframes factory-cascade { from { opacity: 0; transform: translateY(6px); } }
+:root[data-motion='reduced'] .factory-receipt { animation: none; }
+@media (prefers-reduced-motion: reduce) { .factory-receipt { animation: none; } }
+.factory-digest { overflow-wrap: anywhere; }
+.factory-risks { margin: 8px 0 0; padding-left: 18px; font-size: 12px; }
+.factory-decide, .factory-terminal { margin-top: 12px; }
+.factory-terminal-list { margin-top: 10px; font-size: 12px; }
 /* MME-10115: the connection of an open page. The sentence says the state; the dot only repeats it. */
 .factory { overflow-anchor: none; }
 .factory-live { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 12px; margin: 0 0 16px; font-size: 12px; }
