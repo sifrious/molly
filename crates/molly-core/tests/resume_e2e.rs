@@ -308,7 +308,7 @@ fn a_run_that_dies_after_any_entry_ends_the_same() {
             .filter(|entry| entry["phase"] == phase && entry["command"] == "model_request")
             .count()
     };
-    for kept in 1..lines.len() {
+    let check = |kept: usize| {
         let label = format!("killed after {}", lines[kept - 1]);
         let answered = of_a_request("result", kept);
         let lost = of_a_request("intent", kept) - answered;
@@ -328,7 +328,21 @@ fn a_run_that_dies_after_any_entry_ends_the_same() {
         );
         assert_same_evidence(&label, &bundle(&run), &bundle(&whole));
         let _ = std::fs::remove_dir_all(&run.root);
-    }
+    };
+    // Each prefix only reads the completed run. The restarted run, its workspace, and its
+    // loopback model are private to that case. Limit concurrent builds to three.
+    const LANES: usize = 3;
+    std::thread::scope(|scope| {
+        for lane in 1..=LANES {
+            let check = &check;
+            let end = lines.len();
+            scope.spawn(move || {
+                for kept in (lane..end).step_by(LANES) {
+                    check(kept);
+                }
+            });
+        }
+    });
 }
 
 #[test]
