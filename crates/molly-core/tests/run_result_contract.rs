@@ -71,6 +71,9 @@ fn a_budget_stop_prints_a_valid_run_result() {
     )
     .expect("journal");
     std::fs::copy(fixtures.join("m1/task.json"), earlier.join("task.json")).expect("task");
+    // It exists, so the task is bound to the state root of this test, in this home only.
+    let home = root.join("molly-home");
+    std::fs::create_dir_all(&home).expect("Molly home");
     let output = Command::new(env!("CARGO_BIN_EXE_molly-core"))
         .env("MOLLY_HOME", root.join("molly-home")) // ledger of this test only, not ~/.molly
         .args(["run", "--task"])
@@ -82,6 +85,7 @@ fn a_budget_stop_prints_a_valid_run_result() {
         .arg("--state")
         .arg(root.join("state"))
         .args(["--ollama", "http://127.0.0.1:1", "--run-id", "again"])
+        .env("MOLLY_HOME", &home)
         .output()
         .expect("molly-core");
     assert_eq!(output.status.code(), Some(5));

@@ -14,6 +14,8 @@ fn the_files_of_the_confirmed_tests_are_named() {
         ("src/guard.rs".to_owned(), list(&["a"])),
     ]);
     let mut tests = Tests {
+        go: BTreeMap::new(),
+        plans: BTreeMap::new(),
         files: list(&[
             "src/none.rs",
             "tests/ATest.php",

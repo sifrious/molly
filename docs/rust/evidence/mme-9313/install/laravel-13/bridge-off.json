@@ -1,0 +1,39 @@
+{
+    "status": {
+        "state": "disabled",
+        "binary": null,
+        "version": null,
+        "capabilities": [],
+        "reason": null,
+        "message": "The Rust core is off. Set MOLLY_RUST_CORE to the molly-core binary to opt in."
+    },
+    "line_counts": [
+        {
+            "counts": {
+                "code": 2,
+                "comment": 2,
+                "blank": 1
+            },
+            "engine": "php",
+            "fallback": null
+        },
+        {
+            "counts": {
+                "code": 1,
+                "comment": 2,
+                "blank": 1
+            },
+            "engine": "php",
+            "fallback": null
+        },
+        {
+            "counts": {
+                "code": 0,
+                "comment": 0,
+                "blank": 0
+            },
+            "engine": "php",
+            "fallback": null
+        }
+    ]
+}

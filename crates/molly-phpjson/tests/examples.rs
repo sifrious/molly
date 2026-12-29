@@ -39,6 +39,18 @@ fn canonical_numbers_match_the_pack_files_table() {
     }
 }
 
+/// Each input is exactly halfway between two 17-digit decimals that both read back as it.
+#[test]
+fn a_float_halfway_between_two_shortest_decimals_ends_in_the_even_digit() {
+    for (input, expected) in [
+        ("1125899906842624.25", "1125899906842624.2"),
+        ("1125899906842624.75", "1125899906842624.8"),
+        ("-1125899906842624.25", "-1125899906842624.2"),
+    ] {
+        assert_eq!(plain(input), expected, "{input}");
+    }
+}
+
 #[test]
 fn settings_numbers_match_the_settings_table() {
     for (input, expected) in [

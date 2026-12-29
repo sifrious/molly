@@ -105,6 +105,9 @@ fn evidence_root(label: &str) -> PathBuf {
 
 fn run_with_workflow(ollama: &str, label: &str, workflow: &Path) -> (i32, Value, PathBuf) {
     let root = evidence_root(label);
+    // It exists, so the task is bound to the state root of this test, in this home only.
+    let home = root.join("molly-home");
+    std::fs::create_dir_all(&home).expect("Molly home");
     let output = Command::new(env!("CARGO_BIN_EXE_molly-core"))
         .env("MOLLY_HOME", root.join("molly-home")) // ledger of this test only, not ~/.molly
         .args(["run", "--task"])
@@ -116,6 +119,7 @@ fn run_with_workflow(ollama: &str, label: &str, workflow: &Path) -> (i32, Value,
         .arg("--state")
         .arg(root.join("state"))
         .args(["--ollama", ollama])
+        .env("MOLLY_HOME", &home)
         .output()
         .expect("molly-core runs");
     let summary: Value = serde_json::from_slice(&output.stdout).unwrap_or_else(|_| {

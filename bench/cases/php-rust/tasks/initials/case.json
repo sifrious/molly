@@ -1,0 +1,18 @@
+{
+  "schema_version": "php-rust-case.v1",
+  "id": "initials",
+  "title": "Skip empty words in initials",
+  "task": "Initials::of returns the first letter of each word in upper case. It must ignore extra spaces before, between and after the words. Change only app/Support/Initials.php.",
+  "file": "app/Support/Initials.php",
+  "test": "tests/Unit/InitialsTest.php",
+  "symbols": [
+    "Initials",
+    "of"
+  ],
+  "expected": "fixed",
+  "note": "One line is wrong. The required test does not start Laravel.",
+  "known_fix": {
+    "from": "explode(' ', $name)",
+    "to": "preg_split('/ +/', $name, -1, PREG_SPLIT_NO_EMPTY)"
+  }
+}

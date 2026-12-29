@@ -340,3 +340,9 @@ Publish `config/molly-seams.php` with `vendor:publish --tag=molly-seam-config`. 
 | `molly-seams.max_step_attempts` | 3 distinct saved requests per step per revision (1–10); same-key replay is free | `src/Actions/RequestSeamStep.php` |
 
 Seam policies use the existing `molly.verification.seam_<step>` keys, defaulting to required, and `molly.verification_actions.seam_<step>` failure actions. `src/Actions/DecideRunCompletion.php` resolves them when the revision is created. Ordinary pack edits cannot alter the frozen policy. The persistent queue and sandbox requirements remain in effect. See [Editable seam instructions](../seams.md).
+
+## Standalone Go verification
+
+`crates/molly-verify/src/go.rs` reads `GOMODCACHE`, or derives the module cache from the first `GOPATH` entry and then the user home. The verifier mounts that cache read-only. Verification commands get scratch-local `GOCACHE` and `GOPATH`, `GOENV=off`, `GOFLAGS=-buildvcs=false`, `GOPROXY=off`, `GOSUMDB=off`, `GOTOOLCHAIN=local`, and `GOWORK` set to the task workspace file or `off`. These values control Go commands only.
+
+`MOLLY_VERIFY_SANDBOX_EXEC` selects the sandbox executable in `crates/molly-verify/src/contain.rs`. The default is `/usr/bin/sandbox-exec` on macOS and `/usr/bin/bwrap` on Linux. A replacement must pass the containment self-test.

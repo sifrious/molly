@@ -1,0 +1,18 @@
+{
+  "schema_version": "php-rust-case.v1",
+  "id": "unknown-product",
+  "title": "Answer 404 for an unknown product",
+  "task": "GET /stock/{product} answers 404 when the product is not in the list. Known products keep their JSON. Change only app/Http/Controllers/StockController.php.",
+  "file": "app/Http/Controllers/StockController.php",
+  "test": "tests/Feature/StockTest.php",
+  "symbols": [
+    "StockController",
+    "show"
+  ],
+  "expected": "fixed",
+  "note": "The required test starts Laravel and sends requests.",
+  "known_fix": {
+    "from": "self::STOCK[$product] ?? 0",
+    "to": "self::STOCK[$product] ?? abort(404)"
+  }
+}

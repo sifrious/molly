@@ -585,7 +585,16 @@ impl Run {
         self
     }
 
+    /// The Molly home of this run, inside its own folder. `molly-core run` binds a task to one
+    /// state root in the Molly home, so a home that tests share would refuse all but the first.
+    pub fn molly_home(&self) -> PathBuf {
+        self.root.join("molly-home")
+    }
+
+    /// `molly-core run` for this run. Its Molly home exists, so the task is bound to the state
+    /// root as it is for a person who uses Molly, also when the run is started again.
     pub fn command(&self) -> Command {
+        std::fs::create_dir_all(self.molly_home()).expect("Molly home");
         let mut command = Command::new(env!("CARGO_BIN_EXE_molly-core"));
         command
             .args(["run", "--task"])
@@ -655,6 +664,7 @@ impl Run {
         command.args(args).arg("--state");
         command.arg(self.root.join("state")).arg("--evidence");
         command.arg(self.root.join("evidence"));
+        command.env("MOLLY_HOME", self.molly_home());
         command
     }
 

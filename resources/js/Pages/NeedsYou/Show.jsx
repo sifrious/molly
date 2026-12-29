@@ -146,7 +146,7 @@ function Decision({ item, evidence, decideUrl }) {
 }
 
 function Links({ links }) {
-    return links.length > 0 && <ul style={{ margin: 0, paddingLeft: 18 }}>{links.map((link) => <li key={link.href}><a href={link.href}>{link.label}</a></li>)}</ul>;
+    return links.length > 0 && <ul className="link-list" style={{ margin: 0, paddingLeft: 18 }}>{links.map((link) => <li key={link.href}><a href={link.href}>{link.label}</a></li>)}</ul>;
 }
 
 function Long({ text }) {

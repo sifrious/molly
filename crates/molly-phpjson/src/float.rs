@@ -15,8 +15,7 @@ pub(crate) fn format(value: f64, preserve_zero_fraction: bool) -> String {
         };
     }
 
-    // Rust's `{:e}` is the shortest round-trip digit string: `d.ddde<exp>`.
-    let scientific = format!("{:e}", value.abs());
+    let scientific = shortest(value.abs());
     let (mantissa, exponent) = scientific.split_once('e').unwrap_or((&scientific, "0"));
     let digits: String = mantissa.chars().filter(|c| *c != '.').collect();
     let exponent: i32 = exponent.parse().unwrap_or(0);
@@ -62,4 +61,23 @@ pub(crate) fn format(value: f64, preserve_zero_fraction: bool) -> String {
     }
 
     out
+}
+
+/// The shortest digits that read back as `value`, as `d.ddde<exp>`.
+///
+/// When `value` is exactly halfway between two such decimals, PHP takes the one whose last
+/// digit is even (`zend_dtoa` mode 0), and Rust's `{:e}` may take the other one:
+/// 1125899906842624.25 is `...624.2` in PHP. Rust's `{:.N$e}` rounds a tie to even, so the
+/// same number of digits printed that way is PHP's answer whenever it reads back as `value`.
+fn shortest(value: f64) -> String {
+    let shortest = format!("{value:e}");
+    let mantissa = shortest.split('e').next().unwrap_or_default();
+    let decimals = mantissa.len().saturating_sub(2);
+    let rounded = format!("{value:.decimals$e}");
+
+    if rounded.parse() == Ok(value) {
+        rounded
+    } else {
+        shortest
+    }
 }

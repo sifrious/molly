@@ -159,6 +159,9 @@ fn a_fresh_loop_shows_every_stage_in_the_terminal_and_the_dashboard() {
     let root = root("loop");
     let state = root.join("state");
     let evidence = root.join("evidence");
+    // It exists, so the task is bound to the state root of this test, in this home only.
+    let home = root.join("molly-home");
+    std::fs::create_dir_all(&home).expect("Molly home");
     let model = fake_ollama(vec![WRONG.to_owned(), FIXED.to_owned()]);
 
     let output = Command::new(env!("CARGO_BIN_EXE_molly-core"))
@@ -172,6 +175,7 @@ fn a_fresh_loop_shows_every_stage_in_the_terminal_and_the_dashboard() {
         .arg("--state")
         .arg(&state)
         .args(["--ollama", &model])
+        .env("MOLLY_HOME", &home)
         .output()
         .expect("molly-core run");
     let demo = String::from_utf8_lossy(&output.stdout).into_owned();
@@ -200,6 +204,7 @@ fn a_fresh_loop_shows_every_stage_in_the_terminal_and_the_dashboard() {
         .arg(&state)
         .arg("--evidence")
         .arg(&evidence)
+        .env("MOLLY_HOME", &home)
         .output()
         .expect("show");
     assert!(shown.status.success());
@@ -210,6 +215,7 @@ fn a_fresh_loop_shows_every_stage_in_the_terminal_and_the_dashboard() {
         .arg(&state)
         .arg("--evidence")
         .arg(&evidence)
+        .env("MOLLY_HOME", &home)
         .stdout(Stdio::piped())
         .spawn()
         .expect("serve");
@@ -290,6 +296,7 @@ fn a_fresh_loop_shows_every_stage_in_the_terminal_and_the_dashboard() {
 
     let refused = Command::new(env!("CARGO_BIN_EXE_molly-core"))
         .args(["serve", "--addr", "0.0.0.0", "--port", "0"])
+        .env("MOLLY_HOME", &home)
         .output()
         .expect("serve");
     assert_eq!(
@@ -306,6 +313,9 @@ fn the_index_page_scrubs_a_real_run_title_that_holds_a_home_path() {
     let root = root("index-scrub");
     let state = root.join("state");
     let evidence = root.join("evidence");
+    // It exists, so the task is bound to the state root of this test, in this home only.
+    let molly_home = root.join("molly-home");
+    std::fs::create_dir_all(&molly_home).expect("Molly home");
     let fixture = root.join("fixture");
     copy_tree(&fixtures(), &fixture);
     let home = std::env::var("HOME").expect("HOME");
@@ -328,6 +338,7 @@ fn the_index_page_scrubs_a_real_run_title_that_holds_a_home_path() {
         .arg("--state")
         .arg(&state)
         .args(["--ollama", &model])
+        .env("MOLLY_HOME", &molly_home)
         .output()
         .expect("molly-core run");
     assert_eq!(
@@ -343,6 +354,7 @@ fn the_index_page_scrubs_a_real_run_title_that_holds_a_home_path() {
         .arg(&state)
         .arg("--evidence")
         .arg(&evidence)
+        .env("MOLLY_HOME", &molly_home)
         .stdout(Stdio::piped())
         .spawn()
         .expect("serve");

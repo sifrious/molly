@@ -1,8 +1,8 @@
 # How the verifier contains the commands of a task
 
-> For maintainers. Applies to `molly-core verify` (MME-9523) and the loop that calls it (MME-9517). MME-9798 closes writes to protected files on macOS. MME-9801 adds resource ceilings there. Linux containment is still open.
+> For maintainers. Applies to `molly-core verify` (MME-9523) and the loop that calls it (MME-9517). MME-9798 closes writes to protected files on macOS. MME-9801 adds resource ceilings there. Linux commands use Bubblewrap with a required self-test.
 
-The verifier runs the commands of a task, for example `cargo test --offline` or `vendor/bin/pest tests/Unit`, and these run the code of the candidate. On macOS each command runs in a sandbox made for that verification. The command has no network. It cannot read the home directory or Cargo credentials, write outside the verifier scratch directory, or change a protected file. Process, resident-memory, CPU, and file-size ceilings apply while it runs. The verifier kills every process left in the sandbox when the command ends. A self-test checks the sandbox before candidate code runs. A failed self-test gives `NOT_RUN`, and nothing of the candidate runs. Other systems, and the developer opt-out, have no OS sandbox. Their verdict says `limited`.
+The verifier runs the commands of a task, for example `cargo test --offline` or `vendor/bin/pest tests/Unit`, and these run the code of the candidate. On macOS each command runs in a sandbox made for that verification. The command has no network. It cannot read the home directory or Cargo credentials, write outside the verifier scratch directory, or change a protected file. Process, resident-memory, CPU, and file-size ceilings apply while it runs. The verifier kills every process left in the sandbox when the command ends. A self-test checks the sandbox before candidate code runs. A failed self-test gives `NOT_RUN`, and nothing of the candidate runs. Linux commands use the Bubblewrap sandbox described below. On other systems no command runs unless the developer sets `MOLLY_VERIFY_ALLOW_UNISOLATED=1`. That opt-out gives a `limited` verdict.
 
 A `PASS` means that the checks below held and that the protected tests ran and passed. It does not mean that the code is safe to run. [What it does not stop](#what-it-does-not-stop) lists what stays open, in the sandbox too.
 
@@ -36,7 +36,8 @@ Every `verdict.json` has an object `isolation`. This one is from a verification 
 | macOS, and the commands ran | `macos-seatbelt` | `enforced` | `sandbox-membership-sweep` | `passed` | Any |
 | macOS, and the verification ended before the first command, for example with `out_of_scope` | `macos-seatbelt` | `not_applied` | `not_applied` | `not_run` | Never `PASS` |
 | macOS, and the self-test failed | `macos-seatbelt` | `not_enforced` | `not_enforced` | `failed` | `NOT_RUN` with `isolation_unavailable` |
-| Another system, or `MOLLY_VERIFY_ALLOW_UNISOLATED=1` | `limited` | `not_enforced` | `process-group-only` | `not_run` | Any |
+| Linux, and the commands ran | `linux-bubblewrap` | `enforced` | `pid-namespace` | `passed` | Any |
+| `MOLLY_VERIFY_ALLOW_UNISOLATED=1` | `limited` | `not_enforced` | `process-group-only` | `not_run` | Any |
 
 `limits.enforced` records the values applied to commands. `limits.open` lists what the mode does not stop. `reason` says why commands did not run in the sandbox. The second line of `uncertainty` says the same in one sentence, beginning with `isolation: macos-seatbelt`, `isolation: unavailable` or `isolation: limited`. A verdict without `isolation` comes from an older version that had no sandbox.
 
@@ -133,9 +134,17 @@ These are ceilings, not quotas for a whole verification. The watchdog can miss a
 
 ### The opt-out
 
-With `MOLLY_VERIFY_ALLOW_UNISOLATED=1` in the environment of `molly-core`, the commands run without the sandbox on macOS too, as on other systems. This is for development on a Mac where the sandbox does not work. The verdict says `limited`, with the reason `MOLLY_VERIFY_ALLOW_UNISOLATED=1`, and the second part of [what it does not stop](#what-it-does-not-stop) applies. Any other value has no effect.
+With `MOLLY_VERIFY_ALLOW_UNISOLATED=1` in the environment of `molly-core`, the commands run without the sandbox on macOS and Linux. This is for development on a Mac where the sandbox does not work. The verdict says `limited`, with the reason `MOLLY_VERIFY_ALLOW_UNISOLATED=1`, and the second part of [what it does not stop](#what-it-does-not-stop) applies. Any other value has no effect.
 
 `MOLLY_VERIFY_SANDBOX_EXEC` names another program in place of `/usr/bin/sandbox-exec`, for the tests. The self-test decides about it as about the real one. It cannot tell a program that puts only the probe in the sandbox, so a verdict whose commands ran under another program names it in `isolation.sandbox_exec`, and says so in `limits.open`.
+
+## The sandbox on Linux
+
+`crates/molly-verify/src/contain/linux.rs` runs commands with `/usr/bin/bwrap`. Bubblewrap must support `--disable-userns`, which requires version 0.8.0 or later. The self-test refuses an older or incompatible installation before candidate code runs. `MOLLY_VERIFY_SANDBOX_EXEC` can name another executable, which must pass the same self-test.
+
+Each command gets separate user, mount, PID, network, IPC and UTS namespaces. The filesystem starts empty. The verifier mounts system and tool paths read-only, gives the command a writable scratch directory, and protects the required test files. The command receives no capabilities and cannot create further user namespaces. The verifier checks that the PID namespace has no surviving processes after the command ends. Resource limits and any remaining limitations appear in the verdict.
+
+Linux integration tests require a Linux host. The unit tests compile and check mount planning on macOS too.
 
 ## Tools outside the system paths
 
@@ -184,14 +193,14 @@ The model endpoint must be `http://` on a loopback address. Redirects are not fo
 
 The tests come from the files at the frozen base, and never from the candidate. A task says which files these are:
 
-* With `required_tests`: every `.rs` and `.php` file that one of its entries selects.
-* Without it: every `.rs` and `.php` file that an entry of `protected` selects.
+* With `required_tests`: every `.rs`, `.php` and `_test.go` file that one of its entries selects.
+* Without it: every `.rs`, `.php` and `_test.go` file that an entry of `protected` selects.
 
 The `cargo test` commands of a task confirm these tests together. Two commands with one half each pass, because a test that one command runs and passes counts for the run, also when the other command does not run it. A test that no command passes still ends in `FAIL`. A `vendor/bin/pest` or `vendor/bin/phpunit` command has to confirm all of its tests by itself ([tests with Pest and PHPUnit](#tests-with-pest-and-phpunit)), so two of them with one half each end in `FAIL`.
 
 | The task and the base | Verdict |
 | --- | --- |
-| An entry of `required_tests` names a file that the base does not have, or a directory without a `.rs` or `.php` file. | `NOT_RUN` with `required_test_missing` |
+| An entry of `required_tests` names a file that the base does not have, or a directory without a `.rs`, `.php` or `_test.go` file. | `NOT_RUN` with `required_test_missing` |
 | `protected` names a test file that the base does not have. | `NOT_RUN` with `required_test_missing` |
 | No entry of `protected` covers an entry of `required_tests`. | `NOT_RUN` with `required_test_not_protected` |
 | `"required_tests": []` | At most `REVIEW_REQUIRED`, with `no_protected_tests_identified`. An empty list requires no test, and that is not the same as no list |
@@ -253,6 +262,14 @@ Keep these points in mind when you write a task:
 * Write each short option of Cargo as a word of its own. With `-rm below/Cargo.toml` nobody knows the workspace, and the verdict is `REVIEW_REQUIRED`. `-r -m below/Cargo.toml` is fine.
 * A module with another name than its file needs a review: `#[path = "deep/other.rs"] mod name;`. Give both the same name.
 * The verifier also looks at the text of a file for signs of a test. This can only take a `PASS` away and never give one. The signs are an attribute with the word `test` before a function, and, in a file that has to run, a line that begins with the call of a macro. A test that has neither sign is missed when its file is in no test program. An entry in `required_tests` finds it.
+
+## Tests with Go
+
+`crates/molly-verify/src/go.rs` reads required test declarations from the frozen base. Before candidate code runs, `go list` identifies the selected packages and test files. The verifier then reads `go test -json` events and requires the protected tests and their packages to report success. A missing test cannot pass merely because the command exited with zero.
+
+Module files, including `go.mod`, `go.sum`, `go.work` and `vendor/modules.txt`, remain protected. Candidate uses of `TestMain`, `testing.Main`, hidden exits or forged test-output markers require review. These checks detect known ways to bypass tests; the checks do not prove that arbitrary Go code is safe.
+
+The verifier disables network module downloads and toolchain downloads. `GOMODCACHE` uses the existing module cache read-only. `GOCACHE` and `GOPATH` point inside scratch. `GOENV=off`, `GOFLAGS=-buildvcs=false`, `GOPROXY=off`, `GOSUMDB=off` and `GOTOOLCHAIN=local` keep command behavior independent of user settings and network services. `GOWORK` selects the workspace's `go.work`, or `off` when none exists.
 
 ## Tests with Pest and PHPUnit
 
@@ -397,7 +414,7 @@ The sandbox also has limits of its own:
 * Every `PASS` verdict carries the `uncertainty` line `pass_means: …`, and `molly-gate approve` shows the same before a person approves: a `PASS` means the test programs reported success, not that the code is correct.
 * A repair prompt quotes the output of the failed command as data inside `<stdout>` and `<stderr>`, with every `<stdout`, `<stderr`, `<verification` and `<previous_attempt` tag in it escaped as `&lt;…`, so the output cannot close its part and write one of its own. The model still reads the text.
 
-Without the sandbox, on other systems or with `MOLLY_VERIFY_ALLOW_UNISOLATED=1`, the commands run as the invoking user, and the code can also:
+With the developer opt-out `MOLLY_VERIFY_ALLOW_UNISOLATED=1`, the commands run as the invoking user, and the code can also:
 
 * Read and write any file the user can. That includes `~/.ssh`, keychains, other repositories and the evidence directory, before or after the verdict is written. Verdicts and evidence are only as trustworthy as the account that holds them.
 * Use the network. `CARGO_NET_OFFLINE` only stops cargo itself.
@@ -411,7 +428,7 @@ Two ways to a wrong `PASS` need no running code, so a sandbox does not stop them
 
 One more way to a wrong `PASS` does not need the candidate. `vendor/` is not part of the frozen commit, so the verifier takes it from the repository that you give it, and its code runs with the tests. The verifier does not compare it with `composer.lock`. `molly-core run` does that before, for a task with a `revision`: it compares [the names, versions and references](../operating/molly-first.md#the-packages-of-a-php-project), but not the files. Give the verifier a repository whose `vendor/` comes from your own `composer install`.
 
-On Linux no seccomp, namespace or container isolation is applied. Any Linux-specific security property stays unverified until it is run in an authorized Linux environment.
+Linux uses namespaces through Bubblewrap, without a seccomp filter. Linux integration tests in `crates/molly-verify/tests/containment_linux.rs` require a Linux host; a run on macOS does not verify those kernel protections.
 
 ## How to read a verdict
 

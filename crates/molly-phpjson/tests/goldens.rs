@@ -1,7 +1,7 @@
 //! Every line of `goldens.tsv` was produced by PHP 8.4 (`goldens.php` regenerates it).
 //! The Rust decode and encode must print the same bytes, or fail in the same place.
 
-use molly_phpjson::{Options, decode, encode};
+use molly_phpjson::{Options, Value, decode, encode};
 
 fn unescape(text: &str) -> String {
     let mut out = String::new();
@@ -104,5 +104,43 @@ fn rust_matches_php_on_every_golden() {
             .cloned()
             .collect::<Vec<_>>()
             .join("\n")
+    );
+}
+
+/// `float_goldens.tsv` is PHP's `json_encode` of single doubles, written by
+/// `goldens.php floats`. It holds ties between two shortest decimals and every power of two.
+#[test]
+fn floats_print_the_digits_php_prints() {
+    let goldens = std::fs::read_to_string(
+        std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/float_goldens.tsv"),
+    )
+    .expect("float_goldens.tsv");
+    let mut checked = 0;
+    let mut failures = Vec::new();
+
+    for line in goldens.lines() {
+        let fields: Vec<&str> = line.split('\t').collect();
+        assert_eq!(fields.len(), 3, "malformed golden line: {line:?}");
+        let bits = u64::from_str_radix(fields[0], 16).expect("bits");
+        let value = Value::Float(f64::from_bits(bits));
+        for (preserve_zero_fraction, expected) in [(false, fields[1]), (true, fields[2])] {
+            checked += 1;
+            let options = Options {
+                preserve_zero_fraction,
+                ..Options::default()
+            };
+            let actual = encode(&value, options).expect("a finite float encodes");
+            if actual != expected {
+                failures.push(format!("{}: php {expected}, rust {actual}", fields[0]));
+            }
+        }
+    }
+
+    assert!(checked > 0, "float_goldens.tsv is empty");
+    assert!(
+        failures.is_empty(),
+        "{} of {checked} differ from PHP:\n{}",
+        failures.len(),
+        failures[..failures.len().min(40)].join("\n")
     );
 }

@@ -1,0 +1,4 @@
+# The pinned toolchain for Molly's Rust core (MME-9313). The Laravel package needs none of it.
+[toolchain]
+channel = "1.100.1"
+components = ["clippy", "rustfmt"]

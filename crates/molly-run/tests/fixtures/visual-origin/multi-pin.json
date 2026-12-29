@@ -1,0 +1,87 @@
+{
+  "contract": "sifrious.swarf-work-origin",
+  "contract_version": 1,
+  "submission_id": "submission:eff-padding-1",
+  "intent_id": "intent:eff-padding-1",
+  "correlation_id": "correlation:eff-padding-1",
+  "actor_ref": "actor:fixture-reviewer",
+  "grant_ref": "grant:fixture-layout",
+  "tenant_ref": "tenant:fixture",
+  "project_ref": "project:eff",
+  "repository_ref": "repository:eff",
+  "workspace_ref": "workspace:eff-isolated",
+  "base_revision": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+  "mode": "implement",
+  "desired_result": "Give the New Note form 24px inner spacing on narrow screens while preserving fields, actions and validation.",
+  "pin_revisions": [
+    {
+      "pin_ref": "pin:eff-form",
+      "comment_revision_ref": "comment:eff-form@1",
+      "comment": "Give this form 24px inner spacing on narrow screens.",
+      "capture_ref": "capture:eff-note-390",
+      "capture_sha256": "08f96d04a6033b072a325a8219ebff2cd03f57f205665627ec6c811ca0c27d20",
+      "pin_sha256": "a8a4bca82bf481d155c78b9f019557a7223b1594f11ab43d970ff0ee2097a170",
+      "source_revision": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+      "confirmed_scope": "usage",
+      "source": {
+        "file": "resources/views/notes/create.blade.php",
+        "start_line": 1,
+        "end_line": 12
+      }
+    },
+    {
+      "pin_ref": "pin:eff-actions",
+      "comment_revision_ref": "comment:eff-actions@1",
+      "comment": "Keep the actions visible.",
+      "capture_ref": "capture:eff-note-390",
+      "capture_sha256": "08f96d04a6033b072a325a8219ebff2cd03f57f205665627ec6c811ca0c27d20",
+      "pin_sha256": "a8a4bca82bf481d155c78b9f019557a7223b1594f11ab43d970ff0ee2097a170",
+      "source_revision": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+      "confirmed_scope": "usage",
+      "source": {
+        "file": "resources/views/notes/create.blade.php",
+        "start_line": 1,
+        "end_line": 12
+      }
+    }
+  ],
+  "criteria": [
+    {
+      "id": "criterion:padding",
+      "description": "The form has 24px inner spacing at 390px."
+    },
+    {
+      "id": "criterion:behavior",
+      "description": "Fields, actions and validation remain available."
+    }
+  ],
+  "allowed_files": [
+    "resources/views/notes/create.blade.php"
+  ],
+  "protected_files": [
+    "tests/Feature/NoteTest.php",
+    "composer.json",
+    "composer.lock"
+  ],
+  "evidence": [
+    {
+      "ref": "source:eff-note-create",
+      "sha256": "c6d0c3944dcf75fdae82b0bf055bf02c90e6a35bf7df439bacf671a119c7f828",
+      "kind": "source",
+      "available": true
+    }
+  ],
+  "evidence_policy": "source-sufficient",
+  "budget": {
+    "timeout_seconds": 120,
+    "max_candidates": 1,
+    "max_repairs_per_candidate": 0,
+    "max_model_calls": 0
+  },
+  "policy": {
+    "local_only": true,
+    "metered": false,
+    "allow_fallback": false
+  },
+  "payload_sha256": "48732fa90ee5ef7c205729d799f488fbb6febcd348b2312b02d08fc2ab794c55"
+}

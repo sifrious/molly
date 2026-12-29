@@ -12,7 +12,7 @@
             <h3>{{ $step['title'] }}</h3>
             <p>{{ $step['question'] }}</p>
             <p>{{ $step['help'] }}</p>
-            <ul>@foreach($step['source_ids'] as $sourceId)<li><a href="#source:{{ $sourceId }}">{{ $titles['source:'.$sourceId] }}</a></li>@endforeach</ul>
+            <ul class="link-list">@foreach($step['source_ids'] as $sourceId)<li><a href="#source:{{ $sourceId }}">{{ $titles['source:'.$sourceId] }}</a></li>@endforeach</ul>
         </li>
     @endforeach
 </ol>

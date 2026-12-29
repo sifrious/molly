@@ -205,8 +205,8 @@ fn an_entry_without_a_file_that_can_have_tests_is_a_blocker() {
             Some(&["tests/data/**", "tests/Unit/data.json"])
         ),
         [
-            "required_test_missing: tests/data/** (no .rs or .php file)",
-            "required_test_missing: tests/Unit/data.json (no .rs or .php file)",
+            "required_test_missing: tests/data/** (no .rs, .php or _test.go file)",
+            "required_test_missing: tests/Unit/data.json (no .rs, .php or _test.go file)",
         ]
     );
 }
@@ -410,4 +410,39 @@ fn an_entry_that_selects_none_of_the_files_is_named() {
             ["required_tests_not_run: tests/Gone/** (no command reported a test in it)"]
         );
     }
+}
+
+/// Go looks for tests in every `_test.go` file, wherever it is, except in `testdata`.
+#[test]
+fn a_protected_go_test_has_to_run_with_go_test() {
+    let base = list(&["calc/a_test.go", "calc/a.go", "calc/testdata/b_test.go"]);
+    let protected = list(&["calc/**"]);
+    let required = required(&protected, None, &base);
+    assert_eq!(
+        (required.files, required.blockers),
+        (list(&["calc/a_test.go"]), Vec::new())
+    );
+    let mut task = Task {
+        id: "t".to_owned(),
+        authorized_files: Vec::new(),
+        protected,
+        required_tests: Some(list(&["calc/a_test.go"])),
+        verification: vec![VerificationCommand {
+            cmd: list(&["cargo", "test"]),
+            timeout_s: 1,
+            kind: Kind::Test,
+        }],
+    };
+    let files = list(&["calc/a_test.go"]);
+    assert_eq!(
+        not_run(&task, &files, &BTreeSet::new()),
+        ["required_tests_not_run: calc/a_test.go (no command runs the Go tests)"]
+    );
+    task.verification[0].cmd = list(&["go", "test", "./..."]);
+    assert_eq!(
+        not_run(&task, &files, &BTreeSet::new()),
+        ["required_tests_not_run: calc/a_test.go (no command reported a test in it)"]
+    );
+    let ran = BTreeSet::from(["calc/a_test.go"]);
+    assert!(not_run(&task, &files, &ran).is_empty());
 }

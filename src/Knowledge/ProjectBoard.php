@@ -18,9 +18,13 @@ final class ProjectBoard
 
     private const PAD = 20;
 
-    private const CARD_WIDTH = 180;
+    public const CARD_WIDTH = 180;
 
-    private const CARD_HEIGHT = 56;
+    /**
+     * Room for a title and two lines of a wrapped name, such as tests/Feature/GreetingTest.php. The page
+     * sets it as a minimum height, so a card with a longer name grows into the gap below it.
+     */
+    public const CARD_HEIGHT = 64;
 
     private const COLUMN_WIDTH = 232;
 

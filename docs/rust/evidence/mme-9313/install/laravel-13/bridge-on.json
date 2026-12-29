@@ -1,0 +1,44 @@
+{
+    "status": {
+        "state": "ready",
+        "binary": "<repository>/target/debug/molly-core",
+        "version": "0.1.0",
+        "capabilities": [
+            "clever.line-count",
+            "redaction.redact",
+            "knowledge.pack",
+            "ask"
+        ],
+        "reason": null,
+        "message": "molly-core 0.1.0 serves clever.line-count, redaction.redact, knowledge.pack, ask."
+    },
+    "line_counts": [
+        {
+            "counts": {
+                "code": 2,
+                "comment": 2,
+                "blank": 1
+            },
+            "engine": "rust",
+            "fallback": null
+        },
+        {
+            "counts": {
+                "code": 1,
+                "comment": 2,
+                "blank": 1
+            },
+            "engine": "rust",
+            "fallback": null
+        },
+        {
+            "counts": {
+                "code": 0,
+                "comment": 0,
+                "blank": 0
+            },
+            "engine": "rust",
+            "fallback": null
+        }
+    ]
+}

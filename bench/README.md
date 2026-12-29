@@ -49,7 +49,88 @@ Each model call is one JSON line. The schema is [`schema/bench-record.v1.schema.
 - **Claims** are counted as cited, uncited, or citing text that the file does not hold. A quote that matches does not prove the claim.
 - **Context used** is what the agent says it used.
 
-`import-run` turns the `accounting.json` of a Molly run into the same records, so a local model's run can be compared too.
+`import-run` turns the `accounting.json` of a Molly run into the same records, so a local model's run can be compared too. A run for which the verifier reached no verdict is `NOT_RUN`, not `FAIL`. A run with no model request has no call to record, so `import-run` refuses it. `import-run` leaves warm-ups out, so `tasks` refuses its records. To score a Molly run in a cohort, use `import-task` below.
+
+## Score a cohort
+
+A scorecard answers another question: over a fixed set of tasks, what did each arm finish, and what did all of its work cost? Three schemas hold the answer.
+
+| Schema | Holds |
+| --- | --- |
+| [`bench-manifest.v1`](schema/bench-manifest.v1.schema.json) | The tasks, arms, pins, hardware and comparisons, fixed before the first run. |
+| [`bench-task.v1`](schema/bench-task.v1.schema.json) | One line for each task, arm and repetition, whatever became of it. |
+| [`bench-scorecard.v1`](schema/bench-scorecard.v1.schema.json) | The counts for each arm and the matched pairs. |
+
+Try it on the example, in which every number is made up:
+
+```bash
+python3 bench/molly_bench.py manifest bench/manifests/synthetic-cohort.json
+python3 bench/molly_bench.py scorecard bench/manifests/synthetic-cohort.json bench/manifests/synthetic-cohort.tasks.jsonl
+```
+
+`manifest` checks the file and prints its SHA-256 and the order of the runs, in which the arms alternate. It starts nothing.
+
+### Record what became of each task
+
+```bash
+# From the evidence of a Molly run
+python3 bench/molly_bench.py import-task path/to/evidence/accounting.json --manifest M.json --task T --arm A --repetition 1 --facts facts.json --out tasks.jsonl
+# A task that started and left no accounting.json, such as a killed run or one in another harness
+python3 bench/molly_bench.py import-task --started-without-evidence "killed after an hour" --ended timed_out --manifest M.json --task T --arm A --repetition 1 --facts facts.json --out tasks.jsonl
+# A task that never started
+python3 bench/molly_bench.py import-task --not-started "not enough memory" --manifest M.json --task T --arm A --repetition 1 --out tasks.jsonl
+# From the records that this benchmark's own runs wrote
+python3 bench/molly_bench.py tasks records.jsonl --manifest M.json --facts run-facts.json --out tasks.jsonl
+```
+
+A facts file adds what a run does not record about itself, such as `{"cache_state": "cold", "human": {"interventions": 0}}`. It cannot set an outcome or a token count, and it cannot replace a value that the run recorded. An open required check in `verdict.required_checks_unresolved` keeps work that passed from being accepted.
+
+`import-task` reads one run, so its facts file describes that run. `tasks` reads many runs, so its facts file says which run each fact belongs to:
+
+```json
+{
+  "shared": {"cache_state": "cold"},
+  "runs": {"r1": {"human": {"interventions": 1}}, "r2": {"human": {"interventions": 0}}}
+}
+```
+
+The names under `runs` are the `run_id` values of the records. `shared` applies to every run and takes only `cache_state` and `pins`. A run that is not in the records is refused, and so is a `run_id` that two benches in the records both use. Runs without an entry keep `null`.
+
+`--ended` is `timed_out`, `interrupted`, `abandoned` or `unknown`. Such a task is `NOT_RUN` with `started` true. It holds one interrupted request with no token count, so the totals of its arm become lower bounds.
+
+| Field | Meaning | From a Molly run |
+| --- | --- | --- |
+| `human.interventions` | How often a person changed, answered, approved or restarted something before the verdict | Not recorded: use a facts file |
+| `patch` | Files and lines of the last candidate, and files outside the permitted scope | `candidate.diff` and `task.json` |
+| `time_ms.first_useful_result` | From the start to the verifier's first `PASS` or `FAIL` | `events.jsonl` |
+| `tool_calls` | Tool calls made by the model | Not recorded: use a facts file |
+| `context.omissions` | Items that the context step left out | `pack.json` |
+
+### What is counted
+
+- **An unknown is `null`, never 0.** The scorecard says how many values are unknown.
+- **Every started task counts.** `tokens_per_accepted` divides the tokens of all started tasks, failed ones too, by the accepted ones. It is `undefined` when nothing was accepted, a lower bound when a count is missing, and `unknown` when a planned task has no record. `estimated` says that a count in it is an estimate, and the table marks it. Tokens of accepted tasks alone are a separate number.
+- **First pass** means accepted with the first reply that did the work. A review request does not count against it, and neither does a lost first request. A `FAIL` verdict or a repair request does, even when the repair was lost.
+- **Accepted** needs an independent verdict, no unresolved check, no file outside the scope, and a passed formatting check where the manifest requires one.
+- **`NOT_RUN`** means that there is no verdict. `started` says whether the run used anything first.
+- **Negative controls and replays** are reported apart and never as accepted work.
+- **The total of a Molly request** uses the first of these that its accounting holds: the whole prompt as the provider counted it (`prompt_input_tokens`), the separate counts of Claude, or Molly's own count of the prompt (`logical_input_tokens`), which is an estimate and marks the total as one. Without them, an Ollama total is a lower bound, because Ollama may leave a cached prefix out of its prompt count. That is so for every Ollama run under accounting schema 1.
+- **A warm-up is a request** of the kind `other`. Ollama reports no tokens when it only loads the model, so the total of a run with such a warm-up is a lower bound, and the run cannot show a token saving. Accounting schema 1 leaves the warm-up out, so a run that lists no request has an unknown total and not 0.
+- **Billed dollars** are 0 for a local model. Otherwise they need the digest of a receipt named `billing`. A price list gives `price_estimate_usd`, which is not a bill.
+
+### When a saving may be claimed
+
+A pair matches when both runs started, used every pin that the manifest names, and had the same known cache state. Otherwise it is `NOT_COMPARABLE` or `NOT_RUN`, with the reason. A comparison must list every field in which its arms differ.
+
+A percentage appears only for matched pairs that both arms completed, only when each of them has a complete count, and only when the candidate was accepted at least as often as the baseline. That last rule looks at every pair in which the baseline started, matched or not:
+
+- A planned run of either arm with no record withholds the saving, because the missing run may be a failed one.
+- A candidate that is recorded as never started counts as not accepted.
+- A baseline that never started gives the candidate no credit, so its pair is left out.
+
+A second record for the same task, arm and repetition is refused, so nobody can keep the better of two runs. A supported arm that makes runs cannot use a paid provider.
+
+Do not put private task names, prompts or raw results in this folder. Use neutral ids and digests. `import-task` copies no reply, no blocker and no file name.
 
 ## Runs made by hand
 
@@ -74,3 +155,18 @@ Not measured: the steps before `statement` and after `publish`, screenshots in `
 - Lower levels for three steps did not clearly save tokens or time.
 
 The tool reported one total for each call, with no split between input, output and cache. An agent with one tool call and an agent with three reported nearly the same total, so the number looks like the size of the final context and not the sum of what was billed.
+
+## Resource measurements
+
+`bench/measure.py` measures command duration, CPU time, peak process memory and file size with Python's standard library on macOS or Linux:
+
+```bash
+python3 bench/measure.py command --reps 20 --concurrency 1,2,4,8 -- target/debug/molly-core --help
+python3 bench/measure.py journals --binary target/debug/molly-core
+python3 bench/measure.py stages path/to/journal.jsonl
+python3 bench/measure.py footprint target/debug/molly-core
+```
+
+Each command prints a `molly-bench-probe.v1` JSON report. `--out` also writes the report to a file. Unknown values remain `null`. Failed commands and timeouts remain in the counts. The report names arms it could not run as `NOT_RUN`, including persistent workers and a cold operating-system page cache.
+
+CPU and memory come from `os.wait4`. Peak memory is the largest single process, rather than the sum of concurrent processes. Linux memory figures may include memory inherited from the Python parent and need a separate check before comparison. Fewer than 20 samples cannot establish a 95th percentile below the maximum. `tests/Bench/test_measure.py` checks report behavior; these tests do not establish performance results.

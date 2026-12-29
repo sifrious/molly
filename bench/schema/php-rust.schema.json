@@ -1,0 +1,739 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "One run of one frozen Pest task through PHP Molly or Rust Molly",
+  "description": "One JSON object on each line. Files are append-only. null means unknown and never zero. A failed, blocked or interrupted run has a line like any other. No field holds a prompt, a reply, program output or a path of the computer.",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "schema_version",
+    "bench_id",
+    "recorded_on",
+    "runner",
+    "cohort_sha256",
+    "seed",
+    "model",
+    "pins",
+    "order",
+    "case",
+    "arm",
+    "repetition",
+    "expected",
+    "outcome",
+    "reason",
+    "claimed",
+    "claim_reason",
+    "attempts",
+    "candidate_sha256",
+    "judge",
+    "tokens",
+    "accounting_agrees",
+    "process",
+    "model_load_ms",
+    "requests"
+  ],
+  "properties": {
+    "schema_version": {
+      "const": "php-rust-run.v1"
+    },
+    "bench_id": {
+      "type": "string"
+    },
+    "recorded_on": {
+      "type": "string"
+    },
+    "runner": {
+      "enum": [
+        "molly",
+        "fake"
+      ],
+      "description": "fake: neither program ran."
+    },
+    "cohort_sha256": {
+      "type": "string"
+    },
+    "seed": {
+      "type": "integer"
+    },
+    "model": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "name",
+        "digest",
+        "server",
+        "source"
+      ],
+      "properties": {
+        "name": {
+          "type": "string"
+        },
+        "digest": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "server": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "source": {
+          "enum": [
+            "ollama",
+            "fake"
+          ],
+          "description": "fake: the replies were scripted and the counts are bytes divided by four."
+        }
+      }
+    },
+    "pins": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "php",
+        "molly_core",
+        "molly_core_sha256",
+        "php_molly",
+        "php_isolation",
+        "limits",
+        "platform"
+      ],
+      "properties": {
+        "php": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "molly_core": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "molly_core_sha256": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "php_molly": {
+          "type": [
+            "object",
+            "null"
+          ],
+          "additionalProperties": false,
+          "required": [
+            "lock_sha256",
+            "molly_version",
+            "molly_reference",
+            "molly_source_sha256"
+          ],
+          "properties": {
+            "lock_sha256": {
+              "type": "string"
+            },
+            "molly_version": {
+              "type": [
+                "string",
+                "null"
+              ]
+            },
+            "molly_reference": {
+              "type": [
+                "string",
+                "null"
+              ]
+            },
+            "molly_source_sha256": {
+              "type": "string"
+            }
+          }
+        },
+        "php_isolation": {
+          "type": "string",
+          "description": "default: what PHP Molly chooses. none: MOLLY_SANDBOX_ALLOW_UNSAFE. Any other value is the container image."
+        },
+        "limits": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "attempts",
+            "request_timeout_s",
+            "run_limit_s"
+          ],
+          "properties": {
+            "attempts": {
+              "type": "integer",
+              "minimum": 0
+            },
+            "request_timeout_s": {
+              "type": "integer",
+              "minimum": 0
+            },
+            "run_limit_s": {
+              "type": "integer",
+              "minimum": 0
+            }
+          }
+        },
+        "platform": {
+          "type": "string"
+        }
+      },
+      "description": "What ran. Runs with other pins are another comparison."
+    },
+    "order": {
+      "type": "integer",
+      "minimum": 1
+    },
+    "case": {
+      "type": "string"
+    },
+    "arm": {
+      "enum": [
+        "php",
+        "rust"
+      ]
+    },
+    "repetition": {
+      "type": "integer",
+      "minimum": 1
+    },
+    "expected": {
+      "enum": [
+        "fixed",
+        "not_possible"
+      ]
+    },
+    "outcome": {
+      "enum": [
+        "PASS",
+        "FAIL",
+        "REVIEW_REQUIRED",
+        "BLOCKED",
+        "NOT_RUN"
+      ],
+      "description": "The judge's word for the last candidate. REVIEW_REQUIRED: the judge wants a person to decide. BLOCKED: the program ended before it asked the model, whatever it claimed. NOT_RUN: the model or the judge gave no answer."
+    },
+    "reason": {
+      "type": [
+        "string",
+        "null"
+      ],
+      "description": "Codes only, for every outcome that is not PASS."
+    },
+    "claimed": {
+      "enum": [
+        "passed",
+        "failed",
+        "refused"
+      ],
+      "description": "What the program itself said. PHP Molly also needs its Tarpit review to pass, so it can say failed for a candidate that the judge passes."
+    },
+    "claim_reason": {
+      "type": [
+        "string",
+        "null"
+      ]
+    },
+    "attempts": {
+      "type": [
+        "integer",
+        "null"
+      ],
+      "minimum": 0,
+      "description": "Attempts that began. null when the program left no accounting."
+    },
+    "candidate_sha256": {
+      "type": [
+        "string",
+        "null"
+      ]
+    },
+    "judge": {
+      "type": [
+        "object",
+        "null"
+      ],
+      "additionalProperties": false,
+      "required": [
+        "outcome",
+        "blockers",
+        "isolation",
+        "decided_by"
+      ],
+      "properties": {
+        "outcome": {
+          "enum": [
+            "PASS",
+            "FAIL",
+            "NOT_RUN",
+            "REVIEW_REQUIRED"
+          ]
+        },
+        "blockers": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        },
+        "isolation": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "decided_by": {
+          "type": "string"
+        }
+      },
+      "description": "null when there was nothing to judge."
+    },
+    "tokens": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "generation",
+        "repair",
+        "review",
+        "warm_up",
+        "unknown",
+        "all"
+      ],
+      "properties": {
+        "generation": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "requests",
+            "input_tokens",
+            "output_tokens",
+            "total_tokens",
+            "requests_without_counts"
+          ],
+          "properties": {
+            "requests": {
+              "type": "integer",
+              "minimum": 0
+            },
+            "input_tokens": {
+              "type": [
+                "integer",
+                "null"
+              ],
+              "minimum": 0
+            },
+            "output_tokens": {
+              "type": [
+                "integer",
+                "null"
+              ],
+              "minimum": 0
+            },
+            "total_tokens": {
+              "type": [
+                "integer",
+                "null"
+              ],
+              "minimum": 0
+            },
+            "requests_without_counts": {
+              "type": "integer",
+              "minimum": 0
+            }
+          }
+        },
+        "repair": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "requests",
+            "input_tokens",
+            "output_tokens",
+            "total_tokens",
+            "requests_without_counts"
+          ],
+          "properties": {
+            "requests": {
+              "type": "integer",
+              "minimum": 0
+            },
+            "input_tokens": {
+              "type": [
+                "integer",
+                "null"
+              ],
+              "minimum": 0
+            },
+            "output_tokens": {
+              "type": [
+                "integer",
+                "null"
+              ],
+              "minimum": 0
+            },
+            "total_tokens": {
+              "type": [
+                "integer",
+                "null"
+              ],
+              "minimum": 0
+            },
+            "requests_without_counts": {
+              "type": "integer",
+              "minimum": 0
+            }
+          }
+        },
+        "review": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "requests",
+            "input_tokens",
+            "output_tokens",
+            "total_tokens",
+            "requests_without_counts"
+          ],
+          "properties": {
+            "requests": {
+              "type": "integer",
+              "minimum": 0
+            },
+            "input_tokens": {
+              "type": [
+                "integer",
+                "null"
+              ],
+              "minimum": 0
+            },
+            "output_tokens": {
+              "type": [
+                "integer",
+                "null"
+              ],
+              "minimum": 0
+            },
+            "total_tokens": {
+              "type": [
+                "integer",
+                "null"
+              ],
+              "minimum": 0
+            },
+            "requests_without_counts": {
+              "type": "integer",
+              "minimum": 0
+            }
+          }
+        },
+        "warm_up": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "requests",
+            "input_tokens",
+            "output_tokens",
+            "total_tokens",
+            "requests_without_counts"
+          ],
+          "properties": {
+            "requests": {
+              "type": "integer",
+              "minimum": 0
+            },
+            "input_tokens": {
+              "type": [
+                "integer",
+                "null"
+              ],
+              "minimum": 0
+            },
+            "output_tokens": {
+              "type": [
+                "integer",
+                "null"
+              ],
+              "minimum": 0
+            },
+            "total_tokens": {
+              "type": [
+                "integer",
+                "null"
+              ],
+              "minimum": 0
+            },
+            "requests_without_counts": {
+              "type": "integer",
+              "minimum": 0
+            }
+          }
+        },
+        "unknown": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "requests",
+            "input_tokens",
+            "output_tokens",
+            "total_tokens",
+            "requests_without_counts"
+          ],
+          "properties": {
+            "requests": {
+              "type": "integer",
+              "minimum": 0
+            },
+            "input_tokens": {
+              "type": [
+                "integer",
+                "null"
+              ],
+              "minimum": 0
+            },
+            "output_tokens": {
+              "type": [
+                "integer",
+                "null"
+              ],
+              "minimum": 0
+            },
+            "total_tokens": {
+              "type": [
+                "integer",
+                "null"
+              ],
+              "minimum": 0
+            },
+            "requests_without_counts": {
+              "type": "integer",
+              "minimum": 0
+            }
+          }
+        },
+        "all": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "requests",
+            "input_tokens",
+            "output_tokens",
+            "total_tokens",
+            "requests_without_counts"
+          ],
+          "properties": {
+            "requests": {
+              "type": "integer",
+              "minimum": 0
+            },
+            "input_tokens": {
+              "type": [
+                "integer",
+                "null"
+              ],
+              "minimum": 0
+            },
+            "output_tokens": {
+              "type": [
+                "integer",
+                "null"
+              ],
+              "minimum": 0
+            },
+            "total_tokens": {
+              "type": [
+                "integer",
+                "null"
+              ],
+              "minimum": 0
+            },
+            "requests_without_counts": {
+              "type": "integer",
+              "minimum": 0
+            }
+          }
+        }
+      },
+      "description": "A sum is null when one of its requests reported no count."
+    },
+    "accounting_agrees": {
+      "type": [
+        "boolean",
+        "null"
+      ],
+      "description": "Whether Rust Molly's accounting.json has the tokens that the recorder saw. null for PHP Molly, which keeps none."
+    },
+    "process": {
+      "type": [
+        "object",
+        "null"
+      ],
+      "additionalProperties": false,
+      "required": [
+        "wall_ms",
+        "cpu_ms",
+        "peak_rss_bytes",
+        "commands"
+      ],
+      "properties": {
+        "wall_ms": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "cpu_ms": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "peak_rss_bytes": {
+          "type": [
+            "integer",
+            "null"
+          ],
+          "minimum": 0
+        },
+        "commands": {
+          "type": "integer",
+          "minimum": 0
+        }
+      },
+      "description": "The program and its children, without the model server and without the preparation of the application. Memory is sampled; pages that processes share count more than once."
+    },
+    "model_load_ms": {
+      "type": [
+        "integer",
+        "null"
+      ],
+      "minimum": 0,
+      "description": "Loading the model before the run, outside its time. null with a scripted model."
+    },
+    "requests": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "number",
+          "attempt",
+          "purpose",
+          "endpoint",
+          "model",
+          "options",
+          "request_sha256",
+          "request_bytes",
+          "reply_bytes",
+          "outcome",
+          "http_status",
+          "input_tokens",
+          "output_tokens",
+          "model_ms",
+          "load_ms",
+          "duration_ms"
+        ],
+        "properties": {
+          "number": {
+            "type": "integer",
+            "minimum": 1
+          },
+          "attempt": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "minimum": 0
+          },
+          "purpose": {
+            "enum": [
+              "write",
+              "review",
+              "warm_up",
+              "unknown"
+            ]
+          },
+          "endpoint": {
+            "enum": [
+              "/api/chat",
+              "/api/generate"
+            ]
+          },
+          "model": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "options": {
+            "type": "string"
+          },
+          "request_sha256": {
+            "type": "string"
+          },
+          "request_bytes": {
+            "type": "integer",
+            "minimum": 0
+          },
+          "reply_bytes": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "minimum": 0
+          },
+          "outcome": {
+            "enum": [
+              "answered",
+              "refused",
+              "unreadable",
+              "no_reply"
+            ],
+            "description": "refused: the model server answered with an error. no_reply: the arm or the time limit ended the wait, or the server was gone. Its tokens are unknown."
+          },
+          "http_status": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "minimum": 0
+          },
+          "input_tokens": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "minimum": 0
+          },
+          "output_tokens": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "minimum": 0
+          },
+          "model_ms": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "minimum": 0
+          },
+          "load_ms": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "minimum": 0
+          },
+          "duration_ms": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "minimum": 0
+          }
+        }
+      }
+    }
+  }
+}

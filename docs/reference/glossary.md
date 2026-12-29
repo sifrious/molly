@@ -35,6 +35,7 @@ Terms you will meet in Molly's reports and pages, with what they mean in practic
 
 | Term | Meaning |
 | --- | --- |
+| Visual task origin | A frozen, versioned sidecar linking selected pin and comment revisions to an existing standalone task. A trusted caller binding checks identity and scope. Intake starts no execution and grants no permission. `crates/molly-run/src/visual.rs`, `docs/visual-origin.md`. |
 | Source snapshot | The path and SHA-256 hash of each selected file at one moment. No source is stored. |
 | Component | A selected Livewire class or view, or a Blade component or view, identified as `component:` plus its path. |
 | Journal | `.molly/journal/TASK_UUID.md`, a Markdown export of one task. `.molly/JOURNAL.md` covers the workspace, as of the last `molly:journal --project`. |
@@ -79,3 +80,10 @@ Terms you will meet in Molly's reports and pages, with what they mean in practic
 | Already-implemented path | Explicit intake verification that records GREEN without inventing historical RED. It still requires protected tests and sensitivity checks. `src/Actions/VerifySeamBehavior.php`. |
 | Targeted negative control | One reviewed literal production change in an isolated copy. The named protected case must detect it and cleanup must succeed. `src/Actions/DetectFalseGreen.php`. |
 | Seam handoff acknowledgement | A receiving agent names the exact revision, candidate and evidence digests after verification. This is distinct from the human-approved transfer to a child Bloom workspace. `src/Actions/AcknowledgeSeamHandoff.php`. |
+
+## Measured review evidence
+
+| Term | Meaning |
+| --- | --- |
+| Structure evidence | Deterministic file length, PHP function length, nesting and duplicate-block measurements for the authorized before and after snapshots. A threshold crossing is evidence for Tarpit check F, not a verdict. `src/Complexity/Structure/StructureEvidence.php`. |
+| Review observation | A measured threshold crossing with a stable ID. The Tarpit reviewer cites IDs from the supplied snapshot, and Molly rejects unknown or stale citations. `src/Complexity/Structure/ReviewObservations.php`. |

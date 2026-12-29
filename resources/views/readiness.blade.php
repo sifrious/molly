@@ -38,7 +38,8 @@
 @continue(! $checks->has($id))
 <section aria-labelledby="checks-{{ $id }}">
     <div class="group-head"><h2 class="label" id="checks-{{ $id }}">{{ $label }}</h2><span class="muted">{{ $checks[$id]->count() }}</span></div>
-    <div class="table-wrap"><table class="ledger checks">
+    {{-- The table scrolls sideways on a narrow screen, so the wrap takes keyboard focus and has a name. --}}
+    <div class="table-wrap" tabindex="0" role="region" aria-label="{{ $label }} checks"><table class="ledger checks">
         <thead><tr><th scope="col">Check</th><th scope="col">Result</th><th scope="col">{{ $id === 'passed' ? 'What Molly found' : 'Next step' }}</th><th scope="col">Code</th></tr></thead>
         <tbody>
         @foreach($checks[$id] as $row)

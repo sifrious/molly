@@ -16,18 +16,22 @@ use crate::php::{Listings, prepare, read_report};
 use crate::protected::{Sources, base_files, changed, digests, protected_files, rust_sources};
 use crate::ran::{Program, Ran, chosen, doubt, ran};
 use crate::required::{has_to_run, not_run, required};
-use crate::runner::{TestRunner, report_options, test_runner};
+use crate::runner::{TestRunner, go, report_options, test_runner};
 use crate::{Kind, Outcome, Request, Run, Task, Verdict, VerificationCommand};
 
 /// The tests that have to run, at the frozen base.
 struct Tests {
-    /// The `.rs` and `.php` files that they are in.
+    /// The `.rs`, `.php` and `_test.go` files that they are in.
     files: Vec<String>,
     /// The text of each `.rs` file.
     sources: Sources,
     /// What each PHP program says about the PHP tests.
     listings: Listings,
-    /// The protected files at the frozen base. No command may change them.
+    /// The names of the tests in each Go file, and what each `go test` of the task has to confirm.
+    go: BTreeMap<String, Vec<String>>,
+    plans: go::Plans,
+    /// The protected files at the frozen base, and for Go the files of its modules. No command may
+    /// change them.
     protected: Vec<String>,
 }
 
@@ -48,6 +52,20 @@ pub(crate) fn verify_commands(
         Ok(tests) => tests,
         Err(blockers) => return run.finish(Outcome::NotRun, "protected_tests", blockers),
     };
+    let go = match go::declared(request, &files) {
+        Ok(go) => go,
+        Err(error) => {
+            let blockers = vec![format!("tests_not_listed: {error}")];
+            return run.finish(Outcome::NotRun, "protected_tests", blockers);
+        }
+    };
+    let go_changes = match go::changes(request, workspace) {
+        Ok(changes) => changes,
+        Err(error) => {
+            let blockers = vec![format!("changes_not_read: {error}")];
+            return run.finish(Outcome::NotRun, "output_forgery", blockers);
+        }
+    };
     let scrub = Scrubber::new(request.scratch, workspace);
     let listings = match prepare(
         request, vendor, &files, workspace, &scrub, contain, &mut run,
@@ -55,10 +73,13 @@ pub(crate) fn verify_commands(
         Ok(listings) => listings,
         Err((check, blocker)) => return run.finish(Outcome::NotRun, check, vec![blocker]),
     };
+    let plans = go::plans(request, workspace, &go, &scrub, contain);
     let tests = Tests {
         files,
         sources,
         listings,
+        go,
+        plans,
         protected,
     };
     let (findings, passed) = run_commands(request, workspace, &tests, &scrub, contain, &mut run);
@@ -68,7 +89,8 @@ pub(crate) fn verify_commands(
         run.pass("commands", confirmed(request.task, &tests, &passed));
         // The candidate ran inside the test programs: a line of it that could print their
         // pass, or end them early, goes to a person.
-        let suspects = crate::forgery::suspects(request.diff);
+        let mut suspects = crate::forgery::suspects(request.diff);
+        suspects.extend(go::suspects(&go_changes));
         if !suspects.is_empty() {
             return run.finish(Outcome::ReviewRequired, "output_forgery", suspects);
         }
@@ -90,7 +112,17 @@ fn tests_to_run(request: &Request<'_>) -> Result<(Vec<String>, Sources, Vec<Stri
         return Err(required.blockers);
     }
     let sources = rust_sources(request, &required.files).map_err(not_listed)?;
-    let protected = protected_files(request).map_err(not_listed)?;
+    let mut protected = protected_files(request).map_err(not_listed)?;
+    if request
+        .task
+        .verification
+        .iter()
+        .any(|command| go::is_go(&command.cmd))
+    {
+        protected.extend(go::module_files(&base));
+        protected.sort();
+        protected.dedup();
+    }
     Ok((required.files, sources, protected))
 }
 
@@ -119,7 +151,12 @@ fn run_commands(
             output.record["started_at"] = json!(started);
             output.record["finished_at"] = json!(finished);
         }
-        findings.push(classify(command, &output.record, &output.stdout, &expected));
+        findings.push(
+            match go::not_formatted(command, &output).filter(|_| command.kind == Kind::Gate) {
+                Some(blocker) => Finding::Blocked(blocker),
+                None => classify(command, &output.record, &output.stdout, &expected),
+            },
+        );
         let after = digests(workspace, &tests.protected);
         findings.extend(changed_by(command, &changed(&before, &after)));
         before = after;
@@ -165,7 +202,9 @@ fn run_one<'a>(
 ) -> (Output, Expected<'a>) {
     match test_runner(&command.cmd) {
         None => {
-            let output = run_command(workspace, request.scratch, command, &[], scrub, contain);
+            let output = go::vet_unavailable(command, &tests.plans).unwrap_or_else(|| {
+                run_command(workspace, request.scratch, command, &[], scrub, contain)
+            });
             (output, Expected::Unreadable)
         }
         Some(TestRunner::Cargo) => {
@@ -179,6 +218,14 @@ fn run_one<'a>(
                     }),
                 ),
             )
+        }
+        Some(TestRunner::Go) => {
+            let Some(plan) = tests.plans.get(&number) else {
+                unreachable!("every go test has a plan");
+            };
+            let (output, cases) =
+                go::run_go_test(request, workspace, command, plan, scrub, contain);
+            (output, Expected::Cases(&plan.numbers, cases))
         }
         Some(TestRunner::Php(_)) => {
             let report = request.scratch.join(format!("report-{number}.xml"));
@@ -255,7 +302,11 @@ fn questions(task: &Task, tests: &Tests, passed: &Passed) -> Vec<String> {
             Err(_) => with_a_test.extend(php_files.iter().copied()),
         }
     }
+    for plan in tests.plans.values() {
+        with_a_test.extend(plan.numbers.keys().map(String::as_str));
+    }
     answer.extend(not_run(task, &tests.files, &with_a_test));
+    answer.extend(go::questions(&tests.plans, &tests.go));
     answer
 }
 
@@ -288,6 +339,9 @@ fn confirmed(task: &Task, tests: &Tests, passed: &Passed) -> Value {
             confirmed.insert(format!("{class} ({number})"));
         }
     }
+    let (go_files, go_tests) = go::confirmed(&tests.plans);
+    files.extend(go_files);
+    confirmed.extend(go_tests);
     json!({
         "commands": task.verification.len(),
         "files": files,

@@ -23,7 +23,7 @@
         @if(($plan->suggestion['status'] ?? '') === 'evaluated')
             <p>{{ $plan->suggestion['question'] ?? '' }}</p>
             <p>Confidence: {{ $plan->suggestion['confidence'] ?? 'Not provided' }}</p>
-            <ul>
+            <ul class="link-list">
                 @foreach($plan->suggestion['sources'] ?? [] as $source)
                     <li><a href="{{ $source['url'] }}">{{ $source['title'] }}</a>, revision {{ $source['revision'] }}</li>
                 @endforeach
@@ -33,7 +33,7 @@
 @endif
 @if($tasks->isNotEmpty())
     <h2>Tasks from this plan</h2>
-    <ul>
+    <ul class="link-list">
         @foreach($tasks as $task)
             <li><a href="{{ route('molly.tasks.show', $task->id) }}">{{ $task->id }}</a>, {{ $task->status }}</li>
         @endforeach
@@ -70,7 +70,7 @@
         </form>
         <p>Each answer is saved. You can return to this plan later.</p>
         <p>Sources for this question:</p>
-        <ul>@foreach($nextStep['source_ids'] as $sourceId)<li><a href="{{ route('molly.guide') }}#source:{{ $sourceId }}">{{ $sourceTitles[$sourceId] }}</a></li>@endforeach</ul>
+        <ul class="link-list">@foreach($nextStep['source_ids'] as $sourceId)<li><a href="{{ route('molly.guide') }}#source:{{ $sourceId }}">{{ $sourceTitles[$sourceId] }}</a></li>@endforeach</ul>
     </section>
 @endif
 <section aria-labelledby="sources-heading">

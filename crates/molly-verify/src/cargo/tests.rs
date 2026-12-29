@@ -372,7 +372,7 @@ fn each_protected_file_that_compiling_changed_is_named() {
 /// When Git cannot list the protected files, nobody can say what compiling did to them.
 #[test]
 fn protected_files_that_git_cannot_list_stop_the_run() {
-    let mut fake = Fake::new("cargo-unknown", &["bin/cargo test"]);
+    let mut fake = Fake::new("cargo-not-listed", &["bin/cargo test"]);
     fake.0.base = "0".repeat(40);
     let (_, programs) = fake.run();
 

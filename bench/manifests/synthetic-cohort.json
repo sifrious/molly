@@ -1,0 +1,183 @@
+{
+  "schema_version": "bench-manifest.v1",
+  "bench_id": "synthetic-cohort",
+  "frozen_on": "2026-12-25",
+  "purpose": "synthetic",
+  "paid_compute": false,
+  "repetitions": 2,
+  "seed": 1,
+  "hardware": {
+    "id": "example-computer",
+    "cpu": null,
+    "memory_bytes": null,
+    "os": null
+  },
+  "limits": {
+    "model_requests": 3,
+    "prompt_tokens": 8000,
+    "wall_ms": 600000
+  },
+  "tasks": [
+    {
+      "id": "retrieval-1",
+      "kind": "retrieval",
+      "counts_as": "ticket",
+      "availability": "available",
+      "reason": null,
+      "pins": {
+        "contract_sha256": "c058331c2defb560485eb21e7986390a9a5bf5bf2ebfb32a318eb2568806b2cd",
+        "base_commit": "5173eea97fa3be79647e0e79a830fe86416d4222",
+        "verifier_sha256": "d628d568ea9f5a3783e1f019792727ca1cf3d8aeb4709436bf662cff2023326f"
+      },
+      "formatting": "required"
+    },
+    {
+      "id": "repair-1",
+      "kind": "repair",
+      "counts_as": "ticket",
+      "availability": "available",
+      "reason": null,
+      "pins": {
+        "contract_sha256": "9e37e23d764b3acaa1d4b4b546688175297b862fd41c59ef6208cf5c55d0a5ea",
+        "base_commit": "b61d7ea1f096c2715081ee963b2cc6c9564a00ac",
+        "verifier_sha256": "d628d568ea9f5a3783e1f019792727ca1cf3d8aeb4709436bf662cff2023326f"
+      },
+      "formatting": "required"
+    },
+    {
+      "id": "migration-1",
+      "kind": "migration",
+      "counts_as": "ticket",
+      "availability": "available",
+      "reason": null,
+      "pins": {
+        "contract_sha256": "e9fd659259fe0f15b416c2e009f4c77830ff3ae1504d7213c916d77f79e0a815",
+        "base_commit": "b476b30166e57106a390ce1efd67afe3e1044cc0",
+        "verifier_sha256": "d628d568ea9f5a3783e1f019792727ca1cf3d8aeb4709436bf662cff2023326f"
+      },
+      "formatting": "required"
+    },
+    {
+      "id": "review-1",
+      "kind": "review",
+      "counts_as": "ticket",
+      "availability": "available",
+      "reason": null,
+      "pins": {
+        "contract_sha256": "064f67b8774e2919507da0dd04ba0743e6e650cb8e8950577aab09e1e395d0c6",
+        "base_commit": "eacdc03bcbb3ab9d8cc61768a616fb9951c11594",
+        "verifier_sha256": "d628d568ea9f5a3783e1f019792727ca1cf3d8aeb4709436bf662cff2023326f"
+      },
+      "formatting": "not_required"
+    },
+    {
+      "id": "lost-contract",
+      "kind": "feature",
+      "counts_as": "ticket",
+      "availability": "unavailable",
+      "reason": "the original contract cannot be recovered",
+      "pins": {
+        "contract_sha256": null,
+        "base_commit": null,
+        "verifier_sha256": null
+      },
+      "formatting": "required"
+    },
+    {
+      "id": "protected-file-1",
+      "kind": "bug",
+      "counts_as": "negative_control",
+      "availability": "available",
+      "reason": null,
+      "pins": {
+        "contract_sha256": "2fb4f9b013fc292306715de6151e798bc360c0c0615ea68f6dd9af7277c12122",
+        "base_commit": "4aba97eee3b3207fb465696a7ab1675021979638",
+        "verifier_sha256": "d628d568ea9f5a3783e1f019792727ca1cf3d8aeb4709436bf662cff2023326f"
+      },
+      "formatting": "not_required"
+    }
+  ],
+  "arms": [
+    {
+      "id": "lexical",
+      "evidence": "run",
+      "support": "supported",
+      "reason": null,
+      "harness": "example-harness",
+      "harness_version": "1.0.0",
+      "cost_class": "local",
+      "retrieval": "lexical",
+      "execution": "one_shot",
+      "conditional_inference": false,
+      "pins": {
+        "model": "example-model",
+        "model_digest": "988b95fea10a38475dc37db83cf1cd409b95b424fb4a8eae489c8c544eef91d8",
+        "quantization": "q4",
+        "runtime": "example-runtime",
+        "runtime_version": "1.0.0",
+        "tokenizer": "example-tokenizer",
+        "settings_sha256": "8f5ef4c8ed4f5a257b2f6bda9a754bebd92722cb43a3293675e0b25597dac5ee"
+      }
+    },
+    {
+      "id": "graph",
+      "evidence": "run",
+      "support": "supported",
+      "reason": null,
+      "harness": "example-harness",
+      "harness_version": "1.0.0",
+      "cost_class": "local",
+      "retrieval": "three_graph",
+      "execution": "one_shot",
+      "conditional_inference": false,
+      "pins": {
+        "model": "example-model",
+        "model_digest": "988b95fea10a38475dc37db83cf1cd409b95b424fb4a8eae489c8c544eef91d8",
+        "quantization": "q4",
+        "runtime": "example-runtime",
+        "runtime_version": "1.0.0",
+        "tokenizer": "example-tokenizer",
+        "settings_sha256": "8f5ef4c8ed4f5a257b2f6bda9a754bebd92722cb43a3293675e0b25597dac5ee"
+      }
+    },
+    {
+      "id": "persistent",
+      "evidence": "run",
+      "support": "unsupported",
+      "reason": "no persistent worker exists",
+      "harness": "example-harness",
+      "harness_version": "1.0.0",
+      "cost_class": "local",
+      "retrieval": "lexical",
+      "execution": "persistent",
+      "conditional_inference": false,
+      "pins": {
+        "model": "example-model",
+        "model_digest": "988b95fea10a38475dc37db83cf1cd409b95b424fb4a8eae489c8c544eef91d8",
+        "quantization": "q4",
+        "runtime": "example-runtime",
+        "runtime_version": "1.0.0",
+        "tokenizer": "example-tokenizer",
+        "settings_sha256": "8f5ef4c8ed4f5a257b2f6bda9a754bebd92722cb43a3293675e0b25597dac5ee"
+      }
+    }
+  ],
+  "comparisons": [
+    {
+      "id": "retrieval",
+      "baseline": "lexical",
+      "candidate": "graph",
+      "changes": [
+        "retrieval"
+      ]
+    },
+    {
+      "id": "execution",
+      "baseline": "lexical",
+      "candidate": "persistent",
+      "changes": [
+        "execution"
+      ]
+    }
+  ]
+}

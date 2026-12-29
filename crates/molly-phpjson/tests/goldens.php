@@ -11,6 +11,13 @@
 //   escaped   json_encode(..., UNESCAPED_SLASHES): non-ASCII is escaped (the settings flags)
 //   pretty    json_encode(..., PRETTY_PRINT|UNESCAPED_SLASHES): what SettingsStore writes
 // A failure prints ERR:decode or ERR:encode instead.
+//
+// With the argument "floats" it writes tests/float_goldens.tsv instead:
+//   php crates/molly-phpjson/tests/goldens.php floats > crates/molly-phpjson/tests/float_goldens.tsv
+// Each line is: bits TAB plain TAB preserved
+//   bits      the double as 16 hex digits, most significant byte first
+//   plain     json_encode(double)
+//   preserved the same with JSON_PRESERVE_ZERO_FRACTION
 
 function escape(string $text): string
 {
@@ -31,6 +38,38 @@ function run(string $input, int $depth, int $flags): string
     } catch (JsonException) {
         return 'ERR:encode';
     }
+}
+
+if (($argv[1] ?? '') === 'floats') {
+    $print = function (float $value): void {
+        echo bin2hex(pack('E', $value)), "\t", json_encode($value), "\t", json_encode($value, JSON_PRESERVE_ZERO_FRACTION), "\n";
+    };
+
+    // Doubles exactly halfway between two shortest decimals, which end in an even digit in PHP.
+    foreach ([1125899906842624.25, 1125899906842624.75, 562949953421312.25, 562949953421312.75, 70368744177664.125, 70368744177664.375] as $value) {
+        $print($value);
+        $print(-$value);
+    }
+
+    // Every power of two. Above 2^-1022 the double below is nearer than the double above.
+    for ($exponent = -1074; $exponent <= 1023; $exponent++) {
+        $print(2.0 ** $exponent);
+    }
+
+    // Seeded binary fractions with few fraction bits, where most ties are.
+    mt_srand(20261225);
+    for ($i = 0; $i < 2000; $i++) {
+        $bits = mt_rand(1, 18);
+        $print((mt_rand(0, 2 ** 26 - 1) * 2 ** 26 + mt_rand(0, 2 ** 26 - 1)) / 2 ** $bits);
+    }
+
+    // Seeded doubles of any size.
+    for ($i = 0; $i < 1000; $i++) {
+        $value = unpack('E', pack('N', mt_rand(0, 0x7FEFFFFF)).pack('N', mt_rand(0, 0x7FFFFFFF) * 2 + mt_rand(0, 1)))[1];
+        $print($value);
+    }
+
+    exit;
 }
 
 $inputs = [];

@@ -25,7 +25,8 @@ class MollyCheckCommand extends Command
     {
         $input = json_decode(file_get_contents((string) $this->argument('input')), true, flags: JSON_THROW_ON_ERROR);
         $output = (string) $this->argument('output');
-        if (! is_array($input) || ! in_array($input['kind'] ?? null, ['verification', 'review'], true) || ! is_array($input['settings'] ?? null) || $output !== ($input['result_ref'] ?? null)) {
+        if (! is_array($input) || ! in_array($input['kind'] ?? null, ['verification', 'review'], true) || ! is_array($input['settings'] ?? null) || $output !== ($input['result_ref'] ?? null)
+            || (array_key_exists('structure', $input) && ! is_array($input['structure']) && $input['structure'] !== null)) {
             throw new RuntimeException('CHECK_INPUT_INVALID: Invalid internal check input.');
         }
         if (! function_exists('posix_setsid') || ! function_exists('posix_kill') || posix_setsid() === -1) {
@@ -38,8 +39,8 @@ class MollyCheckCommand extends Command
         try {
             $result = (new Workspace($input['workspace']))->duringCheck((string) ($input['workspace_lease'] ?? ''), fn (): array => $input['kind'] === 'verification'
                 ? $verify->handle($input['workspace'], $input['test_path'], $input['evidence_directory'], $settings)
-                : InferenceTrace::within($input['evidence_directory'].'/inference', 'review', fn (): array => $review->handle($input['prompt'], $input['before'], $input['after'], $settings, $input['workspace']), correlation: ['branch_id' => $input['branch_id'], 'attempt_id' => $input['attempt_id']]));
-            $passed = $input['kind'] === 'verification' ? ($result['status'] ?? null) === 'passed' : $review->passed($result, $input['after']);
+                : InferenceTrace::within($input['evidence_directory'].'/inference', 'review', fn (): array => $review->handle($input['prompt'], $input['before'], $input['after'], $settings, $input['workspace'], $input['structure'] ?? null), correlation: ['branch_id' => $input['branch_id'], 'attempt_id' => $input['attempt_id']]));
+            $passed = $input['kind'] === 'verification' ? ($result['status'] ?? null) === 'passed' : $review->passed($result, $input['after'], $input['structure'] ?? null);
             $failure = $passed ? null : ($result['reason'] ?? 'review_blocking');
         } catch (Throwable $exception) {
             $passed = false;

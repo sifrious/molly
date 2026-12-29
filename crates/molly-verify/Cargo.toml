@@ -14,9 +14,9 @@ serde.workspace = true
 serde_json.workspace = true
 sha2.workspace = true
 
-# The workspace forbids unsafe code. The verifier needs it for four calls into libSystem on macOS
-# (`src/contain/darwin.rs`), so here it is denied instead, and only that module allows it. The
-# other lints are the ones of the workspace.
+# The workspace forbids unsafe code. The verifier needs it for a few calls into the C library of
+# macOS and Linux (`src/contain/darwin.rs` and `src/contain/linux.rs`), so here it is denied
+# instead, and only those modules allow it. The other lints are the ones of the workspace.
 [lints.rust]
 unsafe_code = "deny"
 

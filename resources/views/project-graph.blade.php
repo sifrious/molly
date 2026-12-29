@@ -94,7 +94,7 @@
                     @foreach($board['cards'] as $item)
                     @php([$title, $detail] = $card($item))
                     @php($tag = $item['node']['type'] === 'run' ? 'a' : 'div')
-                    <{{ $tag }} class="card state-{{ $state($item['node']) }}{{ $item['node']['type'] === 'blocker' ? ' on-critical' : '' }}" @if($tag === 'a') href="{{ route('molly.runs.show', $item['node']['key']) }}" @endif title="{{ $item['node']['label'] }}" style="left: {{ $item['x'] }}px; top: {{ $item['y'] + 32 }}px; width: 180px; height: 56px"><b>{{ $title }}</b><span>{{ $detail }}</span></{{ $tag }}>
+                    <{{ $tag }} class="card state-{{ $state($item['node']) }}{{ $item['node']['type'] === 'blocker' ? ' on-critical' : '' }}" @if($tag === 'a') href="{{ route('molly.runs.show', $item['node']['key']) }}" @endif title="{{ $item['node']['label'] }}" style="left: {{ $item['x'] }}px; top: {{ $item['y'] + 32 }}px; width: {{ \Sifrious\Molly\Knowledge\ProjectBoard::CARD_WIDTH }}px; min-height: {{ \Sifrious\Molly\Knowledge\ProjectBoard::CARD_HEIGHT }}px"><b>{{ $title }}</b><span>{{ $detail }}</span></{{ $tag }}>
                     @endforeach
                 </div>
             </div>

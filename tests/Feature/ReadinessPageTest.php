@@ -173,6 +173,9 @@ it('puts skip, navigation, the workspace field, and refresh in keyboard order', 
         'Refresh checks',
         '1 Unknown',
         '12 Passed',
+        // A checks table scrolls sideways on a narrow screen, so its wrap is a named tab stop.
+        'Unknown checks',
+        'Passed checks',
     ])
         ->and($stops['hrefs']['Readiness'])->toBe(route('molly.readiness'))
         ->and($stops['positiveTabindex'])->toBe([])
@@ -230,16 +233,19 @@ function readinessFocusStops(string $html): array
             'input' => ! $disabled && strtolower($node->getAttribute('type')) !== 'hidden',
             'select', 'textarea' => ! $disabled,
             'summary' => true,
-            default => false,
+            // Any other element is a tab stop only through tabindex="0", such as a scrolling region.
+            default => $tabindex !== '',
         };
         // The content of a closed details element is not shown, so it holds no tab stop.
         $hidden = $tag !== 'summary' && (new DOMXPath($document))->query('ancestor::details[not(@open)]', $node)->length > 0;
         if (! $focusable || $hidden) {
             continue;
         }
-        $label = $tag === 'input'
-            ? $node->getAttribute('id')
-            : trim(preg_replace('/\s+/', ' ', $node->textContent) ?? '');
+        $label = match (true) {
+            $tag === 'input' => $node->getAttribute('id'),
+            $tabindex !== '' && $node->hasAttribute('aria-label') => $node->getAttribute('aria-label'),
+            default => trim(preg_replace('/\s+/', ' ', $node->textContent) ?? ''),
+        };
         $labels[] = $label;
         if ($tag === 'a' && $label !== '') {
             $hrefs[$label] = $node->getAttribute('href');

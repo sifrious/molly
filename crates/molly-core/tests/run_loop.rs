@@ -7,7 +7,7 @@ use std::path::{Path, PathBuf};
 
 use molly_verify::sha256_hex;
 use serde_json::{Value, json};
-use support::{FIXED, FakeOllama, Reply, Run, WRONG, fake_ollama};
+use support::{FIXED, FakeOllama, Reply, Run, WRONG, fake_ollama, kill_9, wait_until};
 
 /// The loop document of the sample change up to its inventory, for the task of `fixtures/m1`.
 fn ready() -> Value {
@@ -305,19 +305,17 @@ fn a_run_that_was_killed_does_not_go_on_with_another_test() {
     let model = fake_ollama(vec![Reply::Hang, Reply::Answer(FIXED)]);
     let mut run = Run::new("loop-resume", &model.url);
     run.task = copy_task(&run.root);
-    run.lease_ttl_ms = 500;
+    // Only the run that is killed has a shorter lease, and the test waits it out. With less
+    // than this a loaded machine makes a live run lose its lease.
+    let normal = std::mem::replace(&mut run.lease_ttl_ms, 10_000);
     let file = run.root.join("loop.json");
     std::fs::write(&file, document.to_string()).expect("loop file");
     run.extra = vec!["--loop".to_owned(), file.display().to_string()];
     let mut child = run.spawn();
-    let waited = std::time::Instant::now();
-    while model.hits() == 0 {
-        assert!(waited.elapsed().as_secs() < 60, "the model was not asked");
-        std::thread::sleep(std::time::Duration::from_millis(50));
-    }
-    child.kill().expect("kill");
-    child.wait().expect("wait");
-    std::thread::sleep(std::time::Duration::from_millis(700));
+    wait_until("the model request", || model.hits() > 0);
+    kill_9(&mut child);
+    run.wait_for_lease_expiry();
+    run.lease_ttl_ms = normal;
     let printed = Value::Null;
     let mut started = Started {
         run,

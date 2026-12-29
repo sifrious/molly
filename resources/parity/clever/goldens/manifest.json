@@ -1,7 +1,7 @@
 {
     "schema_version": 1,
     "generator": "tests/Feature/CleverParityTest.php",
-    "source_sha256": "d815fda2874d9fd867a99f45af398b723794a52912fd646d909e1a5c55972826",
+    "source_sha256": "9c50846ca1619c55eb30da7aa1bfdb2a043a67d79fa7dbfdf907daec28b7d09d",
     "scenarios": [
         "normal-defaults",
         "normal-low-thresholds",

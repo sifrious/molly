@@ -72,6 +72,7 @@ pub mod steps;
 mod testing;
 pub mod tracker;
 pub mod view;
+pub mod visual;
 pub mod wiring;
 pub mod workflow;
 mod workspace;

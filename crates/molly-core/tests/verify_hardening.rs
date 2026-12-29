@@ -14,8 +14,12 @@ fn fixture() -> PathBuf {
     PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../molly-run/fixtures/m1")
 }
 
+/// `molly-core` with a Molly home that does not exist: no settings of the account are read, no
+/// task is bound, and a refused run writes nothing at all.
 fn molly_core() -> Command {
-    Command::new(env!("CARGO_BIN_EXE_molly-core"))
+    let mut command = Command::new(env!("CARGO_BIN_EXE_molly-core"));
+    command.env("MOLLY_HOME", scratch_dir("verify-molly-home"));
+    command
 }
 
 fn candidate(trusted: &Path, base: &str, work: &Path, body: &str) -> Vec<u8> {

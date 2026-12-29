@@ -149,6 +149,13 @@ inputs under four flag sets. Regenerate it with PHP 8.4 from the repository root
 php crates/molly-phpjson/tests/goldens.php > crates/molly-phpjson/tests/goldens.tsv
 ```
 
+`tests/float_goldens.tsv` holds PHP's text for 5,110 generated floats, including every power of
+two. Regenerate it with:
+
+```sh
+php crates/molly-phpjson/tests/goldens.php floats > crates/molly-phpjson/tests/float_goldens.tsv
+```
+
 ### Differential fuzz harness
 
 `fuzz/php_differential.rs` generates seeded inputs, gives each to PHP and to this crate, and
@@ -159,7 +166,9 @@ exits non-zero on any difference. It needs PHP 8.4 on `PATH` (or `PHP=/path/to/p
 cargo run --release -p molly-phpjson --example php_differential -- --seeds 1,2,3,4
 ```
 
-Options: `--seeds 1,2,3` (default `1`), `--count 4000` random inputs per seed, `--php PATH`.
+Options: `--seeds 1,2,3` (default `1`), `--count 4000` random inputs per seed, `--floats N`
+generated floats per seed (default 0), `--php PATH`. With `--floats N` above 0, each seed also
+gets every power of two and the doubles on both sides of it.
 Exit status is 0 for no differences, 1 for differences (the first ten per seed are printed
 with both answers) and 2 when PHP cannot be run.
 

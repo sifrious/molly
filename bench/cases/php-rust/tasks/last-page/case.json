@@ -1,0 +1,18 @@
+{
+  "schema_version": "php-rust-case.v1",
+  "id": "last-page",
+  "title": "Count the last, partly filled page",
+  "task": "Pages::last returns the number of the last page. A page that is only partly filled counts too, and an empty list still has page 1. Change only app/Support/Pages.php.",
+  "file": "app/Support/Pages.php",
+  "test": "tests/Unit/PagesTest.php",
+  "symbols": [
+    "Pages",
+    "last"
+  ],
+  "expected": "fixed",
+  "note": "An off-by-one error. The required test uses a Pest dataset.",
+  "known_fix": {
+    "from": "intdiv($items, $perPage)",
+    "to": "intdiv($items + $perPage - 1, $perPage)"
+  }
+}
