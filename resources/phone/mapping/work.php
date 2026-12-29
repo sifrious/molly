@@ -108,32 +108,32 @@ return [
         'native' => null,
         'reason' => 'The Factory has no phone screen yet. The phone reads the same work on the status screen.',
     ],
-    'react:Factory.Index.Tabs' => [
+    'react:factory-board.Tabs' => [
         'level' => 'molecule',
         'native' => null,
         'reason' => 'It switches between the lanes of the Factory board. The Factory has no phone screen yet. The phone reads the same work on the status screen.',
     ],
-    'react:Factory.Index.Cards' => [
+    'react:factory-board.Cards' => [
         'level' => 'organism',
         'native' => null,
         'reason' => 'It lists the cards of one state of the Factory board. The Factory has no phone screen yet. The phone reads the same work on the status screen.',
     ],
-    'react:Factory.Index.Card' => [
+    'react:factory-board.Card' => [
         'level' => 'organism',
         'native' => null,
         'reason' => 'It is one card of the Factory board. The Factory has no phone screen yet. The phone reads the same work on the status screen.',
     ],
-    'react:Factory.Index.Worker' => [
+    'react:factory-board.Worker' => [
         'level' => 'organism',
         'native' => null,
         'reason' => 'It is one worker of the Factory roster. The Factory has no phone screen yet. The phone reads the same work on the status screen.',
     ],
-    'react:Factory.Index.Fact' => [
+    'react:factory-board.Fact' => [
         'level' => 'atom',
         'native' => null,
         'reason' => 'It shows a value of the Factory roster with where the value comes from. The Factory has no phone screen yet. The phone reads the same work on the status screen.',
     ],
-    'react:Factory.Index.Held' => [
+    'react:factory-board.Held' => [
         'level' => 'atom',
         'native' => null,
         'reason' => 'It names the card a worker of the Factory roster holds. The Factory has no phone screen yet. The phone reads the same work on the status screen.',
@@ -167,5 +167,50 @@ return [
         'level' => 'atom',
         'native' => null,
         'reason' => 'It shortens a digest on the page of a Factory card. The Factory has no phone screen yet. The phone reads the same work on the status screen.',
+    ],
+    'react:factory-board.Board' => [
+        'level' => 'organism',
+        'native' => null,
+        'reason' => 'It draws the lanes, the other states and the side panel of the Factory board. The Factory has no phone screen yet. The phone reads the same work on the status screen.',
+    ],
+    'react:factory-board.Mark' => [
+        'level' => 'atom',
+        'native' => null,
+        'reason' => 'It is the mark of a worker on the Factory board, on a card and in the roster. The Factory has no phone screen yet. The phone reads the same work on the status screen.',
+    ],
+    'react:factory-board.QueuePlace' => [
+        'level' => 'atom',
+        'native' => null,
+        'reason' => 'It says where a start of a Factory card waits in the queue. The Factory has no phone screen yet. The phone reads the same work on the status screen.',
+    ],
+    'react:factory.LiveStatus' => [
+        'level' => 'molecule',
+        'native' => null,
+        'reason' => 'It says whether an open Factory page is live, paused, offline or out of date. The Factory has no phone screen yet. The phone reads the same work on the status screen.',
+    ],
+    'react:factory-review.ReviewQueue' => [
+        'level' => 'organism',
+        'native' => null,
+        'reason' => 'It lists the Factory changes a person may approve, and sends the approvals. The Factory has no phone screen yet. The phone reads the same work on the status screen.',
+    ],
+    'react:factory-review.ReviewPanel' => [
+        'level' => 'organism',
+        'native' => null,
+        'reason' => 'It shows what a person approves on the page of a Factory card, by digest. The Factory has no phone screen yet. The phone reads the same work on the status screen.',
+    ],
+    'react:factory-review.Receipts' => [
+        'level' => 'molecule',
+        'native' => null,
+        'reason' => 'It lists the answer for each approval sent from the Factory. The Factory has no phone screen yet. The phone reads the same work on the status screen.',
+    ],
+    'react:factory-commands.Commands' => [
+        'level' => 'organism',
+        'native' => null,
+        'reason' => 'It lists the commands of a saved task on the page of a Factory card. The Factory has no phone screen yet. The phone reads the same work on the status screen.',
+    ],
+    'react:factory-commands.Provenance' => [
+        'level' => 'molecule',
+        'native' => null,
+        'reason' => 'It lists the delivery steps of a Factory card, each with its receipt or the reason it has none. The Factory has no phone screen yet. The phone reads the same work on the status screen.',
     ],
 ];
