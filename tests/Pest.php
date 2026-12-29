@@ -21,7 +21,14 @@ use Sifrious\Molly\Tests\TestCase;
 use Symfony\Component\Console\Output\BufferedOutput;
 use Symfony\Component\Process\Process;
 
-pest()->extend(TestCase::class)->in('Feature', 'Unit');
+// These suites construct their subjects directly. Keep them on Pest's base case
+// instead of booting Testbench for every dataset row.
+$standaloneUnitDirectories = ['Contracts', 'Execution', 'Journal', 'Lessons', 'Tui', 'Verification', 'Work'];
+$laravelUnitTargets = array_filter(
+    glob(__DIR__.'/Unit/*') ?: [],
+    static fn (string $path): bool => ! in_array(basename($path), $standaloneUnitDirectories, true),
+);
+pest()->extend(TestCase::class)->in('Feature', ...$laravelUnitTargets);
 
 /** Manifest digests of the Ollama models on the acceptance Mac, as the bundled catalogue records them. */
 const GPT_OSS_20B_DIGEST = '17052f91a42e97930aa6e28a6c6c06a983e6a58dbb00434885a0cf5313e376f7';
