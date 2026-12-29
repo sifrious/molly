@@ -165,6 +165,8 @@ Dependabot still opens Composer update pull requests. It no longer opens GitHub 
 
 ## What the tests fake
 
+The contract, execution value, journal, lesson map, terminal component, verification evidence and work unit tests do not boot Laravel. They still run under `vendor/bin/pest tests/Unit`. Use `tests/Feature` (or another Testbench-backed unit directory) for database, HTTP, facade and container behavior.
+
 Model responses are faked wherever the model is not the thing under test. Task state, file validation, the Pest subprocess, queue behavior, evidence handling, parallel checks, and the sandbox policy run for real. Jev is tested through Molly's own classifier seam and against Laravel AI's classification fakes in every lane. A live run with a configured model is recorded separately and is not part of the suite.
 
 ## Graph snapshots
