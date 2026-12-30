@@ -280,57 +280,10 @@ def build(args, manifest, leased, base_dir):
             "packet_invalid", "lease ticket is not a safe path")
     root = base_dir / f"{ticket}-attempt-{attempt}"
     task, workflow, repo, revision, loop = frozen_packet(manifest, leased, args.packet_policy)
-    if loop is not None and leased.get("retry_evidence") is not None:
-        digest = leased["retry_evidence"]
-        valid_sb = (
-            attempt == 2
-            and args.triage_dir is not None
-            and isinstance(digest, str)
-            and DIGEST.fullmatch(digest) is not None
-            and send_back_notes(args.triage_dir / (digest + ".json")) is not None
-        )
-        require(valid_sb,
-                "packet_invalid", "private rework allows at most one valid review send-back retry")
+    require(loop is None or leased.get("retry_evidence") is None,
+            "packet_invalid", "private rework requires a newly sealed task and loop packet")
     root.mkdir(mode=0o700, exist_ok=True)
-    orig_task_sha = sha256(task)
     task = retry_packet(args.triage_dir, leased, task, repo, root)
-    if loop is not None and leased.get("retry_evidence") is not None:
-        doc = json.loads(loop)
-        cp = doc.get("private_protocol", {}).get("checkpoint")
-        if isinstance(cp, dict) and cp.get("task_sha256") == orig_task_sha:
-            new_sha = sha256(task)
-            cp["task_sha256"] = new_sha
-            prev = None
-            def _canon(obj):
-                if isinstance(obj, dict):
-                    return {k: _canon(obj[k]) for k in sorted(obj)}
-                if isinstance(obj, list):
-                    return [_canon(x) for x in obj]
-                return obj
-            new_receipts = []
-            for rec in cp.get("receipts", []):
-                outs = {}
-                for k, v in sorted(rec.get("outputs", {}).items()):
-                    val = v["value"]
-                    sha = v["sha256"]
-                    if isinstance(val, dict) and val.get("task_sha256") == orig_task_sha:
-                        val = dict(val, task_sha256=new_sha)
-                        sha = hashlib.sha256(json.dumps(val, separators=(",", ":"), ensure_ascii=False, sort_keys=True).encode("utf-8")).hexdigest()
-                    outs[k] = {"sha256": sha, "value": val}
-                ordered = {
-                    "stage": rec["stage"],
-                    "stage_id": rec["stage_id"],
-                    "prior_receipt_sha256": prev,
-                    "task_sha256": new_sha,
-                    "base_revision": rec["base_revision"],
-                    "profile_sha256": rec["profile_sha256"],
-                    "outputs": outs,
-                }
-                raw_rec = json.dumps(ordered, separators=(",", ":"), ensure_ascii=False).encode("utf-8")
-                prev = hashlib.sha256(raw_rec).hexdigest()
-                new_receipts.append(ordered)
-            cp["receipts"] = new_receipts
-            loop = json.dumps(doc).encode()
     environment = dict(os.environ, MOLLY_HOME=str(root / "home"),
                        MOLLY_PROVIDERS="ollama", MOLLY_LOCAL_MODEL_SLOT=str(args.model_slot))
     (root / "home").mkdir(mode=0o700, exist_ok=True)
@@ -357,7 +310,7 @@ def build(args, manifest, leased, base_dir):
 
 
 def submit_triage(args, accepted):
-    if args.triage_dir is None or getattr(args, "packet_policy", "ordinary") == "private":
+    if args.triage_dir is None:
         return
     paths = sorted(args.triage_dir.glob("*.json"))
     require(len(paths) <= 256, "packet_invalid", "archive old private triage receipts before continuing")
@@ -381,7 +334,7 @@ def submit_triage(args, accepted):
 
 
 def drive(args, manifest):
-    require(args.packet_policy == "ordinary" or args.triage_dir is None or not args.watch,
+    require(args.packet_policy == "ordinary" or args.triage_dir is None,
             "packet_invalid", "private rework needs a new approved packet, not a watched triage directory")
     args.ollama = loopback(args.ollama)
     require(NAME.fullmatch(args.worker) and args.worker not in (".", "..") and len(args.worker) <= 120,
