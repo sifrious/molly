@@ -1170,3 +1170,206 @@ pub(crate) fn land(person: &Person, plan: &LandingPlan) -> Result<Value, Landing
         "gate": plan.gate.to_json(),
     }))
 }
+
+/// Record a `test_lock` automatically when `~/.molly/gate/settings.json` carries a recorded
+/// `auto_lock` approval. Still runs `prepare_lock` (verifying the RED baseline, test digest,
+/// bootstrap hashes, and `task.protected`) and refuses with `AUTO_LOCK_NOT_APPROVED` when no
+/// approval is recorded.
+pub fn record_auto_lock(
+    home: &GateHome,
+    request: &LockRequest,
+) -> Result<Record, CommandError> {
+    let config = crate::log::auto_lock_config(home)?.ok_or_else(|| {
+        error(
+            "AUTO_LOCK_NOT_APPROVED",
+            "Automatic test locking is not approved in ~/.molly/gate/settings.json. Run `molly-gate approve-auto-lock` from a terminal to enable it.",
+        )
+    })?;
+    let prepared = prepare_lock(home, request)?;
+    let person = Person::from_auto_lock(&config);
+    let records = record(home, &person, prepared)?;
+    records
+        .into_iter()
+        .next()
+        .ok_or_else(|| error("DECISION_LOG_EMPTY", "No lock record was written."))
+}
+
+
+#[cfg(test)]
+mod auto_lock_tests {
+    use super::*;
+    use crate::cli;
+    use crate::gate::{check_before_run_in, check_handoff_in};
+    use crate::log::{AutoLockConfig, GateHome, auto_lock_config, write_auto_lock_config};
+
+    fn temp_dir(name: &str) -> PathBuf {
+        let dir = std::env::temp_dir().join(format!(
+            "molly-gate-auto-lock-{name}-{}",
+            std::process::id()
+        ));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).unwrap();
+        dir
+    }
+
+    fn init_repo(dir: &Path) -> String {
+        let run = |args: &[&str]| {
+            let out = Command::new("git")
+                .args(args)
+                .current_dir(dir)
+                .output()
+                .unwrap();
+            assert!(out.status.success(), "git {args:?}: {}", String::from_utf8_lossy(&out.stderr));
+            String::from_utf8_lossy(&out.stdout).trim().to_owned()
+        };
+        run(&["init", "-q"]);
+        run(&["config", "user.name", "Mary Perry"]);
+        run(&["config", "user.email", "83845130+sifrious@users.noreply.github.com"]);
+        std::fs::create_dir_all(dir.join("tests/Feature")).unwrap();
+        std::fs::write(
+            dir.join("tests/Feature/AutoLockTest.php"),
+            "<?php\ntest('fails on base', fn () => expect(true)->toBeFalse());\n",
+        ).unwrap();
+        run(&["add", "-A"]);
+        run(&["commit", "-q", "-m", "base"]);
+        run(&["rev-parse", "HEAD"])
+    }
+
+    fn fake_red_command(test_rel: &str) -> Vec<String> {
+        let script = format!(
+            r#"cat > "$1" <<'XML'
+<?xml version="1.0" encoding="UTF-8"?>
+<testsuites>
+  <testsuite name="AutoLockTest" tests="1" assertions="1" errors="0" failures="1">
+    <testcase name="fails on base" class="Tests\Feature\AutoLockTest" file="{test_rel}" line="2" assertions="1">
+      <failure type="ExpectationFailedException">Failed asserting that true is false.</failure>
+    </testcase>
+  </testsuite>
+</testsuites>
+XML
+exit 1"#
+        );
+        vec![
+            "/bin/sh".to_owned(),
+            "-c".to_owned(),
+            script,
+            "--".to_owned(),
+            "{junit}".to_owned(),
+        ]
+    }
+
+    #[test]
+    fn auto_lock_refuses_without_recorded_approval() {
+        let root = temp_dir("refuses");
+        let repo = root.join("repo");
+        std::fs::create_dir_all(&repo).unwrap();
+        let rev = init_repo(&repo);
+        let home = GateHome::at(root.join("gate"));
+        let test_rel = "tests/Feature/AutoLockTest.php";
+        let task_file = root.join("task.json");
+        std::fs::write(
+            &task_file,
+            serde_json::to_string_pretty(&json!({
+                "id": "MME-9999",
+                "repo": repo.to_string_lossy(),
+                "revision": rev,
+                "authorized_files": ["src/Foo.php"],
+                "protected": [test_rel],
+                "required_tests": [test_rel],
+            })).unwrap(),
+        ).unwrap();
+        assert_eq!(auto_lock_config(&home).unwrap(), None);
+        let err = record_auto_lock(
+            &home,
+            &LockRequest {
+                task_file: task_file.clone(),
+                test: test_rel.to_owned(),
+                reason: "Auto lock attempt without approval".to_owned(),
+                command: fake_red_command(test_rel),
+                timeout: Duration::from_secs(30),
+            },
+        ).unwrap_err();
+        assert_eq!(err.code, "AUTO_LOCK_NOT_APPROVED");
+        let _ = std::fs::remove_dir_all(&root);
+    }
+
+    #[test]
+    fn auto_lock_records_valid_lock_and_keeps_locked_test_immutable() {
+        let root = temp_dir("works");
+        let repo = root.join("repo");
+        std::fs::create_dir_all(&repo).unwrap();
+        let rev = init_repo(&repo);
+        let gate_dir = root.join("gate");
+        let home = GateHome::at(&gate_dir);
+        let cfg = AutoLockConfig {
+            approved_by: "Mary Perry".to_owned(),
+            approved_at: "2026-12-30T15:54:00-05:00".to_owned(),
+            reason: Some("Approved automatic test lock".to_owned()),
+        };
+        write_auto_lock_config(&home, &cfg).unwrap();
+        assert_eq!(auto_lock_config(&home).unwrap(), Some(cfg));
+        let test_rel = "tests/Feature/AutoLockTest.php";
+        let task_doc = json!({
+            "id": "MME-9998",
+            "repo": repo.to_string_lossy(),
+            "revision": rev,
+            "authorized_files": ["src/Foo.php"],
+            "protected": [test_rel],
+            "required_tests": [test_rel],
+        });
+        let task_file = root.join("task.json");
+        std::fs::write(&task_file, serde_json::to_string_pretty(&task_doc).unwrap()).unwrap();
+        let record = record_auto_lock(
+            &home,
+            &LockRequest {
+                task_file: task_file.clone(),
+                test: test_rel.to_owned(),
+                reason: "Step 4 auto-locked RED test".to_owned(),
+                command: fake_red_command(test_rel),
+                timeout: Duration::from_secs(30),
+            },
+        ).unwrap();
+        assert_eq!(record.kind, "test_lock");
+        assert_eq!(record.by["name"], json!("Mary Perry"));
+        assert_eq!(record.by["confirmation"], json!("auto_lock"));
+        let facts = TaskFacts::read(&task_file).unwrap();
+        check_before_run_in(&home, &facts, &task_file).unwrap();
+        let handoff = json!({
+            "task": task_doc,
+            "mapping": {"confirmed_by": "rule"},
+            "test_lock": lock_output(&record),
+        });
+        check_handoff_in(&home, &handoff, &task_file).unwrap();
+        let audit = cli::run(&[
+            "audit".to_owned(),
+            "--gate-home".to_owned(),
+            gate_dir.to_string_lossy().into_owned(),
+        ]);
+        assert_eq!(audit.code, 0, "audit stderr: {}", audit.stderr);
+        let out = audit.stdout.unwrap();
+        assert_eq!(out["status"], json!("ok"));
+        assert_eq!(out["auto_locked"], json!([record.id]));
+        std::fs::write(
+            repo.join(test_rel),
+            "<?php\ntest('tampered', fn () => expect(true)->toBeTrue());\n",
+        ).unwrap();
+        let refusal = check_before_run_in(&home, &facts, &task_file).unwrap_err();
+        assert_eq!(refusal.code, "APPROVAL_DIGEST_MISMATCH");
+        let unprotected_file = root.join("task-unprotected.json");
+        std::fs::write(
+            &unprotected_file,
+            serde_json::to_string_pretty(&json!({
+                "id": "MME-9998",
+                "repo": repo.to_string_lossy(),
+                "revision": rev,
+                "authorized_files": ["src/Foo.php"],
+                "protected": [],
+                "required_tests": [test_rel],
+            })).unwrap(),
+        ).unwrap();
+        let facts2 = TaskFacts::read(&unprotected_file).unwrap();
+        let refusal2 = check_before_run_in(&home, &facts2, &unprotected_file).unwrap_err();
+        assert_eq!(refusal2.code, "TEST_NOT_LOCKED");
+        let _ = std::fs::remove_dir_all(&root);
+    }
+}
