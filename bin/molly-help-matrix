@@ -1,0 +1,142 @@
+#!/usr/bin/env php
+<?php
+
+/*
+ * Acceptance check M01.1: every documented molly: and clever: command exists and `--help` exits 0.
+ *
+ * Reads the command names in the commands reference, reads `artisan list --format=json`, runs
+ * `artisan <command> --help` for every name in either list, and writes help-matrix.json.
+ *
+ * Exit 0: both lists are equal and every --help exited 0.
+ * Exit 1: a command is missing from one list, or a --help exited non-zero.
+ * Exit 2: the command could not read its inputs.
+ *
+ * This script has no Composer dependencies so it can run against a consumer application that
+ * only holds the installed candidate.
+ */
+
+const MATRIX_SCHEMA = 'molly.help-matrix/1';
+const COMMAND_NAME = '/(?<![\w:-])(?:molly|clever):[a-z0-9-]+(?::[a-z0-9-]+)*/';
+
+function usage(): string
+{
+    return <<<'TXT'
+Usage: molly-help-matrix [--artisan <file>] [--reference <commands.md>] [--out <help-matrix.json>]
+
+  --artisan    The consumer application's artisan file. Defaults to ./artisan.
+  --reference  The commands reference. Defaults to docs/reference/commands.md in this repository.
+  --out        Where to write the matrix. Defaults to ./help-matrix.json.
+
+TXT;
+}
+
+function stop(string $message): never
+{
+    fwrite(STDERR, $message.PHP_EOL);
+    exit(2);
+}
+
+/** @return array{exit: int, stdout: string, stderr: string} */
+function artisan(string $artisan, array $arguments): array
+{
+    $errors = tmpfile();
+    $process = proc_open(
+        [PHP_BINARY, $artisan, ...$arguments, '--no-interaction'],
+        [['file', '/dev/null', 'r'], ['pipe', 'w'], $errors],
+        $pipes,
+    );
+    if (! is_resource($process)) {
+        stop("Could not run {$artisan}.");
+    }
+    $stdout = stream_get_contents($pipes[1]);
+    fclose($pipes[1]);
+    $exit = proc_close($process);
+    rewind($errors);
+
+    return ['exit' => $exit, 'stdout' => (string) $stdout, 'stderr' => trim((string) stream_get_contents($errors))];
+}
+
+$options = getopt('', ['artisan:', 'reference:', 'out:', 'help']);
+if ($options === false || isset($options['help'])) {
+    fwrite(isset($options['help']) ? STDOUT : STDERR, usage());
+    exit(isset($options['help']) ? 0 : 2);
+}
+
+$artisan = $options['artisan'] ?? getcwd().'/artisan';
+$reference = $options['reference'] ?? dirname(__DIR__).'/docs/reference/commands.md';
+$out = $options['out'] ?? getcwd().'/help-matrix.json';
+
+is_file($artisan) || stop("No artisan file at {$artisan}.");
+is_file($reference) || stop("No commands reference at {$reference}.");
+
+preg_match_all(COMMAND_NAME, (string) file_get_contents($reference), $matches);
+$documented = array_values(array_unique($matches[0]));
+sort($documented);
+$documented !== [] || stop("{$reference} names no molly: or clever: command.");
+
+$list = artisan($artisan, ['list', '--format=json']);
+$decoded = json_decode($list['stdout'], true);
+if ($list['exit'] !== 0 || ! is_array($decoded) || ! is_array($decoded['commands'] ?? null)) {
+    stop("`artisan list --format=json` exited {$list['exit']} without a command list.");
+}
+
+$registered = [];
+foreach ($decoded['commands'] as $command) {
+    if (is_string($command['name'] ?? null) && preg_match('/^(molly|clever):/', $command['name']) === 1) {
+        $registered[] = $command['name'];
+    }
+}
+sort($registered);
+
+$missing = array_values(array_diff($documented, $registered));
+$undocumented = array_values(array_diff($registered, $documented));
+$names = array_values(array_unique([...$documented, ...$registered]));
+sort($names);
+
+$problems = [];
+foreach ($missing as $name) {
+    $problems[] = "{$name} is documented but not registered.";
+}
+foreach ($undocumented as $name) {
+    $problems[] = "{$name} is registered but not documented.";
+}
+
+$rows = [];
+foreach ($names as $name) {
+    $help = artisan($artisan, [$name, '--help']);
+    $row = [
+        'name' => $name,
+        'documented' => in_array($name, $documented, true),
+        'registered' => in_array($name, $registered, true),
+        'help_exit_code' => $help['exit'],
+    ];
+    if ($help['exit'] !== 0) {
+        $row['error'] = $help['stderr'];
+        $problems[] = "{$name} --help exited {$help['exit']}.";
+    }
+    $rows[] = $row;
+}
+
+$matrix = [
+    'schema' => MATRIX_SCHEMA,
+    'check' => 'M01.1',
+    'ok' => $problems === [],
+    'documented' => count($documented),
+    'registered' => count($registered),
+    'documented_not_registered' => $missing,
+    'registered_not_documented' => $undocumented,
+    'commands' => $rows,
+];
+
+$json = json_encode($matrix, JSON_PRETTY_PRINT | JSON_UNESCAPED_SLASHES | JSON_THROW_ON_ERROR).PHP_EOL;
+file_put_contents($out, $json) !== false || stop("Could not write {$out}.");
+
+foreach ($problems as $problem) {
+    fwrite(STDERR, $problem.PHP_EOL);
+}
+printf(
+    "%d documented, %d registered, %d problems. Wrote %s\n",
+    count($documented), count($registered), count($problems), $out,
+);
+
+exit($problems === [] ? 0 : 1);
