@@ -21,6 +21,20 @@ jobs:
           persist-credentials: false
       - name: Check receipt adapter
         run: python3 -m unittest discover -s scripts -p test_github_actions_receipt.py
+      # The Rust preflight suite runs real Pest against a private test fixture.
+      # Jobs use separate VMs; the Ubuntu PHP job cannot provide this vendor tree.
+      - uses: shivammathur/setup-php@c91f2a269170e088f7ac26baf75b2ed61772ce8a
+        with:
+          php-version: '8.5'
+          extensions: dom, mbstring, pdo_sqlite, sqlite3
+          coverage: none
+          tools: composer:v2
+      - name: Install locked PHP fixtures for Rust preflight
+        run: |
+          test -f composer.lock
+          composer install --no-interaction --prefer-dist --no-progress --no-scripts
+          test -x vendor/bin/pest
+          php vendor/bin/pest --version
       - name: Test Molly core and CLI with macOS verifier isolation
         env:
           MOLLY_ENV_FILE: /dev/null
