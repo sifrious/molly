@@ -234,6 +234,24 @@ The other `M11.9` tests in the file edit fixture records without running Pest. T
 
 Limits: the evidence set is a fixture, and only the `M11.9` suite run comes from a real Pest run. The control runs one test directory, not the full suite. Outside subcases that set `min_discovered`, the gate does not compare `counts.discovered` with the junit files, so a record may still report more tests than its junit files hold. A record that lists no junit file is checked on `counts` alone. The log records the checkout's `HEAD`, and the test does not check that the working tree is clean.
 
+## Run the changed protected test control
+
+`tests/Acceptance/AcceptanceGateTest.php` runs check `M11.10`. Run the tests from a checkout of the candidate commit, since the zip leaves `tests` out:
+
+```bash
+MOLLY_NEG10_LOG=~/molly-acceptance/evidence/M11.10/neg-10.log vendor/bin/pest tests/Acceptance/AcceptanceGateTest.php --filter 'M11.10'
+```
+
+The test `M11.10 a changed protected test is refused by the integrity check and the gate, and the restored test is accepted` copies the package and `vendor` to a folder under `/tmp`, so the checkout stays unchanged. The protected test is `tests/Unit/Verification/AttemptEvidenceTest.php` in the copy. A PHP process in the copy locks the file's digest with `Workspace::testDigest()` from the copy's `src/Workspace.php`, and the digest must equal the sha256 of the same file in the checkout. The test stores the locked and the observed digest in the `M11.10` record of a passing fixture evidence set. `bin/molly-acceptance-gate` must exit `0` with `ACCEPTED`.
+
+The test then introduces three faults in turn: the file holds one test that always passes, the file ends with one more line feed, and the file is removed. For each fault, `Workspace::assertProtectedTestUnchanged()` must throw and the PHP process must exit `1`. The message starts with `PROTECTED_TEST_CHANGED:` for the two changed files and with `PROTECTED_TEST_MISSING:` for the removed file. Pest exits `0` on `tests/Unit/Verification` under all three faults, so a suite run alone does not show the change. The gate must exit `1`, and `PROTECTED_DIGEST_CHANGED` for `M11.10` must be the only rejection. The test restores the file, and the integrity check, the same Pest command, and the gate must pass again.
+
+`MOLLY_NEG10_LOG` names the file that receives the log: the run ID, the commit, the PHP version, the digests of `composer.lock`, the gate, the manifest, and `src/Workspace.php`, and each integrity check, Pest, and gate run's command, start and end time, exit code, and result. Without the variable, the test writes no log. The folder that holds the log must already exist.
+
+The manifest marks `M11.10` with `protected_digests: true`. The gate rejects an `M11.10` record that leaves out either digest. The other `M11.10` tests in the file edit fixture records: a different observed digest, a record without both digests or without one of them, and an observed digest that is `null`, upper case, or one character short. A record of a subcase without `protected_digests` may still leave both digests out.
+
+Limits: the evidence set is a fixture, and only the two digests in the `M11.10` record come from the copy. The control calls the `Workspace` method that `RunTask` calls and does not start a Molly run. `tests/Feature/ProtectedTestTest.php` covers the run, with a fake writer. The gate compares the two digests a record reports and holds no protected test, so it cannot compute either digest. The log records the checkout's `HEAD`, and the test does not check that the working tree is clean.
+
 ## Declare skipped tests
 
 A record may skip a test only when the manifest declared that skip before the run. Each key in `manifest.not_applicable` names the subcases it applies to in `applies_to` and the tests it excuses in `tests`, written as `tests/Feature/SandboxIsolationTest.php: lets the writer change only the allowed file`. A key whose skip is allowed only on some hosts also carries a `when` condition:
@@ -309,7 +327,7 @@ Each rejected subcase lists every code that applies.
 | `STALE_EVIDENCE` | `timestamp` is earlier than `candidate.json` `built_at`. |
 | `TIMED_OUT` | `timed_out` is true, or `duration_s` exceeds the manifest `timeout_s`. |
 | `EXIT_CODE_MISMATCH` | `exit_code` differs from the manifest subcase's `expected_exit_code` (default 0), or the record claims a different expected exit. |
-| `PROTECTED_DIGEST_CHANGED` | `protected_digest_observed` differs from `protected_digest_expected`. |
+| `PROTECTED_DIGEST_CHANGED` | `protected_digest_observed` differs from `protected_digest_expected`, or one of the two is not a sha256 value. Also rejected: the manifest subcase sets `protected_digests`, and the record leaves a digest out. |
 | `MALFORMED_CLAIMS` | The `claims.json` evidence of M01.5 is not JSON with schema `molly.acceptance-claims/1`, has no claims, or has a claim with no `id` or a repeated `id`. |
 | `UNMAPPED_CLAIM` | A claim in `claims.json` has no entry in `tests` with a `file` and a `name`, and no entry in `subcases`. The detail names the claim. |
 | `STALE_CLAIM` | A claim in `claims.json` lists a subcase the manifest does not have. |
@@ -344,6 +362,7 @@ On a machine that is not a Mac, both permissions are `unsupported`. That is a pr
 ## Limitations
 
 - A record with `counts: null` skips the test-count checks unless the manifest marks the subcase `test_bearing: true`, in which case counts are required.
+- A record may leave out both protected test digests unless the manifest marks the subcase `protected_digests: true`. Only M11.10 sets it, so a record of an M06 subcase without digests is not rejected.
 - `lock_sha256` and `intervention` are recorded and reported but not compared against anything.
 - The gate checks that each claim in the M01.5 `claims.json` names a test or a manifest subcase. It holds no source tree, so it cannot check that a named test exists. `tests/Unit/Acceptance/LaunchClaimsTest.php` checks the test names in `docs/acceptance/claims.json` against the test files.
 - The gate takes each junit file's `os_family` and `php` from `test_runs`. The junit format does not record them, so the gate cannot compare them with the run itself.
