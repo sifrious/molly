@@ -1,6 +1,7 @@
 <?php
 
 use Illuminate\Support\Facades\Artisan;
+use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\File;
 use Illuminate\Support\Facades\Process;
 use Illuminate\Support\Str;
@@ -204,3 +205,72 @@ it('refuses each human decision on the command line without --approve and change
     'post a comment' => ['molly:comment', [], 'GITHUB_WRITEBACK_UNAPPROVED'],
     'hand off' => ['molly:handoff', ['--from' => '11111111-1111-4111-8111-111111111111', '--to' => '22222222-2222-4222-8222-222222222222'], 'HANDOFF_UNCONFIRMED'],
 ]);
+
+/**
+ * Acceptance check M05.5. The commands run as their own PHP processes against a database file,
+ * as a person types them, so the exit code, stdout, and stderr are those of the real command line.
+ *
+ * @return array{exit: int|null, stdout: string, stderr: string}
+ */
+function humanDecisionProcess(string $database, array $arguments, ?string $stdin = null): array
+{
+    $process = testbenchProcess($arguments, ['DB_CONNECTION' => 'sqlite', 'DB_DATABASE' => $database]);
+    $process->setInput($stdin);
+    $process->run();
+
+    return ['exit' => $process->getExitCode(), 'stdout' => $process->getOutput(), 'stderr' => $process->getErrorOutput()];
+}
+
+it('refuses approve, lock-test, and handoff in a real process without --approve, then approves with it', function () {
+    $database = sys_get_temp_dir().'/molly-approval-'.Str::uuid().'.sqlite';
+    touch($database);
+    config(['database.connections.sqlite.database' => $database]);
+    DB::purge('sqlite');
+    Artisan::call('migrate', ['--force' => true]);
+
+    try {
+        $task = taskAwaitingHumanDecision($this->workspace);
+        $before = humanDecisionState($task);
+        $status = fn (): DisplayStatus => app(RecordLifecycleEvent::class)->load($this->workspace)->displayStatus($task->id);
+        expect($status())->toBe(DisplayStatus::AwaitingApproval);
+
+        $commands = [
+            'APPROVAL_UNCONFIRMED' => ['molly:approve', $task->id],
+            'TEST_LOCK_UNCONFIRMED' => ['molly:lock-test', $task->id, '--file=app/Greeting.php'],
+            'HANDOFF_UNCONFIRMED' => ['molly:handoff', $task->id, '--from=11111111-1111-4111-8111-111111111111', '--to=22222222-2222-4222-8222-222222222222'],
+        ];
+        foreach ($commands as $code => $arguments) {
+            // Typed at a terminal: the refusal is the only output and it goes to stderr.
+            $plain = humanDecisionProcess($database, $arguments);
+            expect($plain['exit'])->toBe(1, $code.' '.$plain['stderr'])
+                ->and($plain['stdout'])->toBe('')
+                ->and($plain['stderr'])->toContain($code.': ');
+
+            // An answer on stdin and --no-interaction are not --approve.
+            foreach ([[$arguments, "yes\ny\n"], [[...$arguments, '--no-interaction'], null]] as [$typed, $stdin]) {
+                $answered = humanDecisionProcess($database, $typed, $stdin);
+                expect($answered['exit'])->toBe(1, $code.' '.$answered['stdout'])
+                    ->and($answered['stdout'])->toBe('')
+                    ->and($answered['stderr'])->toContain($code.': ');
+            }
+
+            $json = humanDecisionProcess($database, [...$arguments, '--json']);
+            expect($json['exit'])->toBe(1, $code.' '.$json['stderr'])
+                ->and(json_decode($json['stdout'], true, flags: JSON_THROW_ON_ERROR))->toMatchArray(['status' => 'error'])
+                ->and(json_decode($json['stdout'], true)['error'])->toStartWith($code.': ')
+                ->and(rtrim($json['stderr'], "\n"))->toStartWith($code.': ');
+
+            expect(humanDecisionState($task))->toBe($before, $code.' changed the task')
+                ->and($status())->toBe(DisplayStatus::AwaitingApproval);
+        }
+
+        // The same task and database accept the decision once --approve is typed, so the refusals above came from the missing flag.
+        $approved = humanDecisionProcess($database, ['molly:approve', $task->id, '--approve', '--json']);
+        expect($approved['exit'])->toBe(0, $approved['stderr'])
+            ->and(json_decode($approved['stdout'], true, flags: JSON_THROW_ON_ERROR))->toMatchArray(['task_id' => $task->id, 'approved' => true, 'display_status' => DisplayStatus::Approved->value])
+            ->and(json_decode(humanDecisionProcess($database, ['molly:task', $task->id, '--json'])['stdout'], true, flags: JSON_THROW_ON_ERROR)['display_status'])->toBe(DisplayStatus::Approved->value);
+    } finally {
+        // The test case rolls its migrations back on this file after the test, so the file goes when PHP exits.
+        register_shutdown_function(fn () => @unlink($database));
+    }
+});
