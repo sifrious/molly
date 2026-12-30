@@ -46,6 +46,8 @@
 /Cargo.toml export-ignore
 /Cargo.lock export-ignore
 /crates export-ignore
+# The wave 0 contracts are read by the Rust crates and the tests. Their fixtures hold sample absolute paths.
+/contracts export-ignore
 /scripts export-ignore
 /resources/parity export-ignore
 /package.json export-ignore
