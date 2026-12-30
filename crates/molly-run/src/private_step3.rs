@@ -174,9 +174,14 @@ impl WriterContext {
         task: &Task,
     ) -> Result<Self, &'static str> {
         let invalid = "private_step4_red_invalid";
-        if plan["authorized_test_files"]
-            .as_array()
-            .is_none_or(|files| !files.contains(&output["path"]))
+        if plan["review"]["method"] != "tarpit"
+            || plan["review"]["status"] != "accepted"
+            || plan["review"]["artifact_sha256"]
+                .as_str()
+                .is_none_or(|sha| sha.len() != 64)
+            || plan["authorized_test_files"]
+                .as_array()
+                .is_none_or(|files| !files.contains(&output["path"]))
             || plan["environment"].as_array().is_none_or(Vec::is_empty)
             || plan["trace"]["signature"]
                 .as_str()
@@ -186,7 +191,8 @@ impl WriterContext {
                     case["test_path"] == output["path"]
                         && case["test_name"] == output["observed_failing_case"]
                         && case["command"] == output["command"]
-                        && case["expected_failure"] == output["expected_failing_assertion"]
+                        && case["trace_signature"] == output["expected_failing_assertion"]
+                        && case["expected_failure"] == output["planned_failure_explanation"]
                         && case["evidence_ids"]
                             .as_array()
                             .is_some_and(|ids| !ids.is_empty())
