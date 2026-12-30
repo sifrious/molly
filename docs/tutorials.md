@@ -110,7 +110,17 @@ php artisan molly:start demo-greeting
 php artisan molly:start ready
 ```
 
-Each workspace keeps its own `.molly/` directory, receipts, and lock, so neither start sees `WORKSPACE_BUSY`. The tasks share the application database, so `php artisan molly:tasks` lists both. Review and merge the `ready` branch as you would any other, then remove the checkout with `git worktree remove ../app-ready`.
+Each workspace keeps its own `.molly/` directory, receipts, and lock, so neither start sees `WORKSPACE_BUSY`. The tasks share the application database, so `php artisan molly:tasks` lists both. Review and merge the `ready` branch as you would any other. Before removing its checkout, see what is still there, including ignored files:
+
+```bash
+git -C ../app-ready status --short --ignored
+```
+
+The copied `tests/Feature/ReadyTest.php` may still be untracked. Git refuses normal removal while there are modifications or untracked files like that test. Keep the checkout if you still need anything in it. Otherwise, commit intended changes, and move any local files you want to keep (including an untracked test or an ignored `.env`) to a safe place outside the checkout. Once the checkout has no modified or untracked files and you need none of its remaining ignored files, remove it from the main checkout:
+
+```bash
+git worktree remove ../app-ready
+```
 
 To queue tasks side by side with a queue worker and a model for each, register a local Orb for each; [Run tasks on two local Orbs](execution-targets.md#run-tasks-on-two-local-orbs) shows how.
 
