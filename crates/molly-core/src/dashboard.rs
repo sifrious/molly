@@ -29,6 +29,7 @@ use crate::runs;
 
 pub mod ask_step;
 pub mod graph_api;
+mod private_status;
 mod request;
 pub mod ui;
 
@@ -65,6 +66,7 @@ pub struct ServeConfig {
     pub knowledge: PathBuf,
     pub workspace: PathBuf,
     pub ollama_url: String,
+    pub private_status: Option<PathBuf>,
 }
 
 impl ServeConfig {
@@ -81,6 +83,7 @@ impl ServeConfig {
             knowledge,
             workspace,
             ollama_url: "http://127.0.0.1:11434".to_owned(),
+            private_status: None,
         }
     }
 }
@@ -392,6 +395,11 @@ fn answer_request(req: &Request, config: &ServeConfig) -> Answer {
 
     if path == "/healthz" {
         return ok_answer(TEXT, "ok\n".to_owned());
+    }
+
+    // A status-only listener cannot reach run, model, or mutation endpoints.
+    if let Some(manifest) = config.private_status.as_deref() {
+        return private_status::answer(method, path, manifest);
     }
 
     // HTML UI pages
@@ -883,6 +891,12 @@ pub fn serve(address: SocketAddr, sources: &Sources) -> std::io::Result<()> {
 ///
 /// Returns the bind error.
 pub fn serve_with_config(address: SocketAddr, config: &ServeConfig) -> std::io::Result<()> {
+    if config.private_status.is_some() && !address.ip().is_loopback() {
+        return Err(std::io::Error::new(
+            std::io::ErrorKind::PermissionDenied,
+            "private dashboard requires loopback",
+        ));
+    }
     let listener = TcpListener::bind(address)?;
     let bound = listener.local_addr()?;
     let mut stdout = std::io::stdout();

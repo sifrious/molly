@@ -104,6 +104,10 @@ fn evidence_root(label: &str) -> PathBuf {
 }
 
 fn run_with_workflow(ollama: &str, label: &str, workflow: &Path) -> (i32, Value, PathBuf) {
+    run_with_task(ollama, label, workflow, &fixtures().join("task.json"))
+}
+
+fn run_with_task(ollama: &str, label: &str, workflow: &Path, task: &Path) -> (i32, Value, PathBuf) {
     let root = evidence_root(label);
     // It exists, so the task is bound to the state root of this test, in this home only.
     let home = root.join("molly-home");
@@ -111,7 +115,7 @@ fn run_with_workflow(ollama: &str, label: &str, workflow: &Path) -> (i32, Value,
     let output = Command::new(env!("CARGO_BIN_EXE_molly-core"))
         .env("MOLLY_HOME", root.join("molly-home")) // ledger of this test only, not ~/.molly
         .args(["run", "--task"])
-        .arg(fixtures().join("task.json"))
+        .arg(task)
         .arg("--workflow")
         .arg(workflow)
         .arg("--evidence")
@@ -397,4 +401,43 @@ fn an_unreachable_model_is_not_run_not_fail() {
             .starts_with("model_unavailable: nothing answers at the address of --ollama (")),
         "{blocker}"
     );
+}
+
+#[test]
+fn bounded_edit_runs_the_real_independent_verifier_and_records_a_passing_attempt() {
+    let root = evidence_root("bounded-source");
+    std::fs::create_dir_all(&root).expect("fixture root");
+    let repo = root.join("calc");
+    let base = molly_run::materialize(&fixtures().join("calc"), &repo).expect("fixture repository");
+    let source = std::fs::read(repo.join("src/lib.rs")).expect("read pinned file");
+    let mut task: Value = serde_json::from_slice(
+        &std::fs::read(fixtures().join("task.json")).expect("read task template"),
+    )
+    .expect("parse task template");
+    task["revision"] = json!(base);
+    task["bounded_edit"] = json!({
+        "source_sha256": molly_verify::sha256_hex(&source),
+        "first_line": 7,
+        "last_line": 9,
+    });
+    let task_path = root.join("task.json");
+    std::fs::write(&task_path, task.to_string()).expect("write task");
+    let response = json!({
+        "schema_version": "molly.tier_zero.v1",
+        "edits": [{"path": "src/lib.rs", "find": "pub fn add(a: i64, b: i64) -> i64 {\n    a - b", "replace": "pub fn add(a: i64, b: i64) -> i64 {\n    a + b"}],
+    });
+    let fake = fake_ollama(vec![(response.to_string(), 120, 55)]);
+    let workflow = workflow_without_warmup("bounded");
+    let (code, summary, evidence) = run_with_task(&fake.url, "bounded", &workflow, &task_path);
+    assert_eq!(code, 0, "{summary}");
+    assert_eq!(summary["verdict"], "PASS");
+    assert_eq!(fake.hits.load(Ordering::SeqCst), 1);
+    let accounting: Value = serde_json::from_slice(
+        &std::fs::read(evidence.join("accounting.json")).expect("read accounting"),
+    )
+    .expect("parse accounting");
+    assert_eq!(accounting["attempts"][0]["verdict"], "PASS");
+    assert_eq!(accounting["attempts"][0]["outcome"], "patch_proposed");
+    let _ = std::fs::remove_dir_all(root);
+    let _ = std::fs::remove_file(workflow);
 }

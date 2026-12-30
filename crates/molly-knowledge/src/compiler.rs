@@ -26,7 +26,7 @@ use sha2::{Digest, Sha256};
 
 use crate::app_index::{
     ApplicationEdgeSummary, ApplicationEvidence, ResolutionKind, is_secret_or_sensitive_path,
-    retrieve_application_evidence,
+    retrieve_application_evidence_once,
 };
 use crate::composer_lock::DetailedLockSummary;
 use crate::evidence::RegisteredSourceState;
@@ -1648,8 +1648,10 @@ fn compile_evidence_pinned(
         let mut app_pin = GenerationPin::new();
         let mut app_mixed = false;
 
+        // All seeds read the same transaction-pinned immutable application generation.
+        let mut validated_snapshot = None;
         for (seed, reuse_term) in seeds {
-            let res = retrieve_application_evidence(
+            let res = retrieve_application_evidence_once(
                 store,
                 &request.workspace_id,
                 &request.base_revision,
@@ -1657,6 +1659,7 @@ fn compile_evidence_pinned(
                 if reuse_term { 0 } else { policy.graph_depth },
                 policy.per_namespace_limit,
                 &[],
+                &mut validated_snapshot,
             )?;
             if let Err(message) = app_pin.observe(
                 res.manifest_sha256.as_deref(),
