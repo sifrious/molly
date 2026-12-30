@@ -12,7 +12,10 @@ use crate::{
     workspace::scope,
 };
 
-const LOCAL_BOUNDED_MODEL: &str = "nemotron-3.5-super:120b-a12b-nvfp4";
+const LOCAL_BOUNDED_MODELS: [&str; 2] = [
+    "nemotron-3.5-super:120b-a12b-nvfp4",
+    "inkling-2-mini:26b-a5b-nvfp4",
+];
 
 const DEFAULT_OUTPUT_TOKENS: u16 = 512;
 const OUTPUT_TOKENS: std::ops::RangeInclusive<u16> = 128..=1024;
@@ -53,8 +56,8 @@ pub(crate) fn check_mode(task: &Task, workflow: &Workflow) -> Result<(), String>
     {
         return Err("bounded_edit requires a pinned, non-atomic, single-file lexical local run without references or routing".into());
     }
-    if workflow.model() != LOCAL_BOUNDED_MODEL {
-        return Err("bounded_edit requires the shipped local Nemotron model".into());
+    if !LOCAL_BOUNDED_MODELS.contains(&workflow.model()) {
+        return Err("bounded_edit requires a supported, pinned local Ollama model".into());
     }
     if !OUTPUT_TOKENS.contains(&bounds.output_tokens()) {
         return Err("bounded_edit max_output_tokens must be between 128 and 1024".into());
@@ -225,6 +228,10 @@ mod tests {
         let workflow = crate::testing::workflow("", "");
         let omitted: Task = serde_json::from_value(task.clone()).expect("default");
         assert_eq!(check_mode(&omitted, &workflow), Ok(()));
+        let inkling = crate::testing::workflow(LOCAL_BOUNDED_MODELS[0], LOCAL_BOUNDED_MODELS[1]);
+        assert_eq!(check_mode(&omitted, &inkling), Ok(()));
+        let unreviewed = crate::testing::workflow(LOCAL_BOUNDED_MODELS[0], "unreviewed:cloud");
+        assert!(check_mode(&omitted, &unreviewed).is_err());
         assert_eq!(
             omitted.bounded_edit.as_ref().map(Bounds::output_tokens),
             Some(512)
