@@ -301,14 +301,31 @@ def build(args, manifest, leased, base_dir):
             new_sha = sha256(task)
             cp["task_sha256"] = new_sha
             prev = None
+            def _canon(obj):
+                if isinstance(obj, dict):
+                    return {k: _canon(obj[k]) for k in sorted(obj)}
+                if isinstance(obj, list):
+                    return [_canon(x) for x in obj]
+                return obj
+            new_receipts = []
             for rec in cp.get("receipts", []):
-                rec["task_sha256"] = new_sha
-                if prev is None:
-                    rec.pop("prior_receipt_sha256", None)
-                else:
-                    rec["prior_receipt_sha256"] = prev
-                raw_rec = json.dumps(rec, separators=(",", ":"), ensure_ascii=False).encode("utf-8")
+                outs = {
+                    k: {"sha256": v["sha256"], "value": _canon(v["value"])}
+                    for k, v in sorted(rec.get("outputs", {}).items())
+                }
+                ordered = {
+                    "stage": rec["stage"],
+                    "stage_id": rec["stage_id"],
+                    "prior_receipt_sha256": prev,
+                    "task_sha256": new_sha,
+                    "base_revision": rec["base_revision"],
+                    "profile_sha256": rec["profile_sha256"],
+                    "outputs": outs,
+                }
+                raw_rec = json.dumps(ordered, separators=(",", ":"), ensure_ascii=False).encode("utf-8")
                 prev = hashlib.sha256(raw_rec).hexdigest()
+                new_receipts.append(ordered)
+            cp["receipts"] = new_receipts
             loop = json.dumps(doc).encode()
     environment = dict(os.environ, MOLLY_HOME=str(root / "home"),
                        MOLLY_PROVIDERS="ollama", MOLLY_LOCAL_MODEL_SLOT=str(args.model_slot))
