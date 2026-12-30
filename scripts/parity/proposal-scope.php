@@ -50,7 +50,7 @@ foreach ($files as $path) {
         $proposal = isset($case['proposal_text'])
             ? json_decode($case['proposal_text'], true, 512, JSON_THROW_ON_ERROR)
             : $case['proposal'];
-        $validate->invoke($action, $proposal, $allowed, $case['required_test'], false);
+        $validate->invoke($action, $proposal, $allowed, $case['required_test'], false, null);
         $expected = 'accepted';
     } catch (RuntimeException $error) {
         $expected = strstr($error->getMessage(), ':', true) ?: $error->getMessage();

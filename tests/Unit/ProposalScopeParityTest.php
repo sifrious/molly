@@ -27,7 +27,7 @@ it('decides every case in the proposal scope corpus the way the corpus records',
             $proposal = isset($input['proposal_text'])
                 ? json_decode($input['proposal_text'], true, 512, JSON_THROW_ON_ERROR)
                 : $input['proposal'];
-            $validate->invoke($action, $proposal, array_fill_keys($input['authorized_files'], null), $input['required_test'], false);
+            $validate->invoke($action, $proposal, array_fill_keys($input['authorized_files'], null), $input['required_test'], false, null);
             $decided = 'accepted';
         } catch (RuntimeException $error) {
             $decided = strstr($error->getMessage(), ':', true) ?: $error->getMessage();
