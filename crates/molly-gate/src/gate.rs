@@ -211,6 +211,7 @@ fn read_log(home: &GateHome, repo: &Path, code: &'static str) -> Result<Log, Ref
         code: match error {
             LogError::Tampered(_) | LogError::Interrupted(_) => "DECISION_LOG_INVALID",
             LogError::Io(_) => code,
+            LogError::Refused(_) => "HUMAN_APPROVAL_REQUIRED",
         },
         message: error.to_string(),
         command: "molly-gate audit".to_owned(),
@@ -257,6 +258,25 @@ fn check_locks(
                 command: lock_command(task_file, test),
             });
         };
+        // An earlier version allowed automatic replacement. Only a person's new lock can
+        // replace such a lock.
+        if lock.by["confirmation"] == json!("auto_lock")
+            && log.records.iter().any(|earlier| {
+                earlier.seq < lock.seq
+                    && earlier.kind == "test_lock"
+                    && earlier.body["task_id"] == json!(task.id)
+                    && earlier.body["test_path"] == json!(test)
+            })
+        {
+            return Err(Refusal {
+                code: "HUMAN_APPROVAL_REQUIRED",
+                message: format!(
+                    "HUMAN_APPROVAL_REQUIRED: {} automatically replaced an earlier lock of {test} for task {}. A person must lock the test again.",
+                    lock.id, task.id
+                ),
+                command: lock_command(task_file, test),
+            });
+        }
         let baseline = &lock.body["red_baseline"];
         if !baseline.is_object() {
             return Err(Refusal {

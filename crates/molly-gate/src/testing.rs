@@ -39,6 +39,11 @@ impl TestGate {
         self.home.dir()
     }
 
+    /// Run the approval command against this test's gate home and return its outcome.
+    pub fn approve_auto_lock(&self) -> crate::cli::Outcome {
+        crate::cli::approve_auto_lock_for_tests(self.home.clone())
+    }
+
     /// The decisions log, for a test that tampers with it.
     pub fn log_path(&self) -> PathBuf {
         self.home.log_path()

@@ -29,3 +29,4 @@ workspace = true
 
 [dev-dependencies]
 jsonschema.workspace = true
+molly-gate = { path = ".", features = ["testing"] }

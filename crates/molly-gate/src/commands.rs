@@ -1182,8 +1182,15 @@ pub fn record_auto_lock(home: &GateHome, request: &LockRequest) -> Result<Record
             "Automatic test locking is not approved in ~/.molly/gate/settings.json. Run `molly-gate approve-auto-lock` from a terminal to enable it.",
         )
     })?;
+    let task = TaskFacts::read(&request.task_file).map_err(|text| error("TASK_INVALID", text))?;
+    let log = crate::log::read(home)?;
+    let target = json!({"task_id": task.id, "test_path": request.test});
+    if let Some(reason) = crate::log::auto_lock_refusal(&log, &target, false) {
+        return Err(error("HUMAN_APPROVAL_REQUIRED", reason));
+    }
     let prepared = prepare_lock(home, request)?;
     let person = Person::from_auto_lock(&config);
+    // append checks again while it holds the decision log's exclusive lock.
     let records = record(home, &person, prepared)?;
     records
         .into_iter()
@@ -1383,5 +1390,228 @@ exit 1"#
         let refusal2 = check_before_run_in(&home, &facts2, &unprotected_file).unwrap_err();
         assert_eq!(refusal2.code, "TEST_NOT_LOCKED");
         let _ = std::fs::remove_dir_all(&root);
+    }
+
+    struct Fixture {
+        root: PathBuf,
+        repo: PathBuf,
+        home: GateHome,
+        task_file: PathBuf,
+    }
+
+    const TEST: &str = "tests/Feature/AutoLockTest.php";
+    const OTHER: &str = "tests/Feature/OtherTest.php";
+
+    impl Fixture {
+        fn new(name: &str) -> Self {
+            let root = temp_dir(name);
+            let repo = root.join("repo");
+            std::fs::create_dir_all(&repo).unwrap();
+            init_repo(&repo);
+            std::fs::write(repo.join("phpunit.xml"), "<phpunit />\n").unwrap();
+            let home = GateHome::at(root.join("gate"));
+            write_auto_lock_config(
+                &home,
+                &AutoLockConfig {
+                    approved_by: "Mary Perry".to_owned(),
+                    approved_at: "2026-12-30T15:54:00-05:00".to_owned(),
+                    reason: None,
+                },
+            )
+            .unwrap();
+            let task_file = root.join("task.json");
+            std::fs::write(
+                &task_file,
+                json!({
+                    "id": "MME-9997",
+                    "repo": repo.to_string_lossy(),
+                    "authorized_files": ["src/Foo.php"],
+                    "protected": ["tests/Feature/**"],
+                    "required_tests": [TEST],
+                })
+                .to_string(),
+            )
+            .unwrap();
+            Self {
+                root,
+                repo,
+                home,
+                task_file,
+            }
+        }
+
+        fn request(&self, test: &str) -> LockRequest {
+            LockRequest {
+                task_file: self.task_file.clone(),
+                test: test.to_owned(),
+                reason: "Lock the RED test".to_owned(),
+                command: fake_red_command(test),
+                timeout: Duration::from_secs(30),
+            }
+        }
+
+        fn require(&self, tests: &[&str]) {
+            let mut task: Value =
+                serde_json::from_slice(&std::fs::read(&self.task_file).unwrap()).unwrap();
+            task["required_tests"] = json!(tests);
+            std::fs::write(&self.task_file, task.to_string()).unwrap();
+        }
+
+        fn check(&self) -> Result<crate::gate::Pass, Refusal> {
+            let facts = TaskFacts::read(&self.task_file).unwrap();
+            check_before_run_in(&self.home, &facts, &self.task_file)
+        }
+
+        fn refuses_auto(&self, test: &str) {
+            let before = std::fs::read(self.home.log_path()).unwrap();
+            let head = std::fs::read(self.home.head_path()).unwrap();
+            let err = record_auto_lock(&self.home, &self.request(test)).unwrap_err();
+            assert_eq!(err.code, "HUMAN_APPROVAL_REQUIRED", "{err}");
+            assert!(err.message.contains("without --auto"), "{err}");
+            assert_eq!(std::fs::read(self.home.log_path()).unwrap(), before);
+            assert_eq!(std::fs::read(self.home.head_path()).unwrap(), head);
+        }
+
+        fn edit_test(&self) {
+            std::fs::write(
+                self.repo.join(TEST),
+                "<?php\ntest('edited', fn () => expect(false)->toBeTrue());\n",
+            )
+            .unwrap();
+        }
+
+        fn person_lock(&self) -> Record {
+            let prepared = prepare_lock(&self.home, &self.request(TEST)).unwrap();
+            record(&self.home, &Person::for_tests("Mary Perry"), prepared)
+                .unwrap()
+                .remove(0)
+        }
+    }
+
+    impl Drop for Fixture {
+        fn drop(&mut self) {
+            let _ = std::fs::remove_dir_all(&self.root);
+        }
+    }
+
+    #[test]
+    fn auto_lock_refuses_to_replace_an_automatic_lock() {
+        let f = Fixture::new("repeat-auto");
+        let first = record_auto_lock(&f.home, &f.request(TEST)).unwrap();
+
+        f.refuses_auto(TEST);
+        f.check().unwrap();
+
+        f.edit_test();
+        assert_eq!(f.check().unwrap_err().code, "APPROVAL_DIGEST_MISMATCH");
+        f.refuses_auto(TEST);
+        assert_eq!(f.check().unwrap_err().code, "APPROVAL_DIGEST_MISMATCH");
+
+        // Appending checks again, for a lock prepared concurrently.
+        let prepared = prepare_lock(&f.home, &f.request(TEST)).unwrap();
+        let config = auto_lock_config(&f.home).unwrap().unwrap();
+        let auto = Person::from_auto_lock(&config);
+        let err = record(&f.home, &auto, prepared).unwrap_err();
+        assert_eq!(err.code, "HUMAN_APPROVAL_REQUIRED");
+        assert_eq!(crate::log::read(&f.home).unwrap().records, vec![first]);
+    }
+
+    fn person_lock_case(changed: &str) {
+        let name = if changed == TEST {
+            "person-test"
+        } else {
+            "person-bootstrap"
+        };
+        let f = Fixture::new(name);
+        f.person_lock();
+        f.check().unwrap();
+
+        if changed == TEST {
+            f.edit_test();
+        } else {
+            std::fs::write(
+                f.repo.join("phpunit.xml"),
+                "<phpunit bootstrap=\"changed.php\" />\n",
+            )
+            .unwrap();
+        }
+        assert_eq!(f.check().unwrap_err().code, "APPROVAL_DIGEST_MISMATCH");
+        f.refuses_auto(TEST);
+        assert_eq!(f.check().unwrap_err().code, "APPROVAL_DIGEST_MISMATCH");
+
+        if changed == "phpunit.xml" {
+            std::fs::copy(f.repo.join(TEST), f.repo.join(OTHER)).unwrap();
+            f.require(&[OTHER]);
+            f.refuses_auto(OTHER);
+            f.require(&[TEST]);
+        }
+
+        // The person path can still replace the lock.
+        f.person_lock();
+        f.check().unwrap();
+    }
+
+    #[test]
+    fn auto_lock_refuses_to_replace_a_person_lock() {
+        person_lock_case(TEST);
+    }
+
+    #[test]
+    fn auto_lock_refuses_to_replace_a_person_lock_after_phpunit_change() {
+        person_lock_case("phpunit.xml");
+    }
+
+    #[test]
+    fn auto_lock_refuses_bootstrap_changes_and_previous_automatic_replacements() {
+        let f = Fixture::new("auto-bootstrap");
+        let original = record_auto_lock(&f.home, &f.request(TEST)).unwrap();
+        std::fs::copy(f.repo.join(TEST), f.repo.join(OTHER)).unwrap();
+
+        std::fs::write(f.repo.join("phpunit.xml"), "<phpunit changed=\"yes\" />\n").unwrap();
+        f.refuses_auto(TEST);
+        assert_eq!(f.check().unwrap_err().code, "APPROVAL_DIGEST_MISMATCH");
+
+        std::fs::write(f.repo.join("phpunit.xml"), "<phpunit />\n").unwrap();
+        f.require(&[TEST, OTHER]);
+        record_auto_lock(&f.home, &f.request(OTHER)).unwrap();
+        f.check().unwrap();
+
+        // Write a replacement as the earlier automatic version did.
+        let legacy = GateHome::at(f.root.join("legacy-gate"));
+        let person = Person::for_tests("Mary Perry");
+        let first = append(&legacy, &person, "test_lock", original.body.clone()).unwrap();
+        f.edit_test();
+        f.require(&[TEST]);
+        let mut changed = original.body.clone();
+        changed["digest"] = json!(file_sha256(&f.repo, TEST).unwrap().unwrap());
+        let config = auto_lock_config(&f.home).unwrap().unwrap();
+        let replacement = crate::log::line(
+            2,
+            &first.sha256,
+            first.at_ms,
+            "test_lock",
+            &Person::from_auto_lock(&config).evidence(),
+            &changed,
+        )
+        .unwrap();
+        let raw = std::fs::read_to_string(legacy.log_path()).unwrap();
+        std::fs::write(legacy.log_path(), format!("{raw}{replacement}\n")).unwrap();
+        std::fs::write(
+            legacy.head_path(),
+            json!({"seq": 2, "sha256": crate::digest::sha256_hex(replacement.as_bytes())})
+                .to_string(),
+        )
+        .unwrap();
+        let facts = TaskFacts::read(&f.task_file).unwrap();
+        let refused = check_before_run_in(&legacy, &facts, &f.task_file).unwrap_err();
+        assert_eq!(
+            refused.code, "HUMAN_APPROVAL_REQUIRED",
+            "{}",
+            refused.message
+        );
+
+        let prepared = prepare_lock(&legacy, &f.request(TEST)).unwrap();
+        record(&legacy, &person, prepared).unwrap();
+        check_before_run_in(&legacy, &facts, &f.task_file).unwrap();
     }
 }

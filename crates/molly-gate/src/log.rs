@@ -125,6 +125,8 @@ pub enum LogError {
     /// added by hand.
     Interrupted(String),
     Io(String),
+    /// An automatic lock would replace a decision that only a person may replace.
+    Refused(String),
 }
 
 impl std::fmt::Display for LogError {
@@ -139,6 +141,7 @@ impl std::fmt::Display for LogError {
                 "DECISION_LOG_INVALID: {reason} Molly reads no decision from this log until a person records the next one, which shows the unfinished one first and completes it."
             ),
             LogError::Io(reason) => write!(formatter, "DECISION_LOG_UNREADABLE: {reason}"),
+            LogError::Refused(reason) => write!(formatter, "HUMAN_APPROVAL_REQUIRED: {reason}"),
         }
     }
 }
@@ -344,7 +347,7 @@ pub fn auto_lock_config(home: &GateHome) -> Result<Option<AutoLockConfig>, LogEr
 
 /// Write or update the `auto_lock` section of `~/.molly/gate/settings.json` (`0600` inside a
 /// `0700` gate folder), preserving any other existing settings such as `person_check`.
-pub fn write_auto_lock_config(
+pub(crate) fn write_auto_lock_config(
     home: &GateHome,
     config: &AutoLockConfig,
 ) -> Result<std::path::PathBuf, LogError> {
@@ -689,6 +692,48 @@ fn ensure_dir(home: &GateHome) -> Result<(), LogError> {
     Ok(())
 }
 
+/// Why automatic locking cannot record this test. Only a person may replace a lock or accept
+/// changed bootstrap files after the task's first lock.
+pub(crate) fn auto_lock_refusal(log: &Log, body: &Value, check_bootstrap: bool) -> Option<String> {
+    let task = &body["task_id"];
+    let test = &body["test_path"];
+    if let Some(existing) = log.latest("test_lock", |old| {
+        old["task_id"] == *task && old["test_path"] == *test
+    }) {
+        return Some(format!(
+            "{} is already locked for task {} ({}). Automatic locking cannot replace an existing lock. A person must run molly-gate lock-test without --auto to replace it.",
+            test.as_str().unwrap_or_default(),
+            task.as_str().unwrap_or_default(),
+            existing.id
+        ));
+    }
+    if check_bootstrap {
+        for existing in log.records.iter().rev() {
+            if existing.kind != "test_lock" || existing.body["task_id"] != *task {
+                continue;
+            }
+            let latest = log.latest("test_lock", |old| {
+                old["task_id"] == *task && old["test_path"] == existing.body["test_path"]
+            });
+            if latest.is_none_or(|latest| latest.seq != existing.seq) {
+                continue;
+            }
+            let changed =
+                crate::digest::bootstrap_changes(&existing.body["bootstrap"], &body["bootstrap"]);
+            if !changed.is_empty() {
+                return Some(format!(
+                    "{} changed after task {} locked {} ({}). Automatic locking cannot accept changed bootstrap files. A person must run molly-gate lock-test without --auto.",
+                    changed.join(", "),
+                    task.as_str().unwrap_or_default(),
+                    existing.body["test_path"].as_str().unwrap_or_default(),
+                    existing.id
+                ));
+            }
+        }
+    }
+    None
+}
+
 /// Append one decision. Only a [`Person`] can call this. The log is verified first, under an
 /// exclusive lock, and a log that fails is never extended. When the last write did not finish,
 /// `head` is completed first and standard error says so.
@@ -705,6 +750,16 @@ pub(crate) fn append(
     let lock = Lock::take(home)?;
 
     let (log, ahead) = load(home)?;
+    if person.evidence()["confirmation"] == json!("auto_lock") {
+        if kind != "test_lock" {
+            return Err(LogError::Refused(
+                "Automatic approval can only lock a test.".to_owned(),
+            ));
+        }
+        if let Some(reason) = auto_lock_refusal(&log, &body, true) {
+            return Err(LogError::Refused(reason));
+        }
+    }
     if let (true, Some(last)) = (ahead, log.records.last()) {
         write_head(home, last.seq, &last.sha256)?;
         eprintln!(

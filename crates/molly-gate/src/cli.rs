@@ -253,6 +253,10 @@ fn bad(message: String) -> Outcome {
 fn approve_auto_lock(args: &Args) -> Result<Outcome, Outcome> {
     args.only(&["--by", "--reason"]).map_err(bad)?;
     let home = user_home()?;
+    approve_auto_lock_in(args, home)
+}
+
+fn approve_auto_lock_in(args: &Args, home: GateHome) -> Result<Outcome, Outcome> {
     let relaxed = crate::log::person_check_relaxed(&home)
         .map_err(|failure| failed(&CommandError::from(failure)))?;
     let reason = args
@@ -821,5 +825,13 @@ fn flagged_or_ok(document: Value, flags: &[&str]) -> Outcome {
             "A decision shown is flagged ({}). Run molly-gate audit --witness.\n",
             flags.join(", ")
         ),
+    }
+}
+
+#[cfg(feature = "testing")]
+pub(crate) fn approve_auto_lock_for_tests(home: GateHome) -> Outcome {
+    match parse(&["--by".to_owned(), "Mary".to_owned()]) {
+        Ok(args) => approve_auto_lock_in(&args, home).unwrap_or_else(|outcome| outcome),
+        Err(message) => usage(&message),
     }
 }

@@ -240,7 +240,8 @@ impl Person {
                 config.approved_by, config.approved_at
             )],
             confirmation: "auto_lock",
-            witness: false,
+            // Unit tests write only to scratch logs, as the unit-test person does.
+            witness: !cfg!(test),
         }
     }
 
