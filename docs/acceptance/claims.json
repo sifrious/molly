@@ -805,7 +805,7 @@
    "tests": [
     {
      "file": "tests/Feature/MollySettingsTest.php",
-     "name": "exposes documented defaults including graph storage"
+     "name": "exposes the documented defaults"
     },
     {
      "file": "tests/Feature/AmpResponseTest.php",
@@ -1215,7 +1215,7 @@
     },
     {
      "file": "tests/Feature/MollySettingsTest.php",
-     "name": "exposes documented defaults including graph storage"
+     "name": "exposes the documented defaults"
     }
    ],
    "subcases": [
@@ -1910,7 +1910,7 @@
     },
     {
      "file": "tests/Feature/McpToolsTest.php",
-     "name": "records an opened pull request and merge through MCP without opening GitHub"
+     "name": "refuses to record an opened pull request or merge through MCP"
     }
    ],
    "subcases": [
@@ -1988,10 +1988,6 @@
     {
      "file": "tests/Feature/SelectExecutionTargetTest.php",
      "name": "selects local execution by default"
-    },
-    {
-     "file": "tests/Feature/SelectExecutionTargetTest.php",
-     "name": "refuses an Orb request that is only an Amp thread observation"
     },
     {
      "file": "tests/Unit/Contracts/ExecutionTargetSnapshotTest.php",
