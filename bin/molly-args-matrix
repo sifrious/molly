@@ -1,0 +1,189 @@
+#!/usr/bin/env php
+<?php
+
+/*
+ * Acceptance check M03.6: every molly: and clever: command rejects missing or invalid arguments.
+ *
+ * Reads `artisan list --format=json` and each command's `--help --format=json`, then calls every
+ * command three ways: with an option it does not define, without its required arguments, and
+ * with one argument more than it defines. The last two only run where the command's definition
+ * makes the call invalid. Each call writes one row to args.jsonl.
+ *
+ * A row is ok when the call exited non-zero, wrote a diagnostic to stderr, and left every
+ * --state path byte-for-byte the same. Without --state the row records "state_changed": null
+ * and the matrix proves nothing about state.
+ *
+ * Exit 0: every row is ok.
+ * Exit 1: a call exited 0, wrote nothing to stderr, or changed a state path.
+ * Exit 2: the command could not read its inputs.
+ *
+ * This script has no Composer dependencies so it can run against a consumer application that
+ * only holds the installed candidate.
+ */
+
+const MATRIX_SCHEMA = 'molly.args-matrix/1';
+const UNKNOWN_OPTION = '--molly-args-matrix-unknown';
+const SURPLUS_ARGUMENT = 'molly-args-matrix-surplus';
+
+function usage(): string
+{
+    return <<<'TXT'
+Usage: molly-args-matrix [--artisan <file>] [--state <path>]... [--out <args.jsonl>]
+
+  --artisan  The consumer application's artisan file. Defaults to ./artisan.
+  --state    A file or directory no bad call may change, such as the SQLite database or
+             storage/molly. Repeat the option for each path.
+  --out      Where to write the rows. Defaults to ./args.jsonl.
+
+TXT;
+}
+
+function stop(string $message): never
+{
+    fwrite(STDERR, $message.PHP_EOL);
+    exit(2);
+}
+
+/** @return array{exit: int, stdout: string, stderr: string} */
+function artisan(string $artisan, array $arguments): array
+{
+    $errors = tmpfile();
+    $process = proc_open(
+        [PHP_BINARY, $artisan, ...$arguments, '--no-interaction'],
+        [['file', '/dev/null', 'r'], ['pipe', 'w'], $errors],
+        $pipes,
+    );
+    if (! is_resource($process)) {
+        stop("Could not run {$artisan}.");
+    }
+    $stdout = stream_get_contents($pipes[1]);
+    fclose($pipes[1]);
+    $exit = proc_close($process);
+    rewind($errors);
+
+    return ['exit' => $exit, 'stdout' => (string) $stdout, 'stderr' => trim((string) stream_get_contents($errors))];
+}
+
+/**
+ * One hash over the content of every state path. A file is read with its SQLite -wal and
+ * -journal siblings, so a write that has not reached the database file still counts.
+ *
+ * @param  list<string>  $paths
+ */
+function fingerprint(array $paths): ?string
+{
+    if ($paths === []) {
+        return null;
+    }
+
+    $files = [];
+    foreach ($paths as $path) {
+        if (is_dir($path)) {
+            $entries = new RecursiveIteratorIterator(new RecursiveDirectoryIterator($path, FilesystemIterator::SKIP_DOTS));
+            foreach ($entries as $entry) {
+                $files[] = $entry->getPathname();
+            }
+        } else {
+            array_push($files, $path, $path.'-wal', $path.'-journal');
+        }
+    }
+    sort($files);
+
+    $hash = hash_init('sha256');
+    foreach ($files as $file) {
+        hash_update($hash, $file."\0".(is_file($file) ? hash_file('sha256', $file) : 'missing')."\n");
+    }
+
+    return hash_final($hash);
+}
+
+$options = getopt('', ['artisan:', 'state:', 'out:', 'help']);
+if ($options === false || isset($options['help'])) {
+    fwrite(isset($options['help']) ? STDOUT : STDERR, usage());
+    exit(isset($options['help']) ? 0 : 2);
+}
+
+$artisan = $options['artisan'] ?? getcwd().'/artisan';
+$state = (array) ($options['state'] ?? []);
+$out = $options['out'] ?? getcwd().'/args.jsonl';
+
+is_file($artisan) || stop("No artisan file at {$artisan}.");
+foreach ($state as $path) {
+    file_exists($path) || stop("No state path at {$path}.");
+}
+
+$list = artisan($artisan, ['list', '--format=json']);
+$decoded = json_decode($list['stdout'], true);
+if ($list['exit'] !== 0 || ! is_array($decoded) || ! is_array($decoded['commands'] ?? null)) {
+    stop("`artisan list --format=json` exited {$list['exit']} without a command list.");
+}
+
+$names = [];
+foreach ($decoded['commands'] as $command) {
+    if (is_string($command['name'] ?? null) && preg_match('/^(molly|clever):/', $command['name']) === 1) {
+        $names[] = $command['name'];
+    }
+}
+sort($names);
+$names !== [] || stop('artisan registers no molly: or clever: command.');
+
+$calls = [];
+foreach ($names as $name) {
+    $help = artisan($artisan, [$name, '--help', '--format=json']);
+    $arguments = json_decode($help['stdout'], true)['definition']['arguments'] ?? null;
+    if ($help['exit'] !== 0 || ! is_array($arguments)) {
+        stop("`artisan {$name} --help --format=json` exited {$help['exit']} without a definition.");
+    }
+
+    $calls[] = [$name, 'unknown_option', [UNKNOWN_OPTION]];
+    if (array_filter($arguments, fn (array $argument): bool => $argument['is_required'] ?? false) !== []) {
+        $calls[] = [$name, 'missing_argument', []];
+    }
+    if (array_filter($arguments, fn (array $argument): bool => $argument['is_array'] ?? false) === []) {
+        $calls[] = [$name, 'surplus_argument', array_fill(0, count($arguments) + 1, SURPLUS_ARGUMENT)];
+    }
+}
+
+$problems = [];
+$lines = '';
+foreach ($calls as [$name, $case, $arguments]) {
+    $before = fingerprint($state);
+    $result = artisan($artisan, [$name, ...$arguments]);
+    $changed = $before === null ? null : fingerprint($state) !== $before;
+
+    if ($result['exit'] === 0) {
+        $problems[] = "{$name} {$case} exited 0.";
+    }
+    if ($result['stderr'] === '') {
+        $problems[] = "{$name} {$case} wrote nothing to stderr.";
+    }
+    if ($changed === true) {
+        $problems[] = "{$name} {$case} changed a state path.";
+    }
+
+    $lines .= json_encode([
+        'schema' => MATRIX_SCHEMA,
+        'check' => 'M03.6',
+        'command' => $name,
+        'case' => $case,
+        'arguments' => $arguments,
+        'exit_code' => $result['exit'],
+        'stderr' => $result['stderr'],
+        'stdout_bytes' => strlen($result['stdout']),
+        'state_changed' => $changed,
+        'ok' => $result['exit'] !== 0 && $result['stderr'] !== '' && $changed !== true,
+    ], JSON_UNESCAPED_SLASHES | JSON_THROW_ON_ERROR).PHP_EOL;
+}
+
+file_put_contents($out, $lines) !== false || stop("Could not write {$out}.");
+
+foreach ($problems as $problem) {
+    fwrite(STDERR, $problem.PHP_EOL);
+}
+printf(
+    "%d commands, %d calls, %d problems, %s. Wrote %s\n",
+    count($names), count($calls), count($problems),
+    $state === [] ? 'no state path checked' : count($state).' state paths checked', $out,
+);
+
+exit($problems === [] ? 0 : 1);
