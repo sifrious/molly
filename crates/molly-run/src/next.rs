@@ -179,7 +179,27 @@ fn after(
         return ControlFlow::Break(past.stopped(&stop));
     }
     // A verdict counts for the code and the base that it is about.
-    match Reply::of(&receipt) {
+    let reply = if plan.inputs.task.bounded_edit.is_some() && !receipt["error"].is_string() {
+        match crate::bounded_edit::expand(
+            &plan.inputs.task,
+            &plan.pack,
+            receipt["response"].as_str().unwrap_or_default(),
+        ) {
+            Ok(code) => Reply::Code(code),
+            Err(reason) => {
+                return ControlFlow::Continue(Past {
+                    feedback: Some(format!(
+                        "Bounded edit refused: {reason}. Return one JSON edit against the pinned excerpt."
+                    )),
+                    delta_failed: false,
+                    ..past
+                });
+            }
+        }
+    } else {
+        Reply::of(&receipt)
+    };
+    match reply {
         Reply::Unavailable => ControlFlow::Break(not_run(&["local_model_unavailable"], past.diff)),
         Reply::NoCode => ControlFlow::Continue(Past {
             feedback: Some(no_code_block(&plan.inputs.task)),
@@ -187,7 +207,11 @@ fn after(
             ..past
         }),
         Reply::Code(code) => {
-            let code = new_contents(&plan.inputs.task, &plan.pack, code);
+            let code = if plan.inputs.task.bounded_edit.is_some() {
+                code
+            } else {
+                new_contents(&plan.inputs.task, &plan.pack, code)
+            };
             let since_base = view::since_base(entries);
             match view::judged(since_base, attempt) {
                 Some(verified) => past.judged(plan, since_base, attempt, &code, &verified),
@@ -415,12 +439,18 @@ fn request(
         &plan.inputs.task.authorized_files,
         Some(is_repair),
     );
+    // Verification logs can quote source beyond the pinned excerpt. Keep that text local.
+    let prompt_feedback = if plan.inputs.task.bounded_edit.is_some() {
+        feedback.map(|_| "The previous attempt did not pass. Recheck the task and exact bounded edit format.")
+    } else {
+        feedback
+    };
     let prompt = prompt_with_evidence_and_steps(
         &plan.inputs.task,
         &plan.pack,
         &plan.dropped,
         plan.evidence_pack.as_ref().map(|frozen| &frozen.pack),
-        feedback,
+        prompt_feedback,
         &matched_steps,
     );
     let stage = if feedback.is_none() || retry == Retry::Patch {

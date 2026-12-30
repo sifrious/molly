@@ -35,6 +35,15 @@ impl Reply {
             return Reply::Unavailable;
         }
         let text = result["response"].as_str().unwrap_or("");
+        // Only the runner sets this after validating the bounded reply against its frozen base.
+        // This flag keeps attempt counts, activity events and accounting honest for raw JSON.
+        if let Some(valid) = result["bounded_edit_valid"].as_bool() {
+            return if valid {
+                Reply::Code(text.to_owned())
+            } else {
+                Reply::NoCode
+            };
+        }
         match extract_code(text) {
             Some(code) => Reply::Code(code),
             None => Reply::NoCode,

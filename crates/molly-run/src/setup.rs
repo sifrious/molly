@@ -63,6 +63,7 @@ pub(crate) fn read_inputs(options: &Options) -> Result<Inputs, RunError> {
         .and_then(|()| crate::steps::unwired(&loaded.workflow))
         .map_err(|refusal| RunError::Workflow(WorkflowError::Policy(refusal)))?;
     let workflow = loaded.workflow;
+    crate::bounded_edit::check_mode(&task, &workflow).map_err(RunError::Task)?;
     if workflow.stage("agent.patch").is_none() {
         return Err(RunError::Workflow(WorkflowError::Policy(
             "no agent.patch stage".to_owned(),
@@ -273,22 +274,45 @@ fn plan_with_knowledge(
         lease,
         journal,
     )?;
-    let (pack, dropped) = match &evidence_pack {
-        Some(frozen) => pack::project_from_evidence_pack(
-            &workspace.candidate(),
-            &workspace.trusted,
-            &base,
-            &inputs.task,
-            &frozen.pack,
-            inputs.workflow.retrieval.max_context_tokens,
-        ),
-        None => retrieve(
-            &workspace.candidate(),
-            &workspace.trusted,
-            &base,
-            &inputs.task,
-            inputs.workflow.retrieval.max_context_tokens,
-        ),
+    let (pack, dropped) = if inputs.task.bounded_edit.is_some() {
+        let item = crate::bounded_edit::frozen(&inputs.task, &workspace.trusted)
+            .map_err(RunError::Task)?;
+        let bounded_pack = vec![item];
+        let fits_context = crate::bounded_edit::prompt_excerpt(&inputs.task, &bounded_pack)
+            .is_some_and(|text| {
+                let private_len = inputs
+                    .task
+                    .bounded_edit
+                    .as_ref()
+                    .and_then(|bounds| bounds.writer_context.as_ref())
+                    .map_or(0, |context| context.render().len());
+                (text.len() + private_len).div_ceil(4)
+                    <= inputs.workflow.retrieval.max_context_tokens
+            });
+        if !fits_context {
+            return Err(RunError::Task(
+                "bounded_edit excerpt exceeds the workflow context limit".into(),
+            ));
+        }
+        (bounded_pack, Vec::new())
+    } else {
+        match &evidence_pack {
+            Some(frozen) => pack::project_from_evidence_pack(
+                &workspace.candidate(),
+                &workspace.trusted,
+                &base,
+                &inputs.task,
+                &frozen.pack,
+                inputs.workflow.retrieval.max_context_tokens,
+            ),
+            None => retrieve(
+                &workspace.candidate(),
+                &workspace.trusted,
+                &base,
+                &inputs.task,
+                inputs.workflow.retrieval.max_context_tokens,
+            ),
+        }
     };
     Ok(Plan {
         run_id: run_id.to_owned(),
@@ -345,6 +369,14 @@ fn freeze_inputs(
     if let Some(dispatch) = &inputs.task.workflow {
         started["workflow_id"] = json!(dispatch.id);
         started["contract_sha256"] = json!(dispatch.contract_sha256);
+    }
+    if let Some(context) = inputs
+        .task
+        .bounded_edit
+        .as_ref()
+        .and_then(|bounds| bounds.writer_context.as_ref())
+    {
+        started["private_writer_context_sha256"] = json!(context.digest());
     }
     if let Some(record) = knowledge_record {
         started["knowledge"] = record.clone();

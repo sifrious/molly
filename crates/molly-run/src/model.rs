@@ -198,13 +198,55 @@ fn usage(answer: &Value) -> Map<String, Value> {
     usage
 }
 
+/// Requested controls only, not proof of what the installed model honored.
+pub(crate) fn bounded_generation_request(num_predict: u16) -> Value {
+    json!({
+        "num_predict": num_predict,
+        "think": false,
+        "format": {
+            "type": "object",
+            "required": ["schema_version", "edits"],
+            "additionalProperties": false,
+            "properties": {
+                "schema_version": {"type": "string", "enum": [crate::pack::tier_zero::SCHEMA_VERSION]},
+                "edits": {
+                    "type": "array",
+                    "minItems": 1,
+                    "maxItems": 1,
+                    "items": {
+                        "type": "object",
+                        "required": ["path", "find", "replace"],
+                        "additionalProperties": false,
+                        "properties": {
+                            "path": {"type": "string"},
+                            "find": {"type": "string"},
+                            "replace": {"type": "string"}
+                        }
+                    }
+                }
+            }
+        }
+    })
+}
+
 /// The JSON body of one `/api/generate` request. `keep_alive` is sent only when the
 /// workflow sets it, so Ollama's own default applies otherwise.
-fn generate_body(model: &str, prompt: &str, keep_alive: Option<i64>, warmup: bool) -> Value {
+fn generate_body(
+    model: &str,
+    prompt: &str,
+    keep_alive: Option<i64>,
+    warmup: bool,
+    bounded_tokens: Option<u16>,
+) -> Value {
     let mut body =
         json!({"model": model, "prompt": prompt, "stream": false, "options": {"temperature": 0}});
     if warmup {
         body["options"]["num_predict"] = json!(1);
+    } else if let Some(cap) = bounded_tokens {
+        let requested = bounded_generation_request(cap);
+        body["options"]["num_predict"] = requested["num_predict"].clone();
+        body["think"] = requested["think"].clone();
+        body["format"] = requested["format"].clone();
     }
     if let Some(keep_alive) = keep_alive {
         body["keep_alive"] = json!(keep_alive);
@@ -228,7 +270,7 @@ fn request_error(model: &str, error: ureq::Error) -> String {
 /// Load the model before the first prompt. Gives the journal entry about it: how long it took,
 /// the error or what Ollama reported, and the empty prompt it sent with the Ollama version.
 pub(crate) fn warm(url: &str, workflow: &Workflow) -> Value {
-    let (result, ms) = timed(url, workflow, "", true);
+    let (result, ms) = timed(url, workflow, "", true, None);
     let mut entry = json!({"phase": "warmup", "request_ms": ms});
     if let Err(error) = &result {
         entry["error"] = json!(error);
@@ -242,8 +284,13 @@ pub(crate) fn warm(url: &str, workflow: &Workflow) -> Value {
 
 /// Send one prompt to the model. Gives the reply as the journal keeps it. `prompt_tokens` is the
 /// name that schema 1 gave `prompt_tokens_evaluated`; both hold Ollama's `prompt_eval_count`.
-pub(crate) fn ask(url: &str, workflow: &Workflow, prompt: &str) -> Value {
-    let (result, ms) = timed(url, workflow, prompt, false);
+pub(crate) fn ask(
+    url: &str,
+    workflow: &Workflow,
+    prompt: &str,
+    bounded_tokens: Option<u16>,
+) -> Value {
+    let (result, ms) = timed(url, workflow, prompt, false, bounded_tokens);
     match result {
         Ok(answer) => {
             let usage = usage(&answer);
@@ -271,6 +318,7 @@ fn timed(
     workflow: &Workflow,
     prompt: &str,
     warmup: bool,
+    bounded_tokens: Option<u16>,
 ) -> (Result<Value, String>, u64) {
     let start = Instant::now();
     let result = ollama(
@@ -280,6 +328,7 @@ fn timed(
         workflow.request_timeout_s(),
         workflow.keep_alive(),
         warmup,
+        bounded_tokens,
     );
     let ms = elapsed_ms(start);
     let result = result.map_err(|error| {
@@ -296,13 +345,22 @@ fn ollama(
     timeout_s: u64,
     keep_alive: Option<i64>,
     warmup: bool,
+    bounded_tokens: Option<u16>,
 ) -> Result<Value, String> {
     check_local_model_url(url).map_err(|error| error.to_string())?;
+    let _slot = molly_provider::local_model_slot()
+        .map_err(|_| "local model slot is unavailable".to_owned())?;
     let agent = ureq::AgentBuilder::new().redirects(0).build();
     let response = agent
         .post(&format!("{url}/api/generate"))
         .timeout(std::time::Duration::from_secs(timeout_s))
-        .send_json(generate_body(model, prompt, keep_alive, warmup))
+        .send_json(generate_body(
+            model,
+            prompt,
+            keep_alive,
+            warmup,
+            bounded_tokens,
+        ))
         .map_err(|error| request_error(model, error))?;
 
     response

@@ -59,3 +59,55 @@ fn the_mark_of_a_file_is_not_written() {
     let code = "<?php\n\nfunction a() {}\n".to_owned();
     assert_eq!(action, Action::Apply { code });
 }
+
+fn bounded(source: &str) -> Plan {
+    let mut plan = plan("src/lib.rs");
+    plan.pack[0].content = source.into();
+    plan.inputs.task.bounded_edit = Some(molly_run::BoundedEdit {
+        source_sha256: molly_verify::sha256_hex(source.as_bytes()),
+        first_line: 2,
+        last_line: 2,
+        max_output_tokens: None,
+        writer_context: None,
+    });
+    plan
+}
+
+fn edit(path: &str, find: &str, replace: &str) -> String {
+    json!({"schema_version":"molly.tier_zero.v1","edits":[{"path":path,"find":find,"replace":replace}]}).to_string()
+}
+
+#[test]
+fn bounded_reply_changes_only_the_pinned_excerpt_and_uses_the_existing_apply_action() {
+    let plan = bounded("PRIVATE BEFORE\r\nfn old() {}\r\nPRIVATE AFTER\r\n");
+    let (action, prompt) = after(&plan, &edit("src/lib.rs", "old", "new"));
+    assert!(prompt.contains("fn old() {}"));
+    assert!(prompt.contains("molly.tier_zero.v1"));
+    assert!(!prompt.contains("PRIVATE"));
+    assert_eq!(
+        action,
+        Action::Apply {
+            code: "PRIVATE BEFORE\r\nfn new() {}\r\nPRIVATE AFTER\r\n".into()
+        }
+    );
+}
+
+#[test]
+fn bounded_reply_refuses_scope_duplicate_noop_and_malformed_controls() {
+    let normal = bounded("outside\nfn old() {}\nafter\n");
+    let duplicate = bounded("outside\nbanana\nafter\n");
+    for (plan, reply) in [
+        (&normal, edit("src/other.rs", "old", "new")),
+        (&normal, edit("src/lib.rs", "outside", "new")),
+        (&normal, edit("src/lib.rs", "old", "old")),
+        (&normal, edit("src/lib.rs", "stale", "new")),
+        (
+            &normal,
+            format!("commentary {}", edit("src/lib.rs", "old", "new")),
+        ),
+        (&duplicate, edit("src/lib.rs", "ana", "a")),
+    ] {
+        let (action, _) = after(plan, &reply);
+        assert!(!matches!(action, Action::Apply { .. }), "{action:?}");
+    }
+}

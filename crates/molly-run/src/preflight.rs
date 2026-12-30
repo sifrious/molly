@@ -293,6 +293,35 @@ pub(crate) fn check(
     preflight
 }
 
+/// The ordinary warning remains authoritative unless it is only a contained local
+/// PostgreSQL reachability refusal and an actual isolated, exact RED proves the declared
+/// frozen offline bootstrap works. Non-loopback hosts cannot enter this branch.
+pub(crate) fn resolve_private_php_database(
+    plan: &mut Plan,
+    trusted: &Path,
+    red: impl FnOnce() -> Value,
+) {
+    let only_reachability = plan
+        .preflight
+        .checks
+        .iter()
+        .flat_map(|check| &check.failures)
+        .collect::<Vec<_>>();
+    if !contained()
+        || only_reachability.len() != 1
+        || only_reachability[0].code != Code::DatabaseUnavailable
+        || !only_reachability[0]
+            .message
+            .contains("sets DB_CONNECTION=pgsql, and the sandbox")
+        || !php::private_offline_proof(trusted, &plan.inputs.task, red)
+    {
+        return;
+    }
+    let mut check = Check::new("database");
+    check.note("Exact protected PHPUnit RED independently reproduced under Seatbelt using the frozen SQLite memory bootstrap; no database network access granted.".to_owned());
+    plan.preflight.add(check);
+}
+
 /// Why the check `model` did not run, until it does.
 const NOT_ASKED: &str =
     "the run checks the model right before its first request, and this process sent none";
