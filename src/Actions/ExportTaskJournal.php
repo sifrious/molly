@@ -21,7 +21,7 @@ class ExportTaskJournal
         private JournalRenderer $journalRenderer,
         private JournalWriter $journalWriter,
         private SecretRedactor $redactor,
-        private ReadDisplayStatus $status,
+        private InspectTask $inspect,
     ) {}
 
     /** @return array{path: string, task_id: string, attempt_count: int} */
@@ -107,6 +107,8 @@ class ExportTaskJournal
             ];
         }
 
+        $inspection = $this->inspect->handle($task);
+
         return [
             'kind' => 'task',
             'id' => $task->id,
@@ -118,8 +120,8 @@ class ExportTaskJournal
             'allow_test_edits' => (bool) $task->allow_test_edits,
             'test_digest' => $task->test_digest ?? 'none',
             'test_lock_lines' => $this->testLockLines($task),
-            'issue_lines' => $this->issueLines($task),
-            'lifecycle_lines' => $this->lifecycleSummary($task),
+            'issue_lines' => $this->issueLines($task, $inspection['linked_pr']),
+            'lifecycle_lines' => $this->lifecycleSummary($task, $inspection['display_status']),
             'prompt' => $task->prompt,
         ];
     }
@@ -127,6 +129,8 @@ class ExportTaskJournal
     /** @return array<string, mixed> */
     private function taskPayload(Task $task): array
     {
+        $inspection = $this->inspect->handle($task);
+
         return [
             'id' => $task->id,
             'nickname' => $task->nickname ?? 'Unnamed',
@@ -138,8 +142,8 @@ class ExportTaskJournal
             'allow_test_edits' => (bool) $task->allow_test_edits,
             'test_digest' => $task->test_digest ?? 'none',
             'test_lock_lines' => $this->testLockLines($task),
-            'issue_lines' => $this->issueLines($task),
-            'lifecycle_lines' => $this->lifecycleSummary($task),
+            'issue_lines' => $this->issueLines($task, $inspection['linked_pr']),
+            'lifecycle_lines' => $this->lifecycleSummary($task, $inspection['display_status']),
             'prompt' => $task->prompt,
             'paths' => array_values($task->paths ?? []),
             'runs' => $task->runs->map(fn (Run $run): array => $this->runPayload($run))->all(),
@@ -181,8 +185,11 @@ class ExportTaskJournal
         return $lines;
     }
 
-    /** @return list<string> */
-    private function issueLines(Task $task): array
+    /**
+     * @param  array{url: string, number: int|null, merge_sha: string|null}|null  $linked
+     * @return list<string>
+     */
+    private function issueLines(Task $task, ?array $linked): array
     {
         $source = $task->source ?? [];
         if (! is_string($source['issue_url'] ?? null)) {
@@ -197,8 +204,7 @@ class ExportTaskJournal
         if (is_string($source['github_comment_url'] ?? null)) {
             $lines[] = '- GitHub comment: '.$escape($source['github_comment_url']);
         }
-        $linked = $source['linked_pr'] ?? null;
-        if (is_array($linked) && is_string($linked['url'] ?? null)) {
+        if ($linked !== null) {
             $lines[] = '- Recorded pull request: '.$escape($linked['url']);
             if (is_string($linked['merge_sha'] ?? null)) {
                 $lines[] = '- Recorded merge SHA: '.$escape($linked['merge_sha']);
@@ -209,10 +215,10 @@ class ExportTaskJournal
     }
 
     /** @return list<string> */
-    private function lifecycleSummary(Task $task): array
+    private function lifecycleSummary(Task $task, string $displayStatus): array
     {
         $escape = fn (mixed $value): string => $this->escapeRedacted($value, $task->workspace);
-        $lines = ['- Display status: '.$escape($this->status->handle($task)->value)];
+        $lines = ['- Display status: '.$escape($displayStatus)];
         foreach ($this->lifecycleEvents->load($task->workspace)->events($task->id) as $event) {
             $lines[] = '- Lifecycle: '.$escape($this->lifecycleLine($event));
         }
