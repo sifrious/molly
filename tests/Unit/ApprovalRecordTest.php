@@ -8,6 +8,22 @@
 
 require_once __DIR__.'/../Support/SourceCode.php';
 
+function pullRequestEventUsePattern(string $type): string
+{
+    // Skip a typed equality read or the exact two-event selector passed to the read-side log.
+    return '/\\$event->type\\(\\) === LifecycleEventType::'.$type.'\\b(*SKIP)(*F)'
+        .'|return \\$this->logs\\(\\$tasks, \\[LifecycleEventType::PullRequestOpened->value, LifecycleEventType::Merged->value\\]\\);(*SKIP)(*F)'
+        .'|LifecycleEventType::'.$type.'\\b/';
+}
+
+function linkedPullRequestUsePattern(): string
+{
+    // The recordedPullRequest call here returns a display value; it is not a source update.
+    return '/return \\[ \'task\' => \\$task, \'display_status\' => \\$snapshot\\[\'status\'\\]->value, '
+        .'\'linked_pr\' => \\$this->recordedPullRequest\\(\\$task, \\$snapshot\\[\'lifecycle\'\\]\\),(*SKIP)(*F)'
+        .'|\'linked_pr\' => (?!null|\\$inspection|\\$this->linkedPr)/';
+}
+
 it('asks for the status of a task in ReadDisplayStatus only', function (): void {
     expect(array_keys(mollySourceMatches('/->displayStatus\(/')))->toBe(['Actions/ReadDisplayStatus.php'])
         ->and(array_keys(mollySourceMatches('/DisplayStatus::withoutEvents\(/')))->toBe(['Actions/ReadDisplayStatus.php']);
@@ -31,7 +47,7 @@ it('saves an approval in ApproveTask only', function (): void {
 
 it('records a pull request and a merge in their own actions only', function (string $type, string $action): void {
     expect(mollyMethodsMatching('/->handle\([^;]*LifecycleEventType::'.$type.'\b/'))->toBe(['Actions/'.$action.'.php' => ['handle']])
-        ->and(array_keys(mollySourceMatches('/LifecycleEventType::'.$type.'\b/')))->toBe(['Actions/'.$action.'.php', 'Contracts/LifecycleLog.php']);
+        ->and(array_keys(mollySourceMatches(pullRequestEventUsePattern($type))))->toBe(['Actions/'.$action.'.php', 'Contracts/LifecycleLog.php']);
 })->with([['PullRequestOpened', 'RecordPullRequestOpened'], ['Merged', 'RecordMerged']]);
 
 it('records no approval, pull request or merge for a seam', function (): void {
@@ -62,11 +78,27 @@ it('makes a row from a recorded event only, never from a line of the file', func
 
 it('links a pull request to a task only where one is recorded', function (): void {
     // TaskSourceWriterTest keeps every other way to write a source out.
-    expect(mollySourceMatches('/\'linked_pr\' => (?!null|\$inspection|\$this->linkedPr)/'))->toBe([
+    expect(mollySourceMatches(linkedPullRequestUsePattern()))->toBe([
         'Actions/RecordMerged.php' => ['\'linked_pr\' => '],
         'Actions/RecordPullRequestOpened.php' => ['\'linked_pr\' => '],
     ])->and(mollyMethodsMatching('/->changeSource\([^;]*linked_pr/'))->toBe([
         'Actions/RecordMerged.php' => ['handle'],
         'Actions/RecordPullRequestOpened.php' => ['handle'],
     ])->and(mollySourceMatches('/\[\'linked_pr\'\](?:\[[^\]]*\])* = /'))->toBe([]);
+});
+
+it('distinguishes narrow PR projections from writes in the same source', function (): void {
+    $projection = 'if ($event->type() === LifecycleEventType::Merged) {} '
+        .'return $this->logs($tasks, [LifecycleEventType::PullRequestOpened->value, LifecycleEventType::Merged->value]);';
+    $write = '$events->handle($task, LifecycleEventType::Merged);';
+    expect(preg_match(pullRequestEventUsePattern('Merged'), $projection))->toBe(0)
+        ->and(preg_match(pullRequestEventUsePattern('Merged'), $projection.$write, $matches))->toBe(1)
+        ->and($matches)->toBe(['LifecycleEventType::Merged']);
+
+    $projection = 'return [ \'task\' => $task, \'display_status\' => $snapshot[\'status\']->value, '
+        .'\'linked_pr\' => $this->recordedPullRequest($task, $snapshot[\'lifecycle\']), ];';
+    $write = '$task->changeSource([\'linked_pr\' => $this->recordedPullRequest($task, $snapshot[\'lifecycle\'])]);';
+    expect(preg_match(linkedPullRequestUsePattern(), $projection))->toBe(0)
+        ->and(preg_match(linkedPullRequestUsePattern(), $projection.$write, $matches))->toBe(1)
+        ->and($matches)->toBe(["'linked_pr' => "]);
 });
