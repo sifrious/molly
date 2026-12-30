@@ -267,6 +267,9 @@ fn run_with(
             return Err(error);
         }
     }
+    preflight::resolve_private_php_database(&mut plan, &workspace.trusted, || {
+        workspace.red(options)
+    });
     let atomic = crate::atomic::applies(&plan);
     let dispatched = plan.inputs.task.workflow.is_some();
     let mut waiting = false;

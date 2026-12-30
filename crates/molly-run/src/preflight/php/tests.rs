@@ -480,3 +480,56 @@ fn the_number_of_platform_check_is_read_as_a_version() {
     assert_eq!(required_php("<?php // nothing"), None);
     assert_eq!(dotted(80412), "8.4.12");
 }
+
+#[test]
+fn private_offline_db_admission_requires_exact_seatbelt_assertion_evidence() {
+    use serde_json::json;
+
+    let path = "tests/Unit/ThingsTest.php";
+    let argv = vec!["vendor/bin/phpunit".to_owned(), path.to_owned()];
+    let case = "Tests\\Unit\\ThingsTest::test_plan";
+    let expected = json!({
+        "path":path, "test_sha256":"protected-test", "observed_failing_case":case,
+        "expected_failing_assertion":"expected a warning"
+    });
+    let protected = serde_json::Value::Object(
+        [(path.to_owned(), json!("protected-test"))]
+            .into_iter()
+            .collect(),
+    );
+    let observed = json!({
+        "isolation":{"mode":"macos-seatbelt","network":"enforced","self_test":"passed"},
+        "red":{"meaningful":true,"failing_tests":[case]},
+        "protected_sha256": protected,
+        "commands":[{"cmd":argv,"exit_code":1,"stdout_tail":"expected a warning",
+        "stderr_tail":"Loopback connect denied (EPERM, Seatbelt): running on in-memory SQLite"}]
+    });
+    assert!(super::matches_private_offline_red(
+        &observed, &expected, &argv
+    ));
+
+    // A DB-dependent test fails at bootstrap, not at the exact planned assertion.
+    let mut database_dependent = observed.clone();
+    database_dependent["red"]["meaningful"] = json!(false);
+    database_dependent["red"]["failing_tests"] = json!([]);
+    database_dependent["commands"][0]["stdout_tail"] = json!("SQLSTATE connection refused");
+    assert!(!super::matches_private_offline_red(
+        &database_dependent,
+        &expected,
+        &argv
+    ));
+    let mut different_case = observed.clone();
+    different_case["red"]["failing_tests"] = json!(["Tests\\OtherTest::test_wrong"]);
+    assert!(!super::matches_private_offline_red(
+        &different_case,
+        &expected,
+        &argv
+    ));
+    let mut network_allowed = observed.clone();
+    network_allowed["isolation"]["network"] = json!("not_enforced");
+    assert!(!super::matches_private_offline_red(
+        &network_allowed,
+        &expected,
+        &argv
+    ));
+}

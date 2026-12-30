@@ -108,6 +108,7 @@ struct GroundedRed {
     last_line: usize,
     max_output_tokens: Option<u16>,
     evidence: Value,
+    offline_phpunit: Option<Value>,
 }
 
 impl WriterContext {
@@ -271,8 +272,14 @@ impl WriterContext {
             last_line,
             max_output_tokens,
             evidence: output.clone(),
+            offline_phpunit: plan.get("offline_phpunit").cloned(),
         });
         Ok(self)
+    }
+
+    pub(crate) fn offline_phpunit_intake(&self) -> Option<(&Value, &Value, &[String])> {
+        let red = self.grounded_red.as_ref()?;
+        Some((red.offline_phpunit.as_ref()?, &red.evidence, &red.command))
     }
 
     pub(crate) fn red_test(&self) -> Option<(&str, &str, String)> {
