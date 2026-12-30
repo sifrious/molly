@@ -122,6 +122,24 @@ fn forms(command: &str, run: &Run, environment: &[(&str, String)]) -> Vec<String
             assert!(body["claim"].is_null());
             vec![String::from_utf8_lossy(&[output.stdout, output.stderr].concat()).into_owned()]
         }
+        "pipeline-review-hold" => {
+            let output = Command::new(env!("CARGO_BIN_EXE_molly-core"))
+                .arg(command)
+                .arg(run.root.join("no-private-review-workspace"))
+                .envs(environment.iter().cloned())
+                .stdin(Stdio::null())
+                .output()
+                .expect("private review hold command");
+            assert!(
+                !output.status.success(),
+                "pipeline-review-hold accepted a missing workspace"
+            );
+            assert!(
+                output.stdout.is_empty(),
+                "pipeline-review-hold printed an outcome"
+            );
+            vec![String::from_utf8_lossy(&output.stderr).into_owned()]
+        }
         "run" => vec![
             printed(&mut run.command(), environment),
             printed(run.command().arg("--demo"), environment),
