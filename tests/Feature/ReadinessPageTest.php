@@ -1,5 +1,6 @@
 <?php
 
+use Illuminate\Http\Client\Factory as HttpFactory;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\File;
 use Illuminate\Support\Facades\Http;
@@ -147,6 +148,14 @@ it('keeps the doctor write probe on the command path and rolls it back', functio
 });
 
 it('puts skip, navigation, the workspace field, and refresh in keyboard order', function () {
+    // Free memory is read with vm_stat and sysctl, which only macOS has. A model Ollama already holds
+    // passes the memory check without that reading, so the counts below are the same on Linux.
+    Http::swap(new HttpFactory);
+    Http::fake([
+        '127.0.0.1:11434/api/tags' => Http::response(['models' => [['name' => 'ready-model', 'size' => 1000]]]),
+        '127.0.0.1:11434/api/ps' => Http::response(['models' => [['name' => 'ready-model', 'size' => 1000]]]),
+    ]);
+
     $html = $this->get('/molly/readiness?workspace='.urlencode($this->workspace))
         ->assertOk()
         ->getContent();
