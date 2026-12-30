@@ -21,6 +21,7 @@ on:
       - fix/mme-9773-catalogue-fixture-cleanup
       - fix/mme-9773-rust-bridge-fixture-cleanup
       - fix/mme-6219-partial-graph-status
+      - fix/mme-5628-mcp-jev-off
 
 permissions:
   contents: read
@@ -127,5 +128,8 @@ jobs:
               vendor/bin/pest --colors=never --fail-on-warning --fail-on-risky --fail-on-phpunit-warning \
                 tests/Feature/GraphFreshnessTest.php tests/Feature/GraphBootstrapTest.php \
                 tests/Feature/ProjectQueryForeignWorkspaceTest.php tests/Feature/StatusAndGlossaryCommandsTest.php ;;
+            fix/mme-5628-mcp-jev-off)
+              vendor/bin/pest --colors=never --fail-on-warning --fail-on-risky --fail-on-phpunit-warning \
+                tests/Feature/McpToolsTest.php tests/Feature/TypeSafeEvaluationTest.php ;;
             *) exit 2 ;;
           esac
