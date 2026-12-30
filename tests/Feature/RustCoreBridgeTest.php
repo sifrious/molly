@@ -34,12 +34,12 @@ function fakeResult(array $overrides = []): string
 }
 
 /** Write an executable that prints $capabilities for `capabilities` and runs $call for `call`; stdin of `call` goes to $record. */
-function fakeCore(string $capabilities, string $call, int $capabilitiesExit = 0, string $record = '/dev/null'): string
+function fakeCore(string $capabilities, string $call, int $capabilitiesExit = 0, bool $record = false): string
 {
-    $dir = sys_get_temp_dir().'/molly-core-fake-'.bin2hex(random_bytes(6));
-    mkdir($dir);
+    $dir = createOwnedFixtureWorkspace('core-fake');
     $path = $dir.'/molly-core';
-    file_put_contents($path, "#!/bin/sh\ncase \"\$1\" in\n  capabilities)\n    cat <<'JSON'\n{$capabilities}\nJSON\n    exit {$capabilitiesExit} ;;\n  call)\n    cat > {$record}\n    {$call}\n    ;;\nesac\n");
+    $destination = escapeshellarg($record ? $dir.'/request.json' : '/dev/null');
+    file_put_contents($path, "#!/bin/sh\ncase \"\$1\" in\n  capabilities)\n    cat <<'JSON'\n{$capabilities}\nJSON\n    exit {$capabilitiesExit} ;;\n  call)\n    cat > {$destination}\n    {$call}\n    ;;\nesac\n");
     chmod($path, 0755);
 
     return $path;
@@ -88,11 +88,11 @@ it('uses the Rust answer when the binary is healthy', function () {
 });
 
 it('sends the contract envelope on stdin', function () {
-    $record = sys_get_temp_dir().'/molly-core-request-'.bin2hex(random_bytes(6)).'.json';
-    useCore(fakeCore(fakeCapabilities(), prints(fakeResult()), record: $record));
+    $binary = fakeCore(fakeCapabilities(), prints(fakeResult()), record: true);
+    useCore($binary);
 
     app(LineClassifier::class)->countWithEngine("x\xFF\n", 'php');
-    $request = json_decode((string) file_get_contents($record), true);
+    $request = json_decode((string) file_get_contents(dirname($binary).'/request.json'), true);
 
     expect($request['contract'])->toBe('molly-core/1')
         ->and($request['capability'])->toBe('clever.line-count')
