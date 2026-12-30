@@ -121,3 +121,38 @@ it('requires a CSRF token to request advice outside the test bypass', function (
         $this->app->detectEnvironment(fn () => 'testing');
     }
 });
+
+it('renders the same normalized provider details in the local page and terminal', function (string $scenario, string $status, string $reason): void {
+    $rawFailure = 'private-provider-diagnostic-for-fixture';
+    match ($scenario) {
+        'evaluated' => fakeJev(jevChoice('retry', confidence: 0.95)),
+        'low confidence' => fakeJev(jevChoice('retry', confidence: 0.30)),
+        'unavailable' => fakeJev(new RuntimeException($rawFailure)),
+        'disabled' => null,
+    };
+    expect(Artisan::call('molly:advice', ['task' => 'health']))->toBe(0);
+    $cli = Artisan::output();
+    $keys = array_flip(['name', 'status', 'reason']);
+    $expected = ['name' => 'typesafe', 'status' => $status, 'reason' => $reason];
+    expect(array_intersect_key($this->run->fresh()->report['advice']['provider'], $keys))->toBe($expected);
+    $web = $this->post('/molly/tasks/health/advice')->assertOk();
+    expect(array_intersect_key($this->run->fresh()->report['advice']['provider'], $keys))->toBe($expected)
+        ->and($this->task->fresh()->status)->toBe('failed')
+        ->and($this->run->fresh()->status)->toBe('failed');
+    Queue::assertNothingPushed();
+    Http::assertNothingSent();
+
+    $readableStatus = ucfirst(str_replace('_', ' ', $status));
+    $readableReason = ucfirst(str_replace('_', ' ', $reason));
+    $web->assertSee('Provider status')->assertSee($readableStatus)
+        ->assertSee('Provider reason')->assertSee($readableReason)->assertDontSee($rawFailure);
+    expect($cli)->not->toContain($rawFailure)
+        ->toMatch('/\bProvider\h+[│|]?\h*typesafe\b/u')
+        ->toMatch('/Provider status[^\n]*'.preg_quote($readableStatus, '/').'/')
+        ->toMatch('/Provider reason[^\n]*'.preg_quote($readableReason, '/').'/');
+})->with([
+    'evaluated' => ['evaluated', 'evaluated', 'evaluated'],
+    'disabled' => ['disabled', 'disabled', 'jev_disabled'],
+    'unavailable' => ['unavailable', 'needs_review', 'provider_error'],
+    'low confidence' => ['low confidence', 'needs_review', 'low_confidence'],
+]);
