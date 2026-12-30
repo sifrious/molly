@@ -68,7 +68,7 @@ const USAGE: &str = "Usage:
   molly-core state quarantine <folder> [--state <dir>]
                                                    Move a folder of the state root to <state>/.quarantine/, so no
                                                    run reads it. Refuses anything not directly in the state root.
-  molly-core serve [--state <dir>] [--evidence <dir>] [--port <n, default 8790>] [--addr <loopback ip>]
+  molly-core serve [--state <dir>] [--evidence <dir>] [--port <n, default 8790>] [--addr <loopback ip>] [--private-status <file>]
                                                    Local Control Room web UI and loopback JSON API (loopback only).
   molly-core loop <command> < input.json           The loop's records: change, start, add, check, next, triage, digest,
                                                    flags and open. Reads one JSON document, prints one, and starts no
@@ -942,6 +942,7 @@ fn serve(args: &[&str]) -> Result<(String, u8), Failure> {
             "--knowledge",
             "--workspace",
             "--ollama",
+            "--private-status",
         ],
     )?;
     let sources = dashboard_sources(&pairs);
@@ -952,6 +953,7 @@ fn serve(args: &[&str]) -> Result<(String, u8), Failure> {
             .map(|(_, value)| *value)
     };
     let mut config = dashboard::ServeConfig::from_sources(sources);
+    config.private_status = optional("--private-status").map(Into::into);
     if let Some(k) = optional("--knowledge") {
         config.knowledge = k.into();
     }
