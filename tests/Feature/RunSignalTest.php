@@ -82,6 +82,49 @@ it('stops the run, cancels its Pest check, and exits 130 when Ctrl-C reaches mol
         ->and(processGroupMembers($command['pid']))->toBe([]);
 });
 
+it('stops the run, cancels its Pest check, and leaves no process when molly:stop runs in another terminal', function (): void {
+    $this->root = $root = queuedExecutionFixture(testSleep: 30, testTimeout: 60);
+    $taskId = queuedExecutionState($root)['task']['id'];
+    $command = startInOwnProcessGroup([PHP_BINARY, $root.'/artisan', 'molly:start', $taskId, '--json', '--no-interaction'], $root, $root.'/storage/start');
+    $this->processes = [$command['shell']];
+
+    // The required test sleeps for 30 seconds and may run for 60, so only the stop request can end the run sooner.
+    waitUntil(fn (): bool => processesMentioning(basename($root).'/vendor/bin/pest') !== [], 'Pest started', 30);
+    $before = processesMentioning(basename($root));
+    $requested = microtime(true);
+    $stop = new Process([PHP_BINARY, $root.'/artisan', 'molly:stop', $taskId, '--json', '--no-interaction'], $root, timeout: 30);
+    $stop->run();
+    $command['shell']->wait();
+    $elapsed = microtime(true) - $requested;
+    waitUntil(fn (): bool => processesMentioning(basename($root)) === [], 'every process of the run exited', 10);
+
+    $asked = json_decode($stop->getOutput(), true);
+    $output = json_decode((string) file_get_contents($root.'/storage/start.out'), true);
+    $state = queuedExecutionState($root);
+    $stopped = array_values(array_filter(signalLifecycle($root), fn (array $event): bool => $event['type'] === 'stopped'));
+
+    expect(count($before))->toBeGreaterThanOrEqual(2)
+        ->and($stop->getExitCode())->toBe(0, $stop->getErrorOutput())
+        // molly:stop asks and returns: the live molly:start still holds the workspace, so the task is still running.
+        ->and($asked['id'])->toBe($taskId)
+        ->and($asked['status'])->toBe('running')
+        ->and($asked['task']['stop_requested_at'])->not->toBeNull()
+        // No signal reached molly:start, so it exits 1 for a run that did not complete, not 130 or 143.
+        ->and(trim((string) file_get_contents($root.'/storage/start.exit')))->toBe('1')
+        ->and($elapsed)->toBeLessThan(20)
+        ->and($output['status'])->toBe('stopped', (string) file_get_contents($root.'/storage/start.err'))
+        ->and($output['report']['error'])->toStartWith('RUN_STOPPED:')
+        ->and($output['report']['stop_reason'])->toBe('The task received a stop request.')
+        ->and($state['task']['status'])->toBe('stopped')
+        ->and($state['task']['worker_id'])->toBeNull()
+        ->and($state['runs'])->toHaveCount(1)
+        ->and($state['runs'][0]['status'])->toBe('stopped')
+        ->and(array_column($state['runs'][0]['report']['branches'], 'status', 'kind')['verification'])->toBe('cancelled')
+        ->and($stopped)->toHaveCount(1)
+        ->and($stopped[0]['run_id'])->toBe($state['runs'][0]['id'])
+        ->and(processGroupMembers($command['pid']))->toBe([]);
+});
+
 it('stops before applying changes on SIGTERM during the model call, and molly:retry stops the same way on SIGINT', function (): void {
     $this->root = $root = queuedExecutionFixture();
     $taskId = queuedExecutionState($root)['task']['id'];
