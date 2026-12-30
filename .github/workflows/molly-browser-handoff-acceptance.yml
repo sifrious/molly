@@ -19,6 +19,7 @@ on:
       - fix/mme-9773-hardware-fixture-cleanup
       - fix/mme-9773-measure-fixture-cleanup
       - fix/mme-9773-catalogue-fixture-cleanup
+      - fix/mme-9773-rust-bridge-fixture-cleanup
       - fix/mme-6219-partial-graph-status
 
 permissions:
@@ -114,6 +115,14 @@ jobs:
                 tests/Feature/CatalogueFixtureCleanupTest.php tests/Unit/ModelFit/TrustedModelCatalogueTest.php \
                 tests/Feature/MeasureFixtureCleanupTest.php tests/Feature/Hardware/HardwareFixtureCleanupTest.php
               test -z "$(find "$catalogue_tmp" -mindepth 1 -maxdepth 1 -type d \( -name 'molly-catalogue-*' -o -name 'molly-measure-*' -o -name 'molly-hardware-*' \) -print -quit)" ;;
+            fix/mme-9773-rust-bridge-fixture-cleanup)
+              bridge_tmp=$(mktemp -d "$RUNNER_TEMP/molly-bridge-ci.XXXXXX")
+              test -f vendor/pest-plugins.json || COMPOSER_DISABLE_NETWORK=1 composer --no-interaction pest:dump-plugins
+              TMPDIR="$bridge_tmp" vendor/bin/pest --ci --colors=never --do-not-cache-result --fail-on-warning --fail-on-risky --fail-on-phpunit-warning \
+                tests/Feature/RustCoreBridgeFixtureCleanupTest.php tests/Feature/RustCoreBridgeTest.php \
+                tests/Feature/CatalogueFixtureCleanupTest.php tests/Feature/MeasureFixtureCleanupTest.php tests/Feature/Hardware/HardwareFixtureCleanupTest.php \
+                --filter='^(?!.*matches PHP on every parity case through the real molly-core binary).*$'
+              test -z "$(find "$bridge_tmp" -mindepth 1 -maxdepth 1 \( -name 'molly-core-fake-*' -o -name 'molly-core-request-*' -o -name 'molly-fixture-cleanup-*' -o -name 'molly-hardware-*' -o -name 'molly-measure-*' -o -name 'molly-catalogue-*' \) -print -quit)" ;;
             fix/mme-6219-partial-graph-status)
               vendor/bin/pest --colors=never --fail-on-warning --fail-on-risky --fail-on-phpunit-warning \
                 tests/Feature/GraphFreshnessTest.php tests/Feature/GraphBootstrapTest.php \
