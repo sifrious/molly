@@ -158,6 +158,8 @@ fn run_with(
     };
     if let Some(gate) = wiring.loop_gate {
         gate.same_run(&found.entries, &inputs)?;
+    } else {
+        crate::loop_gate::LoopGate::require_bound_input(&found.entries)?;
     }
     if let Some(conclusion) = view::conclusion(&found.entries) {
         return replay(
@@ -179,6 +181,18 @@ fn run_with(
     let (lease, previous) = Lease::acquire(&found.dir, &found.run_id, options.lease_ttl_ms)?;
     let mut journal = Journal::open(&found.dir, &found.run_id, &lease)?;
     journal.append(setup::leased(&lease, &previous))?;
+    // Recheck the journal under the lease rather than trusting the pre-lease read.
+    let private_check = match wiring.loop_gate {
+        Some(gate) => gate
+            .same_run(journal.entries(), &inputs)
+            .and_then(|()| gate.bind_private_start(&mut journal)),
+        None => crate::loop_gate::LoopGate::require_bound_input(journal.entries()),
+    };
+    if let Err(error) = private_check {
+        let _ = lease.release();
+        return Err(error);
+    }
+
     let prepared = setup::prepare_with_knowledge(
         options,
         config.as_ref(),

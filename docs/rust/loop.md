@@ -277,3 +277,23 @@ The JSON Schemas are in `resources/contracts/molly-loop/`: change, triage, desk-
 - The signal is kept word for word and is not redacted. Keep secrets out of it, or mask them before you log a record.
 - The caller keeps the budget. The facilitator notices when a step hands over the same record twice, and does not count rounds with different records. Send `stopped` with `out_of_budget` to end them.
 - A run whose change was released waits in `monitor` only as long as the caller waits to hand over the record. The crate schedules no crawl.
+
+### Private ordered checkpoints
+
+A local caller can add `private_protocol` to its existing `run --loop` document. Keep that
+document and its evidence off Git. The generic schema does not ship a private profile. Set
+`private_protocol.run_stage` to the writer stage and `private_protocol.checkpoint` to a
+`molly.private-protocol/1` value. The checkpoint names the versioned local profile, Git base
+and exact task-file SHA-256. Each stage declares its required output names. Prior completed
+receipts form an uninterrupted prefix (starting at 1); each binds its profile, task, base,
+the previous receipt digest and one digested JSON value per required output. Use
+`PrivateProtocol::record_next` to build records and `require_next` before executing a stage.
+
+The writer cannot start before stage 3's evidence has been recorded, and cannot jump past
+any later unrecorded prerequisite. Legacy loop decisions, locked-test checks and write
+authorization still apply. The existing run journal binds only the checkpoint digest;
+resuming under the same run ID with no checkpoint or a different one is refused. Preserve
+the original file for that run; append later-stage results to a separate continuation
+checkpoint. The exit-7 `private_protocol_not_ready` response contains a refusal code, never
+profile text or evidence. A valid checkpoint checks stored claims and identity; it does not
+by itself certify how an external stage produced its output.
