@@ -33,5 +33,17 @@ jobs:
           composer install --no-interaction --prefer-dist --no-progress --no-scripts
           COMPOSER_DISABLE_NETWORK=1 composer --no-interaction pest:dump-plugins
           test -f vendor/pest-plugins.json
-          php -v
+          # The hosted Homebrew directories are shared-writable. Give the unchanged
+          # installed PHP bytes a verifier-approved private path for this job only.
+          source_php="$(python3 -c 'import os, shutil; print(os.path.realpath(shutil.which("php")))' )"
+          php_root="$(mktemp -d "$HOME/.molly-ci-pest.XXXXXX")"
+          trap 'rm -rf -- "$php_root"' EXIT
+          mkdir -m 700 "$php_root/bin"
+          install -m 700 "$source_php" "$php_root/bin/php"
+          cmp "$source_php" "$php_root/bin/php"
+          test ! -L "$php_root/bin/php"
+          "$php_root/bin/php" -v
+          "$php_root/bin/php" -r 'exit(PHP_MAJOR_VERSION === 8 && PHP_MINOR_VERSION === 5 && extension_loaded("dom") && extension_loaded("mbstring") && extension_loaded("pdo_sqlite") && extension_loaded("sqlite3") ? 0 : 1);'
+          export PATH="$php_root/bin:$PATH"
+          export MOLLY_TEST_PATH_DIRS="$php_root/bin"
           cargo test --locked -p molly-verify --test php_projects pest_plugin_cache_is_required_without_weakening_only_accounting
