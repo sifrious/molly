@@ -385,3 +385,49 @@ it('sends the workspace Livewire layout to the test-authoring run', function () 
         'view_directory' => 'resources/views/livewire',
     ]);
 });
+
+it('will not lock a non-behavior RC19 failure but locks a genuine missing-behavior RED after replacement', function (string $broken): void {
+    $task = authoringTask($this->workspace);
+    $path = $this->workspace.'/tests/Feature/CounterTest.php';
+    File::put($path, "<?php\n".$broken);
+    $before = $task->fresh()->only(['allow_test_edits', 'test_digest', 'paths', 'status', 'source']);
+
+    [$exit, $refusal] = mollyJson('molly:lock-test', ['task' => $task->id, '--approve' => true]);
+
+    expect($exit)->toBe(1)
+        ->and($refusal['error'])->toStartWith('AUTHORED_TEST_BROKEN:')
+        ->and($refusal['authored_test']['classification'])->toBe('bootstrap_error')
+        ->and($task->fresh()->only(['allow_test_edits', 'test_digest', 'paths', 'status', 'source']))->toBe($before);
+
+    File::put($path, "<?php\nit('requires the new counter route', fn () => \$this->get('/new-counter')->assertOk());");
+    [$exit, $accepted] = mollyJson('molly:lock-test', ['task' => $task->id, '--approve' => true]);
+
+    expect($exit)->toBe(0)
+        ->and($accepted['locked'])->toBeTrue()
+        ->and($accepted['red_baseline']['classification'])->toBe('missing_behavior');
+})->with([
+    'permission denied in the runner' => [<<<'BODY'
+it('fails on filesystem permissions', function () {
+    $dir = sys_get_temp_dir().'/molly-protected-probe-'.bin2hex(random_bytes(6));
+    mkdir($dir, 0500);
+    try {
+        file_put_contents($dir.'/denied', 'must not write');
+    } finally {
+        chmod($dir, 0700);
+        if (is_file($dir.'/denied')) {
+            unlink($dir.'/denied');
+        }
+        rmdir($dir);
+    }
+});
+BODY],
+    'trait scoped away from its own file' => [<<<'BODY'
+use Illuminate\Foundation\Testing\RefreshDatabase;
+use Illuminate\Support\Facades\DB;
+uses(RefreshDatabase::class)->in('Feature');
+it('queries users before migrations', fn () => expect(DB::table('users')->count())->toBe(0));
+BODY],
+    'missing method on the framework response' => [<<<'BODY'
+it('calls a test-case method on a Laravel response', fn () => $this->get('/counter')->assertAuthenticatedAs(new \stdClass));
+BODY],
+]);
