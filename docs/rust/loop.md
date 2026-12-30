@@ -1,7 +1,7 @@
 # The loop records and the facilitator
 
-
 Architecture decision: every ticket moves only through one command bus, from the initial prompt to Done, and the steps stay decoupled. See [A command bus from the initial prompt to the completed ticket](../decisions/2026-12-30-command-bus-from-prompt-to-completed-ticket.md).
+
 `crates/molly-loop` holds the records of one change on its way from an incoming signal to a recorded result, and the program that decides which step runs next. That program is called the facilitator. The crate also builds the `molly-loop` command, for callers that are not written in Rust. `molly-core loop` has the same commands, for a caller that runs only that program.
 
 The crate calls no model, opens no file and reads no clock. It runs no test, takes no screenshot and publishes nothing. The caller does that work, passes the records in, and gets an answer. The same input always gives the same answer.
