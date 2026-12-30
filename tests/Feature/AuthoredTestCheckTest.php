@@ -2,6 +2,7 @@
 
 use Illuminate\Support\Facades\Artisan;
 use Illuminate\Support\Facades\File;
+use Illuminate\Support\Facades\Http;
 use Sifrious\Molly\Actions\CreateTask;
 use Sifrious\Molly\Actions\ExportTaskJournal;
 use Sifrious\Molly\Actions\FingerprintRunFailure;
@@ -460,7 +461,7 @@ function authoredScopeLivewire(string $workspace): void
 }
 
 it('tells the story test writer which application class is planned without making it writable', function (): void {
-    \Illuminate\Support\Facades\Http::preventStrayRequests();
+    Http::preventStrayRequests();
     authoredScopeLivewire($this->workspace);
     $test = 'tests/Feature/HelloCounterTest.php';
     $planned = 'app/Livewire/HelloCounter.php';
@@ -495,7 +496,7 @@ it('keeps a real unsupported scoped class out of the lock without hiding distinc
     File::put($this->workspace.'/'.$test, "<?php\n".$authored);
     $before = $task->fresh()->only(['allow_test_edits', 'test_digest', 'paths', 'status', 'source']);
     $check = app(RecordRedBaseline::class)->check($task);
-    $next = app(\Sifrious\Molly\Actions\ReadTaskAttempts::class)->authoringNextStep($task, $check);
+    $next = app(ReadTaskAttempts::class)->authoringNextStep($task, $check);
     [$exit, $value] = mollyJson('molly:lock-test', ['task' => $task->id, '--approve' => true]);
 
     expect($check['classification'])->toBe($classification)
