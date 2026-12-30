@@ -21,7 +21,15 @@ class ReadDisplayStatus
 
     public function handle(Task $task): DisplayStatus
     {
-        return $this->ofTasks(collect([$task]))[$task->id];
+        return $this->withLifecycle($task)['status'];
+    }
+
+    /** @return array{status: DisplayStatus, lifecycle: LifecycleLog} */
+    public function withLifecycle(Task $task): array
+    {
+        $log = $this->logs(collect([$task]))[$task->id];
+
+        return ['status' => $this->status($task, $log), 'lifecycle' => $log];
     }
 
     /**
@@ -29,6 +37,21 @@ class ReadDisplayStatus
      * @return array<string, DisplayStatus>
      */
     public function ofTasks(Collection $tasks): array
+    {
+        $logs = $this->logs($tasks);
+        $statuses = [];
+        foreach ($tasks as $task) {
+            $statuses[(string) $task->id] = $this->status($task, $logs[(string) $task->id]);
+        }
+
+        return $statuses;
+    }
+
+    /**
+     * @param  Collection<int, Task>  $tasks
+     * @return array<string, LifecycleLog>
+     */
+    private function logs(Collection $tasks): array
     {
         $logs = [];
         foreach ($tasks as $task) {
@@ -41,12 +64,7 @@ class ReadDisplayStatus
             }
         }
 
-        $statuses = [];
-        foreach ($tasks as $task) {
-            $statuses[(string) $task->id] = $this->status($task, $logs[(string) $task->id]);
-        }
-
-        return $statuses;
+        return $logs;
     }
 
     private function status(Task $task, LifecycleLog $log): DisplayStatus

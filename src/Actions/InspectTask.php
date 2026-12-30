@@ -2,6 +2,8 @@
 
 namespace Sifrious\Molly\Actions;
 
+use Sifrious\Molly\Contracts\LifecycleEventType;
+use Sifrious\Molly\Contracts\LifecycleLog;
 use Sifrious\Molly\Models\Task;
 
 class InspectTask
@@ -18,12 +20,35 @@ class InspectTask
      */
     public function handle(Task $task): array
     {
+        $snapshot = $this->status->withLifecycle($task);
+
         return [
             'task' => $task,
-            'display_status' => $this->status->handle($task)->value,
-            'linked_pr' => $this->linkedPr($task->source['linked_pr'] ?? null),
+            'display_status' => $snapshot['status']->value,
+            'linked_pr' => $this->recordedPullRequest($task, $snapshot['lifecycle']),
             'issue_url' => $this->httpsUrl($task->source['issue_url'] ?? null),
         ];
+    }
+
+    /** @return array{url: string, number: int|null, merge_sha: string|null}|null */
+    private function recordedPullRequest(Task $task, LifecycleLog $log): ?array
+    {
+        $linked = null;
+        $repository = $task->source['repository'] ?? null;
+        foreach ($log->events($task->id) as $event) {
+            $url = $this->httpsUrl($event->payload['url'] ?? null);
+            if ($event->type() === LifecycleEventType::PullRequestOpened && $url !== null
+                && preg_match('~/pull/([1-9][0-9]*)\z~D', $url, $matches) === 1
+                && (! is_string($repository) || str_starts_with($url, 'https://github.com/'.$repository.'/pull/'))
+                && ($number = filter_var($matches[1], FILTER_VALIDATE_INT)) !== false
+                && ($linked['url'] ?? null) !== $url) {
+                $linked = ['url' => $url, 'number' => $number, 'merge_sha' => null];
+            } elseif ($event->type() === LifecycleEventType::Merged && $linked !== null && $linked['url'] === $url) {
+                $linked['merge_sha'] = $event->payload['sha'] ?? null;
+            }
+        }
+
+        return $this->linkedPr($linked ?? $task->source['linked_pr'] ?? null);
     }
 
     /**
