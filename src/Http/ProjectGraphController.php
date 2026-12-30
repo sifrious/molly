@@ -147,6 +147,13 @@ class ProjectGraphController
             return $back->with('index_result', ['ok' => false, 'message' => "{$label} graph was not indexed: workspace directory resolves outside the configured workspace."]);
         }
 
+        // Refuse an out-of-scope docs_dir before looking for the binary, so the refusal does not depend on a built core.
+        $docs = $data['kind'] === 'framework-docs' ? trim((string) ($data['docs_dir'] ?? '')) : '';
+        $resolvedDocs = $docs === '' ? null : $this->resolveWithinWorkspace($configuredRoot, $docs);
+        if ($docs !== '' && $resolvedDocs === null) {
+            return $back->with('index_result', ['ok' => false, 'message' => "{$label} graph was not indexed: docs_dir resolves outside the configured workspace."]);
+        }
+
         $binary = $this->findCoreBinary();
         if ($binary === null) {
             return $back->with('index_result', ['ok' => false, 'message' => "{$label} graph was not indexed: no molly-core binary was found. Build it in the Molly checkout or set MOLLY_RUST_CORE to its path."]);
@@ -160,15 +167,10 @@ class ProjectGraphController
         }
         if ($data['kind'] === 'framework-docs') {
             $package = trim((string) ($data['package_name'] ?? ''));
-            $docs = trim((string) ($data['docs_dir'] ?? ''));
             if ($package !== '') {
                 $command = [...$command, '--package', $package];
             }
-            if ($docs !== '') {
-                $resolvedDocs = $this->resolveWithinWorkspace($configuredRoot, $docs);
-                if ($resolvedDocs === null) {
-                    return $back->with('index_result', ['ok' => false, 'message' => "{$label} graph was not indexed: docs_dir resolves outside the configured workspace."]);
-                }
+            if ($resolvedDocs !== null) {
                 $command = [...$command, '--docs', $resolvedDocs];
             }
         }
