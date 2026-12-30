@@ -19,8 +19,10 @@ jobs:
       - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
         with:
           persist-credentials: false
-      - name: Check receipt adapter
-        run: python3 -m unittest discover -s scripts -p test_github_actions_receipt.py
+      - name: Check receipt adapter and private packet admission
+        run: |
+          python3 -m unittest discover -s scripts -p test_github_actions_receipt.py
+          python3 -m unittest discover -s scripts -p test_molly_pipeline_private_guard.py
       # The Rust preflight suite runs real Pest against a private test fixture.
       # Jobs use separate VMs; the Ubuntu PHP job cannot provide this vendor tree.
       - uses: shivammathur/setup-php@c91f2a269170e088f7ac26baf75b2ed61772ce8a
