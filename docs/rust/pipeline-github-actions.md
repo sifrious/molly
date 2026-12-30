@@ -46,7 +46,10 @@ owned by the effective OS user (mode 0700), with the existing
 `sha`, `verifier_sha256`, `diff_sha256`, and `review_sha256` only besides
 `schema`. Those evidence digests are assertions from the local owner
 workspace, not independent verification of artifact bytes or proof of a human
-identity.
+identity. Choose a trusted private workspace path: canonicalization can resolve
+intermediate aliases (such as macOS `/tmp`), while the final root directory
+and fixed database, receipt, and sidecar names are checked and cannot themselves
+be symlinks.
 
 The hold appends an event without changing the previous build evidence. The
 held candidate retains its write reservation; the coordinator will not accept
