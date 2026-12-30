@@ -1,0 +1,8 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://github.com/sifrious/molly/contracts/wave0/schemas/task.schema.json",
+  "title": "task.v1",
+  "x-revision": "1.0",
+  "description": "One task in the nine lines Merry, Molly and a Linear ticket share. Merry puts it in handoff.json as shared_task. Molly prints it as shared_task in molly:task --json and reads it from the hand-off of a molly-core run. The shape is common.schema.json#/$defs/shared_task.",
+  "$ref": "common.schema.json#/$defs/shared_task"
+}

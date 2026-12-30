@@ -2,7 +2,7 @@
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "$id": "https://github.com/sifrious/molly/contracts/wave0/schemas/handoff.schema.json",
   "title": "handoff.json",
-  "x-revision": "1.1",
+  "x-revision": "1.2",
   "description": "What Merry hands Molly for one change object, written by M2 after the test is locked (lifecycle stage 7, lock-the-test) and read by Molly's router (R2) and run (molly-core run). It is immutable: a later attempt reuses the same file, and its SHA-256 is quoted in route.json and in the handoff message. task is a complete Molly task.json (molly-run Task, deny_unknown_fields); M2 writes it byte for byte to dispatch.task_file as well.",
   "type": "object",
   "additionalProperties": false,
@@ -162,6 +162,7 @@
         }
       ]
     },
+    "shared_task": { "description": "New in 1.2, optional: the task this hand-off began as, in the nine shared lines, so its ticket, title and links are not lost. files equal task.authorized_files. The router reads nothing from it. A molly-core that does not say shared_task 1 in its capabilities refuses a hand-off that has it.", "$ref": "common.schema.json#/$defs/shared_task" },
     "task": { "$ref": "#/$defs/molly_task" },
     "dispatch": {
       "description": "Where M2 puts things for molly-core run (--task, --evidence, --state, --run-id).",

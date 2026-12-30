@@ -29,6 +29,30 @@ Both values are `null` while the run works, and for runs that ended before Molly
 
 The duration is not always working time. A run whose process was killed ends when Molly notices it, and that can be days later. For the run of a task, that is at `molly:stop` or when the task is [recovered](tasks.md#recovery-after-a-crash). For [a `molly:run`](tasks.md#a-killed-mollyrun), it is when somebody looks at the run or the next run starts in the same checkout. The run of a seam step starts when the step is requested, so its duration includes the wait in the queue.
 
+## The nine lines Molly and Merry share
+
+`molly:task TASK --json` prints the task under `shared_task` too, in the nine lines that Molly, Merry, and a Linear ticket share. They are always in this order:
+
+```json
+"shared_task": {
+    "schema": "task.v1",
+    "key": "molly:11111111-1111-4111-8111-111111111111",
+    "title": "export-pages",
+    "text": "With a filter on, the file has only the first page of rows. Write every page.",
+    "state": "needs_you",
+    "needs": "approve change",
+    "ticket": "MOB-9012",
+    "project": "sample/reports",
+    "files": ["app/Exports/PageReader.php"],
+    "checks": ["tests/Feature/ExportReportTest.php"],
+    "links": ["molly_run:22222222-2222-4222-8222-222222222222"]
+}
+```
+
+`needs` belongs to `state` and says what a person has to do. It is `null` in every other state. `contracts/wave0/task-states.json` lists the state of each status Molly shows. The prompt is redacted as everywhere else.
+
+Merry writes the same lines into the hand-off of a `molly-core` run. Molly reads the ticket from them, and the run in Needs you shows the task it began as. The lines are a copy. Molly keeps her own tasks and needs no Merry.
+
 ## Where things live
 
 Tasks, runs, and the events of their history are rows in your application database (`molly_tasks`, `molly_runs`, and `molly_lifecycle_events`). Conversations are JSON files under `~/.molly/conversations/`, or `$MOLLY_HOME/conversations/` if you set `MOLLY_HOME`. A conversation has the ID of its run:

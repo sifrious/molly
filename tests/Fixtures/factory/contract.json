@@ -359,6 +359,7 @@
         "run_id": "orc-14-reply-shape",
         "directory": "/srv/molly/runs/orc-14-reply-shape",
         "model": "qwen3-coder:30b-a3b-q8",
+        "ticket": "ORC-14",
         "task": {
           "id": "orc-14-reply-shape",
           "title": "Say queued: false when a start is already queued",

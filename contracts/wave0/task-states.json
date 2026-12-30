@@ -1,0 +1,16 @@
+{
+  "schema_version": "task-states.v1",
+  "revision": "1.0",
+  "description": "Which state of task.v1, and which needs, each display status of a Molly task is (DisplayStatus, which Molly works out from her events). Molly writes shared_task by it and Merry reads Molly's database by it. Both test their code against this file.",
+  "molly_display": {
+    "pending": ["open", null],
+    "preparing": ["working", null],
+    "running": ["working", null],
+    "awaiting_approval": ["needs_you", "approve change"],
+    "approved": ["approved", null],
+    "failed": ["failed", null],
+    "stopped": ["stopped", null],
+    "handed_off": ["working", null],
+    "merged": ["done", null]
+  }
+}

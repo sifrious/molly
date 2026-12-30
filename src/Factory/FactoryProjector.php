@@ -741,6 +741,7 @@ final class FactoryProjector
             },
             'id' => $id,
             'taskId' => $taskId,
+            'ticket' => $saved['ticket'] ?? LoopRun::ticket($taskId),
             'title' => is_string($task['title'] ?? null) && $task['title'] !== '' ? $task['title'] : $taskId,
             'workspace' => $workspace,
             'state' => $state,
@@ -781,7 +782,7 @@ final class FactoryProjector
         if (count($executing) > 1) {
             $problems[] = self::problem('concurrent_runs', count($executing).' runs of this task hold a live lease at once: '.implode(', ', array_column($executing, 'id')).'.');
         }
-        $ticket = LoopRun::ticket($run['taskId']);
+        $ticket = $run['ticket'];
 
         return new FactoryCard(
             key: $key,

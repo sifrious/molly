@@ -32,7 +32,7 @@ pub struct Handoff {
     pub missing: Vec<String>,
 }
 
-const ROOT_KEYS: [&str; 16] = [
+const ROOT_KEYS: [&str; 17] = [
     "schema_version",
     "handoff_id",
     "created_at",
@@ -46,9 +46,16 @@ const ROOT_KEYS: [&str; 16] = [
     "gap_proof",
     "sensitive",
     "pinned_tier",
+    "shared_task",
     "task",
     "dispatch",
     "refs",
+];
+/// `task.v1` (common 1.4 `shared_task`): the nine lines Merry and Molly share, with `needs`
+/// beside `state`. Every line is always present.
+const SHARED_KEYS: [&str; 11] = [
+    "schema", "key", "title", "text", "state", "needs", "ticket", "project", "files", "checks",
+    "links",
 ];
 const CHANGE_KEYS: [&str; 5] = ["key", "verdict", "kind", "summary", "web"];
 const WEB_KEYS: [&str; 6] = [
@@ -132,6 +139,11 @@ pub fn read(doc: &Value) -> Result<Handoff, String> {
         &SENSITIVE_KEYS,
         "sensitive.",
     );
+    unknown(
+        root.get("shared_task").and_then(Value::as_object),
+        &SHARED_KEYS,
+        "shared_task.",
+    );
     for fact in doc
         .pointer("/sensitive/facts")
         .and_then(Value::as_array)
@@ -199,6 +211,18 @@ pub fn read(doc: &Value) -> Result<Handoff, String> {
             .is_some_and(|a| a.iter().all(|g| g.as_str().is_some_and(vocab::repo_path)))
     {
         flag("task.protected");
+    }
+    // handoff 1.2: the task this hand-off began as. No rule reads it, but a block that is not
+    // task.v1, lacks a line or names other files than the task is not routed.
+    if let Some(shared) = root.get("shared_task") {
+        let whole = shared
+            .as_object()
+            .is_some_and(|map| SHARED_KEYS.iter().all(|key| map.contains_key(*key)));
+        if !whole || shared["schema"] != "task.v1" {
+            flag("shared_task");
+        } else if shared["files"] != doc["task"]["authorized_files"] {
+            flag("shared_task.files");
+        }
     }
     if !authorized_files.is_empty() {
         let mut unique = authorized_files.clone();

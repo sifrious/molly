@@ -9,7 +9,7 @@ use Sifrious\Molly\Work\LoopRun;
 use Sifrious\Molly\Work\Writer;
 
 /**
- * Read the runs molly-core keeps on this machine. It reads task.json, workflow.yaml,
+ * Read the runs molly-core keeps on this machine. It reads task.json, handoff.json, workflow.yaml,
  * journal.jsonl and lease.json and changes nothing. The lease's token is a secret, so only the
  * holder and the times are used.
  */
@@ -41,6 +41,7 @@ class ReadLoopRuns
             $run['lease'],
             $run['live'],
             $this->model($run['directory']),
+            $this->json($run['directory'].'/handoff.json'),
         )), array_slice($runs, 0, $live + $ended));
     }
 
@@ -62,7 +63,7 @@ class ReadLoopRuns
                 $newest[$taskId] = [
                     'directory' => $directory,
                     'id' => basename($directory),
-                    'ticket' => LoopRun::ticket($taskId),
+                    'ticket' => LoopRun::ticket($taskId, $this->json($directory.'/handoff.json')),
                     'title' => is_string($task['title'] ?? null) && $task['title'] !== '' ? $task['title'] : $taskId,
                     'verdict' => $run['result']['verdict'] ?? null,
                     'startedAt' => $startedAt,
@@ -97,6 +98,7 @@ class ReadLoopRuns
         return $this->redactor->value([
             'directory' => $directory,
             'task' => $task,
+            'shared' => LoopRun::shared($this->json($directory.'/handoff.json')),
             'run' => $this->json($directory.'/run.json') ?? [],
             'attempt' => $checked['attempt'] ?? null,
             'diff' => $checked['diff'] ?? null,

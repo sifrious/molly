@@ -62,7 +62,7 @@ Each field names its source for a saved task and for a molly-core run. "Unknown"
 | --- | --- | --- | --- | --- |
 | `task_id` | `molly_tasks.id` | `id` of `task.json` | One | A run folder without `task.json` uses its folder name. |
 | `title` | `nickname`, else the first 100 characters of the redacted `prompt` | `title` of `task.json` | One | The task ID is the title. |
-| `ticket` | `molly_tasks.ticket` | The ticket key at the start of the task ID | Zero or one | The card shows the local task ID. |
+| `ticket` | `molly_tasks.ticket` | The ticket of `handoff.json`, else the ticket key at the start of the task ID | Zero or one | The card shows the local task ID. |
 | `ticket_status` | `status` of the issue in the Linear snapshot | The same | Zero or one | Unknown. It never changes the state of a card. |
 | `category` | Unsupported | Unsupported | None | Not shown. |
 | `workspace` | `workspace_id`, else `workspace` | `workspace_id` of the `evidence_pack_frozen` entry, else `repo` of `task.json` | One | The folder that holds the run folders names the workspace. |

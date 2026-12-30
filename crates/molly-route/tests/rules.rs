@@ -18,6 +18,13 @@ fn handoff(files: &[&str]) -> Value {
     doc
 }
 
+/// The nine shared lines (task.v1) of a hand-off, naming the files of its task.
+fn shared(doc: &Value) -> Value {
+    let mut shared = fixture("fixtures/task/parity.json");
+    shared["files"] = doc["task"]["authorized_files"].clone();
+    shared
+}
+
 fn clean() -> Baseline {
     serde_json::from_value(
         json!({"status": "clean", "receipt_sha256": sha256_hex(b"r"), "accidental": []}),
@@ -644,6 +651,30 @@ fn unknown_keys_and_odd_entries_in_the_hand_off_refuse() {
             }),
             "handoff.sensitive.facts.extra",
         ));
+        for (path, change) in [
+            ("handoff.shared_task", ("schema", json!("task.v2"))),
+            ("handoff.shared_task.owner", ("owner", json!("Mary"))),
+            (
+                "handoff.shared_task.files",
+                ("files", json!(["app/Other.php"])),
+            ),
+        ] {
+            let (line, value) = change;
+            out.push((
+                edit(&|d| {
+                    d["shared_task"] = shared(d);
+                    d["shared_task"][line] = value.clone();
+                }),
+                path,
+            ));
+        }
+        out.push((
+            edit(&|d| {
+                d["shared_task"] = shared(d);
+                d["shared_task"].as_object_mut().unwrap().remove("ticket");
+            }),
+            "handoff.shared_task",
+        ));
         out.push((
             edit(&|d| d["sensitive"]["areas"] = json!(["auth", 7])),
             "handoff.sensitive.areas",
@@ -723,6 +754,18 @@ fn a_device_check_hand_off_is_routed_like_missing() {
     assert_eq!(
         rule(&decide(&small, &config(), clean(), &[])),
         (Some("haiku"), Some("haiku.small"))
+    );
+}
+
+/// handoff 1.2: the nine shared lines say where the task came from and change no route.
+#[test]
+fn the_shared_task_changes_no_route() {
+    let doc = small();
+    let mut named = doc.clone();
+    named["shared_task"] = shared(&doc);
+    assert_eq!(
+        decide(&named, &config(), clean(), &[]),
+        decide(&doc, &config(), clean(), &[])
     );
 }
 

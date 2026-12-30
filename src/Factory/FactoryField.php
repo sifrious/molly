@@ -54,7 +54,7 @@ enum FactoryField: string
             ],
             self::Ticket => [
                 new Source($task, Kind::Task, 'ticket', Source::OPTIONAL, 'The card has no ticket and shows the local task ID.'),
-                new Source($loop, Kind::LoopTask, 'task.id', Source::OPTIONAL, 'The card has no ticket. A ticket key is read only from the start of the task ID, such as mme-9688 in mme-9688-06d-shorter.'),
+                new Source($loop, Kind::LoopTask, 'ticket', Source::OPTIONAL, 'The card has no ticket. A ticket key is read from the hand-off Merry wrote, or from the start of the task ID, such as mme-9688 in mme-9688-06d-shorter.'),
             ],
             self::TicketStatus => [
                 new Source($task, Kind::Ticket, 'status', Source::OPTIONAL, 'The ticket status is unknown. It never changes the state of a card.'),

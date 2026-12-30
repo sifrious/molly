@@ -18,6 +18,8 @@ Decisions and rulings behind these files: [DECISIONS.md](DECISIONS.md). Everythi
 | --- | --- | --- | --- |
 | `schemas/common.schema.json` | Shared types: hashes, commits, ULIDs, run ids, repository paths, tiers, providers, the 16 lifecycle stages, the 25 `TrackStages` keys, sensitive areas, Tarpit findings, the failure fingerprint, citations, gaps, devices, persona references, the list snapshot header | 0A | every schema |
 | `schemas/handoff.schema.json` | `handoff.json`: one change object Merry hands Molly after the test is locked (lifecycle stage 7). Carries a Molly task exactly as `molly-run` reads it | M2 | R2, R4, R5, R6, R7; M3 (handoff card) |
+| `schemas/task.schema.json` | `task.v1`: one task in the nine lines Merry, Molly and a Linear ticket share (key, title, text, state, ticket, project, files, checks, links). In `handoff.json` as `shared_task`, and in what `molly:task --json` prints | M2, Molly | Molly, Merry |
+| `task-states.json` | Which `task.v1` state each display status of a Molly task is | Molly | Molly, Merry |
 | `schemas/routing-config.schema.json` | The routing thresholds, tier models, Claude transport, escalation ladder, budgets and sensitive path globs (decision 4: config, not code) | Mary, R2 ships the default | R2, R6 |
 | `schemas/route.schema.json` | `route.json`: the router's decision for one attempt, with every input it read; or a refusal that becomes an ask. No model call | R2 | R1 (provider choice), R6, R7, M2, M3 (route card) |
 | `schemas/space-message.schema.json` | The message envelope of Merry's message space: typed cards (handoff, route, verdict, error, shots, ask, decision) and free text (question, answer, note), with the ask's Agent Hub forward state and answer provenance | M3 (store, MCP tools), M2, M4, Molly through Merry's MCP tools | M3, M4, M7, I3 |
@@ -39,7 +41,7 @@ Decisions and rulings behind these files: [DECISIONS.md](DECISIONS.md). Everythi
 
 ## Versioning
 
-Every document carries `schema_version`, a string `<contract>.v<major>`: `handoff.v1`, `route.v1`, `routing-config.v1`, `space-message.v1`, `agent-hub-forward.v1`, `list-seeders.v1`, `list-screens.v1`, `list-error-handling.v1`, `list-production-users.v1`, `sweep-run.v1`, `workflow.v1`, `run-result.v1`, `attempt.v1`, `molly-mcp-tools.v1`, `exit-codes.v1`.
+Every document carries `schema_version`, a string `<contract>.v<major>`: `handoff.v1`, `task.v1` (its field is `schema`), `task-states.v1`, `route.v1`, `routing-config.v1`, `space-message.v1`, `agent-hub-forward.v1`, `list-seeders.v1`, `list-screens.v1`, `list-error-handling.v1`, `list-production-users.v1`, `sweep-run.v1`, `workflow.v1`, `run-result.v1`, `attempt.v1`, `molly-mcp-tools.v1`, `exit-codes.v1`.
 
 Three documents exist today without one, and stay valid without it: a workflow file with no profile (`schema_version` becomes required once any stage has a profile), the run summary `molly-core run` prints at 703ad8e0, and the lease document of exit 4.
 
@@ -191,6 +193,19 @@ V2 is a Rust crate inside the Merry repository, proposed at `tools/shooter/` wit
 ## CHANGELOG
 
 Newest first. Each entry is additive unless it says a fixture was wrong.
+
+### Revision 10: one task format for Merry and Molly (2026-12-30)
+
+Built on revision 9. Every earlier fixture is unchanged and still valid. Merry's copy also takes `run-result` and `validate.php` as Molly already had them (accounting schema 2).
+
+Changed files: `schemas/common.schema.json`, `schemas/handoff.schema.json`, new `schemas/task.schema.json` with `fixtures/task/` and `invalid/task/`, new `task-states.json`, new `fixtures/handoff/shared-task.json`, new `invalid/handoff/shared-task-unknown-line.json`, `README.md`.
+
+**common 1.4, task 1.0 (new)**
+- `shared_task`: the nine lines Merry, Molly and a Linear ticket share, in one order. `needs` goes with `state` and is set only when the state is `needs_you`. It is a copy for reading. Each program keeps its own database.
+
+**handoff 1.2**
+- Optional `shared_task`: the task the hand-off began as. Before, the ticket was only in `track.ticket`, and the title, the to-do and what it is connected to were in no field. Its `files` equal `task.authorized_files`.
+- A `molly-core` from before 1.2 refuses the new key, so Merry writes it only when `molly-core capabilities --json` prints `"shared_task": 1`.
 
 ### Revision 9: independent re-review of revision 8 (2026-12-22)
 

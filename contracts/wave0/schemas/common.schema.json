@@ -2,7 +2,7 @@
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "$id": "https://github.com/sifrious/molly/contracts/wave0/schemas/common.schema.json",
   "title": "Wave 0 shared definitions",
-  "x-revision": "1.3",
+  "x-revision": "1.4",
   "description": "Types every wave 0 contract reuses. Nothing validates against this file directly; other schemas point at its $defs.",
   "$defs": {
     "sha256": {
@@ -63,6 +63,32 @@
       "description": "A Linear key, as NeedsYou::ask accepts it.",
       "type": "string",
       "pattern": "^[A-Z][A-Z0-9]*-[0-9]+$"
+    },
+    "shared_task": {
+      "description": "New in 1.4: one task in the nine lines Merry, Molly and a Linear ticket share, always in this order: key, title, text, state (with needs), ticket, project, files, checks, links. It is a copy for reading: each program keeps its own database, and nothing here allows a change, a send or a run. Every line is always present; null, an empty string or an empty list says there is none.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["schema", "key", "title", "text", "state", "needs", "ticket", "project", "files", "checks", "links"],
+      "properties": {
+        "schema": { "const": "task.v1" },
+        "key": { "description": "Which task this is, in the program that holds it: ticket:MOB-9012, task:41 (a Merry to-do), run:<Merry change run>, track:<Merry track>, molly:<Molly task id>.", "$ref": "#/$defs/shared_task_key" },
+        "title": { "description": "One line.", "type": "string", "minLength": 1, "maxLength": 500, "pattern": "^[^\\x00-\\x1f\\x7f]+$" },
+        "text": { "description": "What to do: the words to work from.", "type": "string", "maxLength": 20000 },
+        "state": { "description": "Where it stands. task-states.json says which saved status of each program is which state.", "enum": ["open", "working", "needs_you", "approved", "failed", "stopped", "done"] },
+        "needs": { "description": "What a person has to do, such as approve change. Only with the state needs_you.", "oneOf": [{ "type": "null" }, { "type": "string", "minLength": 1, "maxLength": 200 }] },
+        "ticket": { "description": "The Linear key.", "oneOf": [{ "type": "null" }, { "$ref": "#/$defs/ticket" }] },
+        "project": { "description": "Where the code is: a Merry repository name, or owner/name.", "oneOf": [{ "type": "null" }, { "type": "string", "pattern": "^[A-Za-z0-9][A-Za-z0-9._-]{0,99}(/[A-Za-z0-9][A-Za-z0-9._-]{0,99})?$" }] },
+        "files": { "description": "What may change. Empty until there is a plan.", "type": "array", "uniqueItems": true, "items": { "$ref": "#/$defs/repo_path" } },
+        "checks": { "description": "The tests that prove it. Empty until one is locked.", "type": "array", "uniqueItems": true, "items": { "$ref": "#/$defs/repo_path" } },
+        "links": { "description": "What it is connected to, as <kind>:<id>: task:41, run:<id>, error:<id>, request:<project>!<number>.", "type": "array", "uniqueItems": true, "maxItems": 100, "items": { "type": "string", "pattern": "^[a-z_]+:[^\\x00-\\x1f\\x7f]+$", "maxLength": 1000 } }
+      },
+      "if": { "properties": { "state": { "const": "needs_you" } } },
+      "then": { "properties": { "needs": { "type": "string" } } },
+      "else": { "properties": { "needs": { "type": "null" } } }
+    },
+    "shared_task_key": {
+      "type": "string",
+      "pattern": "^(ticket|task|run|track|molly):[A-Za-z0-9][A-Za-z0-9._-]{0,99}$"
     },
     "tier": {
       "description": "A model tier. local is an Ollama model; the other three are Claude models named in the routing config.",

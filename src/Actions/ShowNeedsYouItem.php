@@ -49,6 +49,7 @@ class ShowNeedsYouItem
     {
         $task = $evidence['task'] ?? [];
         $verdict = $evidence['verdict'] ?? [];
+        $shared = $evidence['shared'] ?? [];
 
         return [
             'request' => LoopRun::text($task['description'] ?? null),
@@ -63,6 +64,8 @@ class ShowNeedsYouItem
                 'output' => mb_strcut(trim(($command['stdout_tail'] ?? '')."\n".($command['stderr_tail'] ?? '')), -self::OUTPUT),
             ], $verdict['commands'] ?? []),
             'facts' => self::facts([
+                'Began as' => trim(($shared['ticket'] ?? '').' '.($shared['title'] ?? '')) ?: null,
+                'Connected to' => implode(', ', LoopRun::texts($shared['links'] ?? null)) ?: null,
                 'Files it may change' => implode(', ', $task['authorized_files'] ?? []),
                 'Protected tests' => implode(', ', $task['protected'] ?? []),
                 'Attempts' => $evidence['run']['result']['attempts'] ?? null,

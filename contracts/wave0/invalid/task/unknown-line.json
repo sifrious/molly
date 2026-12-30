@@ -1,0 +1,14 @@
+{
+  "schema": "task.v1",
+  "key": "task:41",
+  "title": "Find why the export leaves out rows",
+  "text": "",
+  "state": "open",
+  "needs": null,
+  "ticket": null,
+  "project": null,
+  "files": [],
+  "checks": [],
+  "links": [],
+  "priority": "high"
+}

@@ -21,9 +21,10 @@ final class LoopRun
      * @param  array<string, mixed>  $lease
      * @param  bool  $live  whether the process that holds the lease still runs it
      * @param  string|null  $model  the Ollama model the workflow names; molly-core runs no other kind
+     * @param  array<string, mixed>|null  $handoff  the handoff.json the run froze, when Merry handed it over
      * @return array<string, mixed>
      */
-    public static function describe(string $id, array $task, array $entries, array $lease, bool $live, ?string $model = null): array
+    public static function describe(string $id, array $task, array $entries, array $lease, bool $live, ?string $model = null, ?array $handoff = null): array
     {
         $writer = Writer::describe('ollama', $model);
         $name = $model === null ? 'the local model' : $writer['name'];
@@ -40,7 +41,7 @@ final class LoopRun
         return [
             'source' => 'loop',
             'id' => $id,
-            'ticket' => self::ticket($taskId),
+            'ticket' => self::ticket($taskId, $handoff),
             'title' => is_string($task['title'] ?? null) && $task['title'] !== '' ? $task['title'] : $taskId,
             'writer' => $writer,
             'state' => $state,
@@ -54,10 +55,35 @@ final class LoopRun
         ];
     }
 
-    /** The Linear key a task id starts with: mme-9688-06d-shorter belongs to MME-9688. */
-    public static function ticket(string $taskId): ?string
+    /**
+     * The Linear key of a run: the one its hand-off names, else the one its task id starts with, so
+     * mme-9688-06d-shorter belongs to MME-9688. A task id that Merry writes, change-<run>, names none.
+     *
+     * @param  array<string, mixed>|null  $handoff
+     */
+    public static function ticket(string $taskId, ?array $handoff = null): ?string
     {
+        foreach ([self::shared($handoff)['ticket'] ?? null, $handoff['track']['ticket'] ?? null] as $named) {
+            if (is_string($named) && preg_match('/\A[A-Z][A-Z0-9]*-\d+\z/', $named) === 1) {
+                return $named;
+            }
+        }
+
         return preg_match('/(?:^|-)([a-z]{2,}-\d+)(?=-|$)/i', $taskId, $match) === 1 ? strtoupper($match[1]) : null;
+    }
+
+    /**
+     * The task a hand-off began as, in the nine lines Merry and Molly share (task.v1), or null for a
+     * run that Merry did not hand over and for a hand-off from before those lines.
+     *
+     * @param  array<string, mixed>|null  $handoff
+     * @return array<string, mixed>|null
+     */
+    public static function shared(?array $handoff): ?array
+    {
+        $shared = $handoff['shared_task'] ?? null;
+
+        return is_array($shared) && ($shared['schema'] ?? null) === 'task.v1' ? $shared : null;
     }
 
     /**

@@ -1,0 +1,22 @@
+{
+  "schema": "task.v1",
+  "key": "ticket:MOB-412",
+  "title": "Weight log takes a weight above 1000 lb",
+  "text": "Make the locked test pass by changing only the authorized files.",
+  "state": "working",
+  "needs": null,
+  "project": "patient-portal",
+  "files": [
+    "app/Livewire/Native/WeightLog.php",
+    "resources/views/livewire/native/weight-log.blade.php",
+    "app/Http/Requests/Native/StoreWeightRequest.php"
+  ],
+  "checks": [
+    "tests/Feature/Native/WeightLogValidationTest.php"
+  ],
+  "links": [
+    "task:41",
+    "track:412",
+    "run:trr-9081"
+  ]
+}

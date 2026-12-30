@@ -98,6 +98,16 @@ it('shows the change and the checks of the last attempt', function () {
     $this->get('/molly/needs-you/run/unknown')->assertNotFound();
 });
 
+it('names the ticket and the task a run began as, from the hand-off Merry wrote', function () {
+    finishedLoopRun($this->state, 'r1', 'change-01kd7', 'REVIEW_REQUIRED');
+    File::copy(dirname(__DIR__, 2).'/contracts/wave0/fixtures/handoff/shared-task.json', $this->state.'/r1/state/r1/handoff.json');
+
+    $this->get('/molly/needs-you/run/r1')->assertOk()->assertInertia(fn (Assert $page) => $page
+        ->where('item.ticket.key', 'MOB-412')
+        ->where('evidence.facts.0', ['name' => 'Began as', 'value' => 'MOB-412 Weight log takes a weight above 1000 lb'])
+        ->where('evidence.facts.1', ['name' => 'Connected to', 'value' => 'task:41, track:520']));
+});
+
 it('saves a decision, moves to the next item, and brings the item back when it is reopened', function () {
     finishedLoopRun($this->state, 'r1', 'aa-1-first', 'REVIEW_REQUIRED', 1000);
     finishedLoopRun($this->state, 'r2', 'aa-1-second', 'REVIEW_REQUIRED', 2000);

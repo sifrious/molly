@@ -104,6 +104,8 @@ pub fn capabilities() -> Value {
         "loop_records": 1,
         // `run --loop` lets the loop's records decide first. An older binary exits 2 on it.
         "loop_run": 1,
+        // `run` takes a hand-off with `shared_task` (handoff 1.2). An older binary refuses it.
+        "shared_task": 1,
         // The real path of the gate folder `run` reads (`~/.molly/gate` of this account).
         // Merry compares it with the folder it audits and hands nothing off when they differ.
         "gate_home": molly_gate::gate::this_users_gate_home()

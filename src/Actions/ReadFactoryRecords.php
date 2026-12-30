@@ -194,10 +194,12 @@ class ReadFactoryRecords
         $records = [];
         foreach (array_slice($directories, 0, self::LOOP_RUNS) as $directory) {
             $id = basename($directory);
+            $task = $this->json($directory.'/task.json') ?? [];
             $records[] = new FactoryRecord(Kind::LoopTask, [
                 'run_id' => $id,
                 'directory' => $directory,
-                'task' => $this->json($directory.'/task.json') ?? [],
+                'task' => $task,
+                'ticket' => LoopRun::ticket(is_string($task['id'] ?? null) ? $task['id'] : $id, $this->json($directory.'/handoff.json')),
                 'model' => Writer::inWorkflow((string) @file_get_contents($directory.'/workflow.yaml')),
                 // The verdict of run.json, which ReadLoopRuns::unsettled() reads to list a run in the inbox.
                 'inbox_verdict' => ($this->json($directory.'/run.json') ?? [])['result']['verdict'] ?? null,
@@ -479,7 +481,7 @@ class ReadFactoryRecords
         foreach ($records as $record) {
             $key = match ($record->kind) {
                 Kind::Task => $record->data['ticket'] ?? null,
-                Kind::LoopTask => LoopRun::ticket(is_string($record->data['task']['id'] ?? null) ? $record->data['task']['id'] : $record->data['run_id']),
+                Kind::LoopTask => $record->data['ticket'],
                 default => null,
             };
             if (is_string($key)) {

@@ -13,6 +13,27 @@ function loopRun(array $entries, bool $live = true): array
     return LoopRun::describe('mme-9688-run-1', ['id' => 'mme-9688-01-reader', 'title' => 'Read the journal'], $entries, ['acquired_at_ms' => 500], $live);
 }
 
+it('takes the ticket from the hand-off before it reads one from the task id', function (string $taskId, ?array $handoff, ?string $ticket) {
+    $run = LoopRun::describe('change-run-1', ['id' => $taskId, 'title' => 'Refuse the weight'], [], [], true, null, $handoff);
+
+    expect($run['ticket'])->toBe($ticket);
+})->with([
+    'the shared lines' => ['change-01kd7', ['shared_task' => ['schema' => 'task.v1', 'ticket' => 'MOB-412'], 'track' => ['ticket' => 'MOB-9']], 'MOB-412'],
+    'a hand-off from before them' => ['change-01kd7', ['track' => ['ticket' => 'MOB-412']], 'MOB-412'],
+    'a hand-off with no ticket' => ['change-01kd7', ['track' => ['ticket' => null]], null],
+    'a hand-off with a damaged ticket' => ['mme-9688-01-reader', ['track' => ['ticket' => 'not a key']], 'MME-9688'],
+    'no hand-off' => ['mme-9688-01-reader', null, 'MME-9688'],
+]);
+
+it('gives the shared lines of a hand-off only when they are task.v1', function () {
+    $shared = json_decode((string) file_get_contents(dirname(__DIR__, 3).'/contracts/wave0/fixtures/handoff/shared-task.json'), true);
+
+    expect(LoopRun::shared($shared))->toMatchArray(['key' => 'ticket:MOB-412', 'ticket' => 'MOB-412', 'links' => ['task:41', 'track:520']])
+        ->and(LoopRun::shared(['shared_task' => ['schema' => 'task.v2']]))->toBeNull()
+        ->and(LoopRun::shared([]))->toBeNull()
+        ->and(LoopRun::shared(null))->toBeNull();
+});
+
 it('names the step a live run reached', function (array $entries, string $step, string $doing) {
     expect(loopRun($entries))->toMatchArray(['state' => 'running', 'step' => $step, 'doing' => $doing, 'endedAt' => null]);
 })->with([
