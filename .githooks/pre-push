@@ -15,4 +15,7 @@ fi
 
 [[ -f lefthook.yml ]] || { echo "pre-push: lefthook.yml is missing from $root." >&2; exit 1; }
 
+# Keep the shell's Slack database settings out of every push check.
+unset SLACK_DB_CONNECTION SLACK_DB_DATABASE SLACK_DB_HOST SLACK_DB_PASSWORD SLACK_DB_PORT SLACK_DB_USERNAME SLACK_DB_URL
+
 exec lefthook run pre-push --force --no-auto-install "$@"

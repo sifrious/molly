@@ -190,7 +190,7 @@ pre-push:
         python3 - <<'PY'
         import os, subprocess, sys
         env = os.environ.copy()
-        for k in ("GIT_DIR", "GIT_WORK_TREE", "GIT_INDEX_FILE", "GIT_PREFIX", "GIT_COMMON_DIR", "DB_CONNECTION", "DB_DATABASE", "DB_HOST", "DB_PASSWORD", "DB_PORT", "DB_USERNAME", "DB_URL"):
+        for k in ("GIT_DIR", "GIT_WORK_TREE", "GIT_INDEX_FILE", "GIT_PREFIX", "GIT_COMMON_DIR", "DB_CONNECTION", "DB_DATABASE", "DB_HOST", "DB_PASSWORD", "DB_PORT", "DB_USERNAME", "DB_URL", "SLACK_DB_CONNECTION", "SLACK_DB_DATABASE", "SLACK_DB_HOST", "SLACK_DB_PASSWORD", "SLACK_DB_PORT", "SLACK_DB_USERNAME", "SLACK_DB_URL"):
             env.pop(k, None)
         pest = ["vendor/bin/pest", "--colors=never", "--fail-on-warning", "--fail-on-risky", "--fail-on-phpunit-warning"]
         changed = subprocess.check_output(["git", "diff", "--name-only", "origin/main..HEAD"], text=True).splitlines()
