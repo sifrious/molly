@@ -139,12 +139,9 @@ pub(crate) fn expand(
     if response.len() > MAX_REPLY_BYTES {
         return Err("response too large");
     }
-    let Some(edit) = tier_zero::parse_edits(response)
-        .ok()
-        .filter(|edits| edits.len() == 1)
-        .and_then(|edits| edits.into_iter().next())
-    else {
-        return Err("invalid typed edit");
+    let edits = tier_zero::parse_edits(response).map_err(|reason| typed_edit_error(&reason))?;
+    let [edit] = edits.as_slice() else {
+        return Err("expected exactly one edit");
     };
     if edit.path != item.path {
         return Err("path outside scope");
@@ -175,10 +172,47 @@ pub(crate) fn expand(
     Ok(candidate)
 }
 
+/// Only carry allowlisted parser feedback into repair prompts and evidence.
+fn typed_edit_error(reason: &str) -> &'static str {
+    for (prefix, safe) in [
+        ("missing field `replace`", "missing required replace field"),
+        ("missing field `find`", "missing required find field"),
+        ("missing field `path`", "missing required path field"),
+        ("missing field `edits`", "missing required edits field"),
+        (
+            "missing field `schema_version`",
+            "missing required schema_version field",
+        ),
+        ("EOF while parsing", "incomplete JSON object"),
+    ] {
+        if reason.starts_with(prefix) {
+            return safe;
+        }
+    }
+    "invalid typed edit"
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
     use serde_json::json;
+
+    #[test]
+    fn malformed_edits_yield_specific_safe_repair_evidence() {
+        let missing = tier_zero::parse_edits(
+            r#"{"schema_version":"molly.tier_zero.v1","edits":[{"path":"a","find":"b"}]}"#,
+        )
+        .unwrap_err();
+        assert_eq!(typed_edit_error(&missing), "missing required replace field");
+        assert_eq!(
+            typed_edit_error("EOF while parsing an object"),
+            "incomplete JSON object"
+        );
+        assert_eq!(
+            typed_edit_error("unknown field `payload from model`"),
+            "invalid typed edit"
+        );
+    }
 
     #[test]
     fn bounded_output_defaults_overrides_and_rejects_out_of_range() {

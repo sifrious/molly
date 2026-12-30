@@ -200,7 +200,33 @@ fn usage(answer: &Value) -> Map<String, Value> {
 
 /// Requested controls only, not proof of what the installed model honored.
 pub(crate) fn bounded_generation_request(num_predict: u16) -> Value {
-    json!({"num_predict": num_predict, "think": false, "format": "json"})
+    json!({
+        "num_predict": num_predict,
+        "think": false,
+        "format": {
+            "type": "object",
+            "required": ["schema_version", "edits"],
+            "additionalProperties": false,
+            "properties": {
+                "schema_version": {"type": "string", "enum": [crate::pack::tier_zero::SCHEMA_VERSION]},
+                "edits": {
+                    "type": "array",
+                    "minItems": 1,
+                    "maxItems": 1,
+                    "items": {
+                        "type": "object",
+                        "required": ["path", "find", "replace"],
+                        "additionalProperties": false,
+                        "properties": {
+                            "path": {"type": "string"},
+                            "find": {"type": "string"},
+                            "replace": {"type": "string"}
+                        }
+                    }
+                }
+            }
+        }
+    })
 }
 
 /// The JSON body of one `/api/generate` request. `keep_alive` is sent only when the

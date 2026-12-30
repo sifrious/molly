@@ -555,15 +555,20 @@ fn bounded_transport_requests_the_cap_and_no_thinking_without_changing_legacy() 
     );
     assert_eq!(
         bounded,
-        json!({"model":workflow.model(), "prompt":"p", "stream":false, "keep_alive":-1, "think":false, "format":"json", "options":{"temperature":0, "num_predict":512}})
+        json!({"model":workflow.model(), "prompt":"p", "stream":false, "keep_alive":-1, "think":false, "format":bounded_generation_request(512)["format"], "options":{"temperature":0, "num_predict":512}})
     );
     let (url, sent) = testing::model(200, json!({"response": "{}"}));
     let _ = ask(&url, &workflow, "p", Some(1024));
     let overridden = sent.recv().expect("bounded override");
     assert_eq!(overridden["options"]["num_predict"], 1024);
-    assert_eq!(overridden["format"], "json");
+    let format = &overridden["format"];
     assert_eq!(
-        bounded_generation_request(512),
-        json!({"num_predict":512, "think":false, "format":"json"})
+        format["properties"]["schema_version"]["enum"],
+        json!(["molly.tier_zero.v1"])
     );
+    assert_eq!(format["properties"]["edits"]["minItems"], 1);
+    assert_eq!(format["properties"]["edits"]["maxItems"], 1);
+    let edit = &format["properties"]["edits"]["items"];
+    assert_eq!(edit["required"], json!(["path", "find", "replace"]));
+    assert_eq!(edit["additionalProperties"], false);
 }
