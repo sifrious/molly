@@ -400,6 +400,67 @@ test('M11.6 rejects a subcase with no record', function () {
     }, 'M11.6', 'MISSING_RECORD', 'M11');
 });
 
+test('M11.6 rejects an evidence file with no bytes', function () {
+    gateControl(function (array $f) {
+        file_put_contents($f['evidence'].'/M11.6/neg-6.log', '');
+        gateRehash($f, 'M11.6');
+    }, 'M11.6', 'FILE_EMPTY', 'M11');
+});
+
+test('M11.6 rejects an evidence directory where every file has no bytes', function () {
+    gateControl(function (array $f) {
+        file_put_contents($f['evidence'].'/M06.7/receipts/evidence.txt', '');
+        gateRehash($f, 'M06.7');
+    }, 'M06.7', 'FILE_EMPTY', 'M06');
+});
+
+it('accepts an empty file beside other evidence in a manifest evidence directory', function () {
+    $fixture = gateFixture();
+    try {
+        file_put_contents($fixture['evidence'].'/M06.7/receipts/stderr.txt', '');
+        gateEditRecord($fixture, 'M06.7', function (array $r) {
+            $r['files'][] = ['path' => 'M06.7/receipts/stderr.txt', 'sha256' => hash('sha256', '')];
+
+            return $r;
+        });
+        $result = gateRun($fixture);
+
+        expect($result['exit'])->toBe(0, $result['output'])
+            ->and(gateRejections($result['report']))->toBe([]);
+    } finally {
+        gateRemoveTree($fixture['root']);
+    }
+});
+
+test('M11.6 rejects a directory in place of an evidence file', function () {
+    gateControl(function (array $f) {
+        unlink($f['evidence'].'/M11.6/neg-6.log');
+        mkdir($f['evidence'].'/M11.6/neg-6.log');
+    }, 'M11.6', 'FILE_MISSING', 'M11');
+});
+
+test('M11.6 rejects a link to an evidence file that is gone', function () {
+    gateControl(function (array $f) {
+        unlink($f['evidence'].'/M11.6/neg-6.log');
+        symlink($f['evidence'].'/M11.6/removed.log', $f['evidence'].'/M11.6/neg-6.log');
+    }, 'M11.6', 'FILE_MISSING', 'M11');
+});
+
+test('M11.6 rejects an evidence directory with its file removed', function () {
+    gateControl(fn (array $f) => unlink($f['evidence'].'/M06.7/receipts/evidence.txt'), 'M06.7', 'FILE_MISSING', 'M06');
+});
+
+test('M11.6 rejects an evidence directory the record lists no file under', function () {
+    gateControl(function (array $f) {
+        file_put_contents($f['evidence'].'/M06.7/receipts.txt', 'receipts');
+        gateEditRecord($f, 'M06.7', function (array $r) {
+            $r['files'] = [['path' => 'M06.7/receipts.txt', 'sha256' => hash('sha256', 'receipts')]];
+
+            return $r;
+        });
+    }, 'M06.7', 'FILE_MISSING', 'M06');
+});
+
 test('M11.7 rejects a skipped mandatory test', function () {
     gateControl(fn (array $f) => gateEditRecord($f, 'M11.7', function (array $r) {
         $r['counts'] = ['discovered' => 3, 'passed' => 2, 'failed' => 0, 'skipped' => 1];
