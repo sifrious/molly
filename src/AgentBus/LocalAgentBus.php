@@ -13,6 +13,7 @@ use Sifrious\Molly\Actions\VerifyChanges;
 use Sifrious\Molly\Contracts\AttemptRefusal;
 use Sifrious\Molly\Contracts\TaskTransition;
 use Sifrious\Molly\Execution\LocalOrbProvider;
+use Sifrious\Molly\Execution\RunRecord;
 use Sifrious\Molly\Models\Task;
 use Sifrious\Molly\Settings\RunSettings;
 use Sifrious\Molly\TaskTransitionIllegal;
@@ -223,7 +224,7 @@ final class LocalAgentBus
                 }
                 $settledRunIds = $runs->modelKeys();
 
-                return ['reason' => $reason, 'worker_id' => $workerId, 'lease_expires_at' => $leaseExpiresAt, 'runs' => $settledRunIds];
+                return ['reason' => $reason, 'worker_id' => $workerId, 'lease_expires_at' => $leaseExpiresAt, 'runs' => $settledRunIds, ...RunRecord::endingPayload($runs->first()?->report ?? [])];
             });
         } catch (TaskTransitionIllegal) {
             return false;
