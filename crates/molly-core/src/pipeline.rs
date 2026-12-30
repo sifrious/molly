@@ -1,11 +1,18 @@
 //! Local coordinator: parsing, serialized event acceptance and command output.
 mod core;
+#[cfg(any(target_os = "macos", target_os = "linux"))]
+mod private_review;
 
 use core::{Outcome, Request, Result, step};
 use rusqlite::{Connection, TransactionBehavior};
 use std::io::{Read, stdin};
 
-fn apply(connection: &mut Connection, request: &Request) -> Result<Outcome> {
+fn apply(
+    connection: &mut Connection,
+    request: &Request,
+    guard: impl Fn(&Connection) -> Result<()>,
+) -> Result<Outcome> {
+    guard(connection)?;
     let tx = connection.transaction_with_behavior(TransactionBehavior::Immediate)?;
     let mut tasks = Vec::new();
     {
@@ -27,6 +34,7 @@ fn apply(connection: &mut Connection, request: &Request) -> Result<Outcome> {
             [serde_json::to_string(request)?],
         )?;
     }
+    guard(&tx)?;
     tx.commit()?;
     Ok(outcome)
 }
@@ -49,8 +57,24 @@ pub fn run(database: &str) -> std::result::Result<(String, u8), String> {
             return Err("pipeline request too large".into());
         }
         let request: Request = serde_json::from_slice(&body)?;
-        let outcome = apply(&mut open(database)?, &request)?;
+        if request.is_private_review_hold() {
+            return Err("private review hold is not admitted through pipeline stdin".into());
+        }
+        let outcome = apply(&mut open(database)?, &request, |_| Ok(()))?;
         Ok((format!("{}\n", serde_json::to_string(&outcome)?), 0))
     })()
     .map_err(|e| e.to_string())
+}
+
+/// Record a rejection only. No review or retry consent can originate here.
+pub fn review_hold(root: &str) -> std::result::Result<(String, u8), String> {
+    #[cfg(any(target_os = "macos", target_os = "linux"))]
+    {
+        private_review::run(root).map_err(|e| e.to_string())
+    }
+    #[cfg(not(any(target_os = "macos", target_os = "linux")))]
+    {
+        let _ = root;
+        Err("private review hold is not supported on this platform".to_owned())
+    }
 }

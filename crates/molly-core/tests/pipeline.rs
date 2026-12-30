@@ -314,3 +314,154 @@ fn maintenance_is_clocked_from_merge_overlaps_follow_up_and_never_replays_a_stal
     assert!(status(605801)["pending"].is_null());
     assert_eq!(status(605801)["maintenance"]["summary"], "e".repeat(64));
 }
+
+#[cfg(unix)]
+#[test]
+fn prepush_review_hold_is_private_durable_and_cannot_retry_or_release() {
+    use std::fs;
+    use std::os::unix::fs::{PermissionsExt, symlink};
+    use std::path::PathBuf;
+
+    fn rows(db: &Path) -> Vec<Value> {
+        let c =
+            rusqlite::Connection::open_with_flags(db, rusqlite::OpenFlags::SQLITE_OPEN_READ_ONLY)
+                .unwrap();
+        let mut q = c
+            .prepare("SELECT request FROM pipeline_accepted ORDER BY seq")
+            .unwrap();
+        q.query_map([], |row| row.get::<_, String>(0))
+            .unwrap()
+            .map(|row| serde_json::from_str(&row.unwrap()).unwrap())
+            .collect()
+    }
+
+    fn hold(root: &Path) -> std::process::Output {
+        Command::new(env!("CARGO_BIN_EXE_molly-core"))
+            .arg("pipeline-review-hold")
+            .arg(root)
+            .stdin(Stdio::null())
+            .output()
+            .unwrap()
+    }
+    fn make_private(path: &Path, mode: u32) {
+        fs::set_permissions(path, fs::Permissions::from_mode(mode)).unwrap();
+    }
+    fn good(output: std::process::Output) -> Value {
+        assert!(
+            output.status.success(),
+            "{}",
+            String::from_utf8_lossy(&output.stderr)
+        );
+        serde_json::from_slice(&output.stdout).unwrap()
+    }
+    struct Cleanup(PathBuf);
+    impl Drop for Cleanup {
+        fn drop(&mut self) {
+            let _ = fs::remove_dir_all(&self.0);
+        }
+    }
+
+    let root = Cleanup(molly_verify::scratch_dir("pipeline-review-hold"));
+    fs::create_dir(&root.0).unwrap();
+    make_private(&root.0, 0o700);
+    let db = root.0.join("pipeline.sqlite");
+    let receipt = root.0.join("review-hold.json");
+    let nonexistent = root.0.join("not-created.sqlite");
+    let event = json!({"event":"review_hold","ticket":"A","repo":REPO,"attempt":1,"sha":SHA,
+        "verifier_sha256":"2".repeat(64),"diff_sha256":"3".repeat(64),"review_sha256":"4".repeat(64)});
+    assert!(
+        !start(&nonexistent, event.clone(), None)
+            .wait_with_output()
+            .unwrap()
+            .status
+            .success()
+    );
+    assert!(
+        !nonexistent.exists(),
+        "internal replay event reached DB open through ordinary stdin"
+    );
+
+    for task in [
+        enter("A", "src/pkg", &[]),
+        enter("C", "src/pkg/sub.rs", &[]),
+        enter("D", "dependent.rs", &["A"]),
+    ] {
+        assert_eq!(run(&db, task, None)["changed"], true);
+    }
+    assert_eq!(
+        run(&db, claim("local"), None)["claim"]["spec"]["ticket"],
+        "A"
+    );
+    assert_eq!(run(&db, built("A", 1, "local", SHA), None)["changed"], true);
+    make_private(&db, 0o600);
+    let before = rows(&db);
+
+    let mut packet = event.clone();
+    packet.as_object_mut().unwrap().remove("event");
+    packet["schema"] = json!("molly.pipeline-review-hold.v1");
+    let save = |v: &Value| {
+        fs::write(&receipt, serde_json::to_vec(v).unwrap()).unwrap();
+        make_private(&receipt, 0o600);
+    };
+    for (key, wrong) in [
+        ("sha", json!(OTHER)),
+        ("attempt", json!(2)),
+        ("repo", json!("other/project")),
+    ] {
+        let mut stale = packet.clone();
+        stale[key] = wrong;
+        let _ = save(&stale);
+        let result = hold(&root.0);
+        if result.status.success() {
+            assert_eq!(good(result)["changed"], false);
+        }
+        assert_eq!(rows(&db), before);
+    }
+    save(&packet);
+    make_private(&root.0, 0o755);
+    assert!(!hold(&root.0).status.success());
+    make_private(&root.0, 0o700);
+    make_private(&receipt, 0o644);
+    assert!(!hold(&root.0).status.success());
+    make_private(&receipt, 0o600);
+    let other = root.0.join("other.json");
+    fs::hard_link(&receipt, &other).unwrap();
+    assert!(!hold(&root.0).status.success());
+    fs::remove_file(&receipt).unwrap();
+    symlink(&other, &receipt).unwrap();
+    assert!(!hold(&root.0).status.success());
+    fs::remove_file(&receipt).unwrap();
+    fs::remove_file(&other).unwrap();
+    save(&packet);
+    assert_eq!(rows(&db), before);
+    assert_eq!(
+        good(hold(&root.0))["changed"],
+        true,
+        "approved exact private receipt did not hold"
+    );
+    let held = rows(&db);
+    assert_eq!(held.len(), before.len() + 1);
+    assert_eq!(&held[..before.len()], before.as_slice());
+    assert_eq!(held.last().unwrap()["event"], event);
+    assert_eq!(good(hold(&root.0))["changed"], false);
+    for incompatible in [
+        pushed("A", 1, SHA),
+        ci("A", 1, REPO, SHA, "tests", true),
+        built("A", 1, "local", SHA),
+        json!({"event":"retry","ticket":"A","attempt":1}),
+        json!({"event":"triaged_retry","ticket":"A","repo":REPO,"attempt":1,"classification":"retryable",
+            "failure":{"reason":"evidence_invalid"},"evidence_sha256":"5".repeat(64)}),
+    ] {
+        assert_eq!(run(&db, incompatible, None)["changed"], false);
+    }
+    assert_eq!(run(&db, claim("next"), None)["claim"], Value::Null);
+    assert_eq!(rows(&db), held);
+    assert_eq!(
+        run(&db, enter("E", "elsewhere.rs", &[]), None)["changed"],
+        true
+    );
+    assert_eq!(
+        run(&db, claim("next"), None)["claim"]["spec"]["ticket"],
+        "E"
+    );
+}
