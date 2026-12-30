@@ -349,21 +349,102 @@ fn judge(
     protected_tests: &BTreeSet<String>,
     protected_sha256: BTreeMap<String, Option<String>>,
 ) -> Red {
-    let failed = failed_tests(&verdict.commands);
-    let failing_tests: Vec<String> = failed
+    let mut failed = failed_tests(&verdict.commands);
+    let mut failing_tests: BTreeSet<String> = failed
         .iter()
         .filter(|name| protected_tests.contains(short_name(name)))
         .cloned()
         .collect();
+    let mut known_tests = protected_tests.clone();
+    // PHP identities are taken from the parsed JUnit cases, never from console text.
+    // The command verifier already matched the JUnit inventory to the protected files.
+    if verdict
+        .checks
+        .iter()
+        .any(|check| check["check"] == "protected_tests" && check["result"] == "pass")
+    {
+        let php = php_assertion_failures(&verdict.commands, &protected_sha256);
+        failed.extend(php.all_failed);
+        failing_tests.extend(php.protected_failed);
+        known_tests.extend(php.protected_tests);
+    }
+    let failing_tests: Vec<String> = failing_tests.into_iter().collect();
     let reason = reason(&verdict, &failed, &failing_tests);
     Red {
         verdict,
         reason,
         failing_tests,
-        protected_tests: protected_tests.iter().cloned().collect(),
+        protected_tests: known_tests.into_iter().collect(),
         protected_sha256,
         files: Vec::new(),
     }
+}
+
+#[derive(Default)]
+struct PhpFailures {
+    all_failed: BTreeSet<String>,
+    protected_failed: BTreeSet<String>,
+    protected_tests: BTreeSet<String>,
+}
+
+fn php_assertion_failures(
+    commands: &[Value],
+    protected: &BTreeMap<String, Option<String>>,
+) -> PhpFailures {
+    let mut report = PhpFailures::default();
+    for command in commands {
+        let argv = words(&command["cmd"]);
+        if !matches!(
+            argv.first().map(String::as_str),
+            Some("vendor/bin/phpunit" | "vendor/bin/pest")
+        ) || command["exit_code"].as_i64() != Some(1)
+        {
+            continue;
+        }
+        let Some(cases) = command["cases"].as_array() else {
+            continue;
+        };
+        // A crash or a bootstrap error alongside an assertion is not a reliable RED.
+        let is_assertion = |case: &Value| {
+            matches!(
+                case["failure_class"].as_str(),
+                Some(
+                    "PHPUnit\\Framework\\ExpectationFailedException"
+                        | "PHPUnit\\Framework\\AssertionFailedError"
+                )
+            )
+        };
+        if cases.iter().any(|case| {
+            !matches!(case["status"].as_str(), Some("passed" | "failed"))
+                || (case["status"] == "failed" && !is_assertion(case))
+        }) {
+            continue;
+        }
+        for case in cases {
+            let (Some(class), Some(name), Some(path)) = (
+                case["class"].as_str(),
+                case["name"].as_str(),
+                case["file"].as_str(),
+            ) else {
+                continue;
+            };
+            if class.is_empty() || name.is_empty() {
+                continue;
+            }
+            let identity = format!("{class}::{name}");
+            let is_protected = protected.get(path).is_some_and(Option::is_some);
+            if is_protected {
+                report.protected_tests.insert(identity.clone());
+            }
+            if case["status"] == "failed" {
+                report.all_failed.insert(identity.clone());
+                if is_protected {
+                    report.protected_failed.insert(identity);
+                }
+            }
+        }
+    }
+    report
 }
 
 fn reason(verdict: &Verdict, failed: &BTreeSet<String>, failing_tests: &[String]) -> RedReason {
@@ -439,6 +520,59 @@ fn short_name(name: &str) -> &str {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn php_red_uses_verified_junit_and_exact_protected_path() {
+        let file = "tests/Unit/ThingsTest.php";
+        let command = |path: &str, failure: &str| {
+            json!({
+                "cmd": ["vendor/bin/phpunit", file], "exit_code": 1,
+                "cases": [{"file": path, "class": "Tests\\Unit\\ThingsTest", "name": "test_expected", "status": "failed", "failure_class": failure}]
+            })
+        };
+        let verdict = |raw, confirmed| Verdict {
+            outcome: Outcome::Fail,
+            blockers: vec!["command_failed: phpunit".into()],
+            uncertainty: Vec::new(),
+            checks: if confirmed {
+                vec![json!({"check":"protected_tests","result":"pass"})]
+            } else {
+                Vec::new()
+            },
+            commands: vec![raw],
+            isolation: Value::Null,
+        };
+        let protected = BTreeMap::from([(file.to_owned(), Some("pinned".into()))]);
+        let assertions = "PHPUnit\\Framework\\ExpectationFailedException";
+        let judge_it =
+            |raw, confirmed| judge(verdict(raw, confirmed), &BTreeSet::new(), protected.clone());
+        let accepted = judge_it(command(file, assertions), true);
+        assert_eq!(accepted.reason, RedReason::Meaningful);
+        assert_eq!(
+            accepted.failing_tests,
+            ["Tests\\Unit\\ThingsTest::test_expected"]
+        );
+        assert_eq!(
+            judge_it(command("tests/OtherTest.php", assertions), true).reason,
+            RedReason::NoProtectedTestFailed
+        );
+        assert_eq!(
+            judge_it(command(file, "Illuminate\\Database\\QueryException"), true).reason,
+            RedReason::BuildFailed
+        );
+        assert_eq!(
+            judge_it(command(file, assertions), false).reason,
+            RedReason::BuildFailed
+        );
+        assert_eq!(
+            judge_it(
+                json!({"cmd":["vendor/bin/phpunit",file], "exit_code":1}),
+                true
+            )
+            .reason,
+            RedReason::BuildFailed
+        );
+    }
 
     #[test]
     fn the_failure_list_after_the_last_failures_line_is_read() {

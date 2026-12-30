@@ -101,3 +101,25 @@ numbers.
   `X-Content-Type-Options: nosniff` and `Cache-Control: no-store`.
 - No supervisor, queue, multi-run controls or remote access. Those belong to the rest
   of MME-9527 and MME-9528.
+
+## Private stage status
+
+Run a separate read-only status listener on the same Mac:
+
+    molly-core serve --addr 127.0.0.1 --port 8790 --private-status /path/to/private/status.json
+
+Open /private-status. This opt-in process serves only the status page,
+its JSON representation and shared styles. Existing model, mutation and raw
+run endpoints are not available from this listener. It requires loopback and
+a loopback Host, uses no-store, and does not proxy remote requests.
+
+An authorized local evidence publisher atomically replaces the private
+manifest after validating receipts. Shape: version
+molly.private_status.v1, rows with ticket, repo, completed_stage (0–11),
+state (ready, blocked, prepared, verifying, running), optional tests and
+assertions (both or neither), optional UTC evidence_at, optional
+scope_limit docs_slice_only. The dashboard rereads it directly; a visible
+page checks for changes every 15 seconds, without reloading unchanged data.
+Neither this page nor the manifest closes tickets or proves a newer receipt
+has been published. Never put raw receipts or private profile text in the
+manifest, the repo, or CI.

@@ -629,6 +629,7 @@ version = "0.1.0"
 dependencies = [
  "molly-redaction",
  "molly-settings",
+ "rusqlite",
  "serde_json",
  "ureq",
  "url",

@@ -1,0 +1,97 @@
+name: Molly pipeline
+on:
+  push:
+    branches:
+      - 'molly-ci/**'
+
+permissions:
+  contents: read
+
+jobs:
+  verify:
+    name: Molly Rust core
+    if: ${{ !startsWith(github.ref, 'refs/heads/molly-ci/docs/') }}
+    # The standard macOS ARM VM exercises Molly's Seatbelt sandbox. Ubuntu's
+    # hosted runner could not create the required private loopback namespace.
+    runs-on: macos-26
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          persist-credentials: false
+      - name: Check receipt adapter and private packet admission
+        run: |
+          python3 -m unittest discover -s scripts -p test_github_actions_receipt.py
+          python3 -m unittest discover -s scripts -p test_molly_pipeline_private_guard.py
+      # The Rust preflight suite runs real Pest against a private test fixture.
+      # Jobs use separate VMs; the Ubuntu PHP job cannot provide this vendor tree.
+      - uses: shivammathur/setup-php@c91f2a269170e088f7ac26baf75b2ed61772ce8a
+        with:
+          php-version: '8.5'
+          extensions: dom, mbstring, pdo_sqlite, sqlite3
+          coverage: none
+          tools: composer:v2
+      - name: Install locked PHP fixtures for Rust preflight
+        run: |
+          test -f composer.lock
+          composer install --no-interaction --prefer-dist --no-progress --no-scripts
+          test -x vendor/bin/pest
+          php vendor/bin/pest --version
+      - name: Test Molly core and CLI with macOS verifier isolation
+        env:
+          MOLLY_ENV_FILE: /dev/null
+        run: |
+          test -x /usr/bin/sandbox-exec
+          rustup show active-toolchain
+          cargo test --locked -p molly-core
+          cargo test --locked --lib -p molly-run -p molly-knowledge -p molly-provider
+
+  php:
+    name: Molly PHP unit
+    if: ${{ !startsWith(github.ref, 'refs/heads/molly-ci/docs/') }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          persist-credentials: false
+      - uses: shivammathur/setup-php@c91f2a269170e088f7ac26baf75b2ed61772ce8a
+        with:
+          php-version: '8.5'
+          extensions: dom, mbstring, pdo_sqlite, sqlite3
+          coverage: none
+          tools: composer:v2
+      - name: Test locked PHP package
+        run: |
+          composer install --no-interaction --prefer-dist --no-progress --no-scripts
+          composer validate --strict --no-interaction
+          vendor/bin/pest --colors=never --fail-on-warning --fail-on-risky --fail-on-phpunit-warning tests/Unit
+
+  docs:
+    name: Molly docs only
+    if: ${{ startsWith(github.ref, 'refs/heads/molly-ci/docs/') }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - name: Confirm the candidate has only documentation changes
+        run: |
+          python3 - <<'PY'
+          from pathlib import PurePosixPath
+          import subprocess
+
+          files = subprocess.check_output([
+              "git", "diff", "--no-renames", "--name-only", "-z", "origin/main...HEAD"
+          ]).split(b"\0")
+          files = [PurePosixPath(p.decode("utf-8")) for p in files if p]
+          root_docs = {"README.md", "SECURITY.md", "CHANGELOG.md", "CONTRIBUTING.md"}
+          if not files or any(not (
+              str(p) in root_docs or p.parts[0] == "docs" and p.suffix == ".md"
+          ) for p in files):
+              raise SystemExit("Docs lane refused an empty or non-documentation diff")
+          PY
+      - name: Check documentation links
+        run: python3 bin/molly-docs-check

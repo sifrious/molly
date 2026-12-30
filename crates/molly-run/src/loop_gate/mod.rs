@@ -6,6 +6,7 @@
 //! writes the records it works from in its journal ([`LoopGate::bind`]). A run id therefore never
 //! answers for other records. [`LoopGate::report`] writes what the run did as an entry for the loop.
 
+mod private_protocol;
 mod refusal;
 mod report;
 
@@ -22,6 +23,7 @@ use crate::plan::Inputs;
 use crate::workspace::Workspace;
 use crate::{RunError, Task, io, load_task, view};
 
+pub use private_protocol::PrivateProtocol;
 pub use report::RESULT_FILE;
 
 /// The exit code of a run that the loop did not let start.
@@ -29,12 +31,30 @@ pub const REFUSED_EXIT: u8 = 7;
 
 /// The journal phase that names the records a run works from.
 const BOUND: &str = "loop_bound";
+const PRIVATE_BOUND: &str = "private_protocol_bound";
+
+#[derive(Debug, Clone, serde::Deserialize)]
+#[serde(deny_unknown_fields)]
+struct PrivateGate {
+    run_stage: usize,
+    checkpoint: PrivateProtocol,
+}
+
+#[derive(serde::Deserialize)]
+#[serde(deny_unknown_fields)]
+struct GateFile {
+    run: molly_loop::run::Run,
+    #[serde(default)]
+    texts: molly_loop::facilitator::Texts,
+    private_protocol: Option<PrivateGate>,
+}
 
 /// The loop's records, as the caller gave them for this run.
 #[derive(Debug, Clone)]
 pub struct LoopGate {
     input: RunWithTexts,
     sha256: String,
+    private_protocol: Option<PrivateGate>,
 }
 
 impl LoopGate {
@@ -45,9 +65,17 @@ impl LoopGate {
     /// [`RunError::Io`] when the file cannot be read or is not such a document.
     pub fn read(path: &Path) -> Result<Self, RunError> {
         let bytes = std::fs::read(path).map_err(io("read the loop file"))?;
-        let input = serde_json::from_slice(&bytes).map_err(io("the loop file"))?;
+        let file: GateFile = serde_json::from_slice(&bytes).map_err(io("the loop file"))?;
+        let input = RunWithTexts {
+            run: file.run,
+            texts: file.texts,
+        };
         let sha256 = sha256_hex(&bytes);
-        Ok(Self { input, sha256 })
+        Ok(Self {
+            input,
+            sha256,
+            private_protocol: file.private_protocol,
+        })
     }
 
     /// Why this task may not start, as the document of exit [`REFUSED_EXIT`]. `None` lets it start.
@@ -59,7 +87,10 @@ impl LoopGate {
         if let Some((code, needs_person, problems)) = refusal::of(self) {
             return Ok(Some(self.document(code, needs_person, &problems)));
         }
-        let (task, _) = load_task(task_file)?;
+        let (task, bytes) = load_task(task_file)?;
+        if let Err(RunError::Loop(document)) = self.private_writer_context(&task, &bytes) {
+            return Ok(Some(*document));
+        }
         let folder = task_file.parent().unwrap_or(Path::new("."));
         let repository = folder.join(&task.repo);
         let problems = self.outside(&task, |path| match &task.revision {
@@ -72,6 +103,21 @@ impl LoopGate {
 
     /// Refuses a run id that already worked from another task or other records.
     pub(crate) fn same_run(&self, entries: &[Value], inputs: &Inputs) -> Result<(), RunError> {
+        if let Some(code) = self.private_refusal(&inputs.task, &inputs.task_file) {
+            return Err(RunError::Loop(Box::new(self.private_document(code))));
+        }
+        let private = entries.iter().find(|entry| entry["phase"] == PRIVATE_BOUND);
+        if let Some(bound) = private {
+            if bound["sha256"].as_str() != self.private_digest().as_deref() {
+                return Err(RunError::Loop(Box::new(
+                    self.private_document("private_protocol_changed"),
+                )));
+            }
+        } else if self.private_protocol.is_some() && view::started(entries).is_some() {
+            return Err(RunError::Loop(Box::new(
+                self.private_document("private_protocol_changed"),
+            )));
+        }
         let Some(started) = view::started(entries) else {
             return Ok(());
         };
@@ -117,6 +163,110 @@ impl LoopGate {
             "statement_sha256": self.digest(Step::Statement),
             "inventory_sha256": self.digest(Step::Inventory),
         }))?;
+        Ok(())
+    }
+
+    /// Whether this loop selects a private checkpoint, which supersedes ordinary retrieval.
+    #[must_use]
+    pub fn has_private_protocol(&self) -> bool {
+        self.private_protocol.is_some()
+    }
+
+    pub(crate) fn private_writer_context(
+        &self,
+        task: &Task,
+        bytes: &[u8],
+    ) -> Result<Option<crate::private_step3::WriterContext>, RunError> {
+        let Some(gate) = &self.private_protocol else {
+            return Ok(None);
+        };
+        let refuse = |code: &str| RunError::Loop(Box::new(self.private_document(code)));
+        if let Some(code) = self.private_refusal(task, bytes) {
+            return Err(refuse(code));
+        }
+        let base = task
+            .revision
+            .as_deref()
+            .ok_or_else(|| refuse("private_protocol_requires_revision"))?;
+        let output = gate
+            .checkpoint
+            .output(3, "grounded_context", bytes, base)
+            .map_err(refuse)?;
+        let context = crate::private_step3::WriterContext::from_verified_output(
+            output, bytes, base, &task.id,
+        )
+        .map_err(|code| refuse(&code))?;
+        let red = gate
+            .checkpoint
+            .output(4, "grounded_red", bytes, base)
+            .map_err(refuse)?;
+        let test_plan = gate
+            .checkpoint
+            .output(3, "failing_test_plan", bytes, base)
+            .map_err(refuse)?;
+        let context = context
+            .with_grounded_red(red, output, test_plan, task)
+            .map_err(refuse)?;
+        let (path, sha256, command) = context
+            .red_test()
+            .ok_or_else(|| refuse("private_step4_red_invalid"))?;
+        if self.inventory().is_none_or(|records| {
+            !records.items.iter().any(|item| {
+                !item.already_works
+                    && item.test.path == path
+                    && item.test.sha256 == sha256
+                    && item.test.command == command
+            })
+        }) {
+            return Err(refuse("private_step4_red_not_locked"));
+        }
+        Ok(Some(context))
+    }
+
+    fn private_refusal(&self, task: &Task, bytes: &[u8]) -> Option<&'static str> {
+        let gate = self.private_protocol.as_ref()?;
+        if gate.run_stage <= 3 {
+            return Some("private_protocol_writer_before_evidence");
+        }
+        let Some(revision) = &task.revision else {
+            return Some("private_protocol_requires_revision");
+        };
+        gate.checkpoint
+            .require_next(gate.run_stage, bytes, revision)
+            .err()
+    }
+
+    fn private_digest(&self) -> Option<String> {
+        self.private_protocol.as_ref().map(|gate| {
+            sha256_hex(format!("{}:{}", gate.run_stage, gate.checkpoint.digest()).as_bytes())
+        })
+    }
+
+    fn private_document(&self, code: &str) -> Value {
+        json!({ "error": "private_protocol_not_ready", "code": code, "needs_person": false })
+    }
+
+    // Bind before setup writes a started record or freezes work. A crash at any later
+    // checkpoint must use the same private protocol to resume.
+    pub(crate) fn bind_private_start(&self, journal: &mut Journal) -> Result<(), RunError> {
+        if let Some(sha256) = self.private_digest() {
+            if !journal
+                .entries()
+                .iter()
+                .any(|entry| entry["phase"] == PRIVATE_BOUND)
+            {
+                journal.append(json!({"phase": PRIVATE_BOUND, "sha256": sha256}))?;
+            }
+        }
+        Ok(())
+    }
+
+    pub(crate) fn require_bound_input(entries: &[Value]) -> Result<(), RunError> {
+        if entries.iter().any(|entry| entry["phase"] == PRIVATE_BOUND) {
+            return Err(RunError::Loop(Box::new(json!({
+                "error": "private_protocol_not_ready", "code": "private_protocol_required_on_resume", "needs_person": false
+            }))));
+        }
         Ok(())
     }
 
