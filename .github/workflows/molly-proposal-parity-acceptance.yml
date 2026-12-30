@@ -1,0 +1,32 @@
+name: Molly proposal parity acceptance
+on:
+  push:
+    branches:
+      - fix/proposal-scope-source-pin
+
+permissions:
+  contents: read
+
+jobs:
+  parity:
+    name: Proposal scope (PHP and Rust)
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          ref: ${{ github.sha }}
+          persist-credentials: false
+      - uses: shivammathur/setup-php@c91f2a269170e088f7ac26baf75b2ed61772ce8a
+        with:
+          php-version: '8.5'
+          extensions: dom, mbstring, pdo_sqlite, sqlite3
+          coverage: none
+          tools: composer:v2
+      - name: Verify the exact parity corpus and both implementations
+        run: |
+          test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
+          composer install --no-interaction --prefer-dist --no-progress --no-scripts
+          php scripts/parity/proposal-scope.php --check
+          vendor/bin/pest --colors=never --fail-on-warning --fail-on-risky --fail-on-phpunit-warning tests/Unit/ProposalScopeParityTest.php
+          cargo test --locked -p molly-run --lib proposals_are_accepted_and_refused_as_php_does
