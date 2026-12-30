@@ -122,7 +122,9 @@ pre-push:
         exec cargo clippy "$@" --all-targets -- -D warnings
 
     # Scoped to the crates changed in origin/main..HEAD: plain cargo test -p <crate>,
-    # which runs the lib, bin and integration tests of that crate (molly-core has no lib).
+    # which runs the lib, bin and integration tests of that crate. molly-core has no lib:
+    # run its bin unit tests, changed integration tests and integration tests named after
+    # the changed modules. Its full integration suite runs in hosted CI.
     # A change to Cargo.toml, Cargo.lock or rust-toolchain.toml runs the full workspace.
     # Full workspace cargo test --locked --workspace also runs in hosted GitHub Actions.
     # Unsets GIT_* so fixture repos inside tests never touch the pushing worktree,
@@ -143,6 +145,17 @@ pre-push:
         fi
         for c in $crates; do
           [ -f "crates/$c/Cargo.toml" ] || continue
+          if [ "$c" = molly-core ]; then
+            selected=$(python3 bin/molly-prepush-tests.py)
+            echo "cargo test: molly-core runs --bins and selected integration tests: $selected (full suite runs in hosted CI)."
+            set -- --bins
+            for t in $selected; do
+              set -- "$@" --test "$t"
+            done
+            env -u GIT_DIR -u GIT_WORK_TREE -u GIT_INDEX_FILE -u GIT_PREFIX -u GIT_COMMON_DIR -u MOLLY_PROVIDERS MOLLY_ENV_FILE=/dev/null \
+              cargo test -p molly-core "$@"
+            continue
+          fi
           env -u GIT_DIR -u GIT_WORK_TREE -u GIT_INDEX_FILE -u GIT_PREFIX -u GIT_COMMON_DIR -u MOLLY_PROVIDERS MOLLY_ENV_FILE=/dev/null \
             cargo test -p "$c"
         done

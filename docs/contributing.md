@@ -45,6 +45,20 @@ Git connects to the remote before it runs the jobs, so the connection is idle fo
 GIT_SSH_COMMAND="ssh -o ServerAliveInterval=20 -o ServerAliveCountMax=15" git push origin HEAD
 ```
 
+To keep the connection awake for every push through the `github.com-sifrious` SSH alias, add or merge this into `~/.ssh/config`:
+
+```sshconfig
+Host github.com-sifrious
+    HostName github.com
+    User git
+    ServerAliveInterval 30
+    ServerAliveCountMax 3
+```
+
+SSH sends a keepalive after every 30 seconds without a response. Add these settings to the existing `github.com-sifrious` section and keep that section before any `Host *` section, because SSH uses the first value it finds.
+
+The `cargo test` job tests only the crates changed since `origin/main`. For `molly-core`, it runs `cargo test -p molly-core --bins`, plus integration tests that the change edits and integration tests named after the changed modules. A few integration tests that take more than a minute are left to hosted CI unless the change edits them. Hosted CI ([`.github/workflows/molly-pipeline.yml`](../.github/workflows/molly-pipeline.yml)) runs the full `cargo test --locked --workspace`.
+
 `lefthook install` refuses while `core.hooksPath` is set, and `composer install` sets it. Leave `core.hooksPath` as it is: git then runs `.githooks/pre-commit` and `.githooks/pre-push`, and the second calls Lefthook. If you would rather let Lefthook own the hooks, run `lefthook install --reset-hooks-path`. The `pre-commit` job in `lefthook.yml` runs the same `.githooks/pre-commit`, so the commit checks stay. Do not do this in a clone that shares its Git directory with other worktrees, because `core.hooksPath` is shared.
 
 `git push --no-verify` skips the hook. That is a choice for a person, not for an agent. A push that skipped the gates is still not landed until the tip, the human check, and the push to `main` have happened.
