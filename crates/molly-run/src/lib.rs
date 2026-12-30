@@ -40,6 +40,7 @@ pub mod budget;
 pub mod bundle;
 pub mod command;
 pub mod custom_steps;
+pub mod private_step3;
 pub use bounded_edit::Bounds as BoundedEdit;
 pub mod dispatch;
 pub mod durable;
@@ -96,7 +97,7 @@ pub use knowledge::{
 pub use model::{DEFAULT_REQUEST_TIMEOUT_S, check_local_model_url};
 pub use pack::{PackItem, retrieve};
 pub use prompt::{data_tag, extract_code};
-pub use run::{run, run_resolved, run_wired, run_with_knowledge};
+pub use run::{run, run_private_writer, run_resolved, run_wired, run_with_knowledge};
 pub use wiring::Wiring;
 pub use workflow::{Workflow, WorkflowError, load_workflow};
 pub use workspace::materialize;

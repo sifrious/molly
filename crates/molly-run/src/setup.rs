@@ -280,7 +280,14 @@ fn plan_with_knowledge(
         let bounded_pack = vec![item];
         let fits_context = crate::bounded_edit::prompt_excerpt(&inputs.task, &bounded_pack)
             .is_some_and(|text| {
-                text.len().div_ceil(4) <= inputs.workflow.retrieval.max_context_tokens
+                let private_len = inputs
+                    .task
+                    .bounded_edit
+                    .as_ref()
+                    .and_then(|bounds| bounds.writer_context.as_ref())
+                    .map_or(0, |context| context.render().len());
+                (text.len() + private_len).div_ceil(4)
+                    <= inputs.workflow.retrieval.max_context_tokens
             });
         if !fits_context {
             return Err(RunError::Task(
@@ -362,6 +369,14 @@ fn freeze_inputs(
     if let Some(dispatch) = &inputs.task.workflow {
         started["workflow_id"] = json!(dispatch.id);
         started["contract_sha256"] = json!(dispatch.contract_sha256);
+    }
+    if let Some(context) = inputs
+        .task
+        .bounded_edit
+        .as_ref()
+        .and_then(|bounds| bounds.writer_context.as_ref())
+    {
+        started["private_writer_context_sha256"] = json!(context.digest());
     }
     if let Some(record) = knowledge_record {
         started["knowledge"] = record.clone();

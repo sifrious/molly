@@ -30,6 +30,8 @@ pub struct Bounds {
     pub last_line: usize,
     #[serde(default)]
     pub max_output_tokens: Option<u16>,
+    #[serde(skip)]
+    pub writer_context: Option<crate::private_step3::WriterContext>,
 }
 
 impl Bounds {

@@ -89,6 +89,14 @@ pub(crate) fn prompt_with_evidence_and_steps(
         text.push_str(&files(task, pack, dropped));
     }
 
+    if let Some(context) = task
+        .bounded_edit
+        .as_ref()
+        .and_then(|bounds| bounds.writer_context.as_ref())
+    {
+        text.push_str(&context.render());
+    }
+
     if let Some(evidence) = evidence {
         text.push_str(&three_graph_evidence(evidence, pack));
     }

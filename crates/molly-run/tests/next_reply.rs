@@ -68,6 +68,7 @@ fn bounded(source: &str) -> Plan {
         first_line: 2,
         last_line: 2,
         max_output_tokens: None,
+        writer_context: None,
     });
     plan
 }

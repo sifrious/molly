@@ -420,3 +420,15 @@ still refuses incomplete or invalid replies. The local request intent records th
 the prompt or reasoning trace. Ollama's thinking controls vary by installed model;
 the receipt proves the request, not whether thinking was disabled or what latency
 the request will achieve. Warm-ups and ordinary requests keep their prior options.
+
+An ordered private protocol can prepare writer context with
+`molly_run::private_step3::compile_strict`. Call it only after the profile's
+preceding receipts have been verified, then seal the resulting pack and explicitly
+selected evidence IDs as the Step 3 output. The writer gate validates that protocol
+output and creates a `WriterContext`; `run_private_writer` then passes the selected
+framework, application and work evidence as read-only data to the existing bounded
+writer. Its context digest is bound to the run and cannot change on resume. The
+editable excerpt and protected independent verifier are unchanged. Private profiles,
+protocol receipts and graph contents belong in a private workspace, never in the
+repo or in Actions artifacts. A regular bounded task without the ordered gate is
+not evidence that a private protocol ran.

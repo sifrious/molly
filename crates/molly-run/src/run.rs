@@ -76,7 +76,7 @@ pub fn run_wired(
     knowledge: Option<&ThreeGraphConfig>,
     wiring: &Wiring<'_>,
 ) -> Result<Summary, RunError> {
-    run_with(options, Knowledge::Given(knowledge), wiring)
+    run_with(options, Knowledge::Given(knowledge), wiring, None)
 }
 
 /// Run an ordinary request: [`run_wired`] with the knowledge store that `molly-core run` resolved
@@ -99,7 +99,16 @@ pub fn run_resolved(
     store: &StoreResolution,
     wiring: &Wiring<'_>,
 ) -> Result<Summary, RunError> {
-    run_with(options, Knowledge::Resolved(store), wiring)
+    run_with(options, Knowledge::Resolved(store), wiring, None)
+}
+
+/// Start the bounded writer only after the caller's ordered private gate sealed Step 3.
+pub fn run_private_writer(
+    options: &Options,
+    wiring: &Wiring<'_>,
+    context: &crate::private_step3::WriterContext,
+) -> Result<Summary, RunError> {
+    run_with(options, Knowledge::Given(None), wiring, Some(context))
 }
 
 /// What a run knows about its knowledge store.
@@ -115,11 +124,15 @@ fn run_with(
     options: &Options,
     knowledge: Knowledge<'_>,
     wiring: &Wiring<'_>,
+    private_context: Option<&crate::private_step3::WriterContext>,
 ) -> Result<Summary, RunError> {
     let started = Instant::now();
     let options = &setup::absolute(options)?;
     check_local_model_url(&options.ollama_url)?;
-    let inputs = setup::read_inputs(options)?;
+    let mut inputs = setup::read_inputs(options)?;
+    if let Some(context) = private_context {
+        context.bind(&mut inputs.task, &inputs.task_file)?;
+    }
     let workflow_id = inputs
         .task
         .workflow
@@ -144,6 +157,15 @@ fn run_with(
         }
     };
     let found = find(options, &inputs.task.id, inputs.task.workflow.as_ref())?;
+    if let Some(started) = view::started(&found.entries) {
+        let frozen = started["private_writer_context_sha256"].as_str();
+        if frozen != private_context.map(crate::private_step3::WriterContext::digest) {
+            return Err(RunError::Task(
+                "private_step3_context_changed_on_resume".into(),
+            ));
+        }
+    }
+
     // A resumed ordinary run keeps the retrieval it started with: a run that began without a
     // store, or before Molly recorded one, does not switch to graph evidence halfway.
     let config = match view::started(&found.entries) {
