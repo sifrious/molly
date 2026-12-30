@@ -198,6 +198,7 @@ impl Exporter<'_> {
     }
 
     fn task_entry(&self, task: &Task) -> Result<Value, CodedError> {
+        let log = self.recorded_log(task)?;
         Ok(json!({
             "kind": "task",
             "id": task.id,
@@ -209,13 +210,14 @@ impl Exporter<'_> {
             "allow_test_edits": task.allow_test_edits,
             "test_digest": test_digest(task),
             "test_lock_lines": strings(self.test_lock_lines(task)?),
-            "issue_lines": strings(self.issue_lines(task)?),
-            "lifecycle_lines": strings(self.lifecycle_summary(task)?),
+            "issue_lines": strings(self.issue_lines(task, &log)?),
+            "lifecycle_lines": strings(self.lifecycle_summary(task, &log)?),
             "prompt": task.prompt,
         }))
     }
 
     fn task_payload(&self, task: &Task, runs: &[Run]) -> Result<Value, CodedError> {
+        let log = self.recorded_log(task)?;
         Ok(json!({
             "id": task.id,
             "nickname": nickname(task),
@@ -227,8 +229,8 @@ impl Exporter<'_> {
             "allow_test_edits": task.allow_test_edits,
             "test_digest": test_digest(task),
             "test_lock_lines": strings(self.test_lock_lines(task)?),
-            "issue_lines": strings(self.issue_lines(task)?),
-            "lifecycle_lines": strings(self.lifecycle_summary(task)?),
+            "issue_lines": strings(self.issue_lines(task, &log)?),
+            "lifecycle_lines": strings(self.lifecycle_summary(task, &log)?),
             "prompt": task.prompt,
             "paths": array_values(&task.paths),
             "runs": runs.iter().map(run_payload).collect::<Vec<_>>(),
@@ -275,7 +277,7 @@ impl Exporter<'_> {
     }
 
     /// `issueLines($task)`.
-    fn issue_lines(&self, task: &Task) -> Result<Vec<String>, CodedError> {
+    fn issue_lines(&self, task: &Task, log: &Log) -> Result<Vec<String>, CodedError> {
         let source = &task.source;
         let Some(url) = at_text(source, "issue_url") else {
             return Ok(Vec::new());
@@ -296,18 +298,16 @@ impl Exporter<'_> {
                 ));
             }
         }
-        if let Some(linked) = at(source, "linked_pr").filter(|linked| linked.is_object()) {
-            if let Some(url) = at_text(linked, "url") {
+        if let Some((url, sha)) = recorded_pull_request(task, log) {
+            lines.push(format!(
+                "- Recorded pull request: {}",
+                self.escape_text(url, &task.workspace)?
+            ));
+            if let Some(sha) = sha {
                 lines.push(format!(
-                    "- Recorded pull request: {}",
-                    self.escape_text(url, &task.workspace)?
+                    "- Recorded merge SHA: {}",
+                    self.escape_text(&sha, &task.workspace)?
                 ));
-                if let Some(sha) = at_text(linked, "merge_sha") {
-                    lines.push(format!(
-                        "- Recorded merge SHA: {}",
-                        self.escape_text(sha, &task.workspace)?
-                    ));
-                }
             }
         }
 
@@ -315,8 +315,8 @@ impl Exporter<'_> {
     }
 
     /// `lifecycleSummary($task)`: the display status and every recorded lifecycle event.
-    fn lifecycle_summary(&self, task: &Task) -> Result<Vec<String>, CodedError> {
-        let status = self.display_status(task)?;
+    fn lifecycle_summary(&self, task: &Task, log: &Log) -> Result<Vec<String>, CodedError> {
+        let status = self.display_status(task, log);
         let mut lines = vec![format!(
             "- Display status: {}",
             self.escape_text(status.as_str(), &task.workspace)?
@@ -356,8 +356,8 @@ impl Exporter<'_> {
         Ok(Log::history(&text, recorded))
     }
 
-    /// `ReadDisplayStatus::handle($task)`.
-    fn display_status(&self, task: &Task) -> Result<DisplayStatus, CodedError> {
+    /// Canonical status and PR evidence use ordered database rows, never the local history file.
+    fn recorded_log(&self, task: &Task) -> Result<Log, CodedError> {
         let mut log = Log::default();
         for event in read_events(
             self.store.connection(),
@@ -367,6 +367,10 @@ impl Exporter<'_> {
             log.record(event);
         }
 
+        Ok(log)
+    }
+
+    fn display_status(&self, task: &Task, log: &Log) -> DisplayStatus {
         let mut status = log.display_status(&task.id, None);
         if status == Some(DisplayStatus::AwaitingApproval) && log.has_approval_resolved(&task.id) {
             // The files are read only when an approval depends on them.
@@ -382,7 +386,7 @@ impl Exporter<'_> {
             status = log.display_status(&task.id, digest.as_deref());
         }
 
-        Ok(status.unwrap_or_else(|| without_events(task)))
+        status.unwrap_or_else(|| without_events(task))
     }
 
     /// `updateGlossary($root, $path)`.
@@ -461,6 +465,73 @@ fn lifecycle_line(event: &Event) -> String {
     }
 
     line
+}
+
+/// Mirrors PHP InspectTask's typed, ordered PR evidence and validated legacy fallback.
+fn recorded_pull_request<'a>(task: &'a Task, log: &'a Log) -> Option<(&'a str, Option<String>)> {
+    let repository = at_text(&task.source, "repository");
+    let mut linked = None;
+    for event in log.events_of(&task.id) {
+        let Some(url) = at_text(&event.payload, "url") else {
+            continue;
+        };
+        let Some((repo, kind, number)) = github_issue_or_pull(url) else {
+            continue;
+        };
+        match event.known_type() {
+            Some("pull_request_opened")
+                if kind == "pull"
+                    && repository.is_none_or(|expected| expected == repo)
+                    && number.parse::<i64>().is_ok()
+                    && linked.as_ref().is_none_or(|(current, _)| *current != url) =>
+            {
+                linked = Some((url, None));
+            }
+            Some("merged") => {
+                if let Some((_, sha)) = linked.as_mut().filter(|(current, _)| *current == url) {
+                    *sha = merge_sha(at_text(&event.payload, "sha"));
+                }
+            }
+            _ => {}
+        }
+    }
+
+    linked.or_else(|| {
+        let legacy = at(&task.source, "linked_pr")?;
+        let url = at_text(legacy, "url")?;
+        github_issue_or_pull(url)?;
+        Some((url, merge_sha(at_text(legacy, "merge_sha"))))
+    })
+}
+
+fn merge_sha(sha: Option<&str>) -> Option<String> {
+    sha.filter(|sha| sha.len() == 40 && sha.bytes().all(|b| b.is_ascii_hexdigit()))
+        .map(str::to_ascii_lowercase)
+}
+
+/// Matches the exact GitHub URL grammar used by InspectTask::httpsUrl.
+fn github_issue_or_pull(url: &str) -> Option<(&str, &str, &str)> {
+    let path = url.strip_prefix("https://github.com/")?;
+    let (repo, endpoint) = path.rsplit_once('/')?;
+    let (repo, kind) = repo.rsplit_once('/')?;
+    let (owner, name) = repo.split_once('/')?;
+    let valid_name = |b: u8| b.is_ascii_alphanumeric() || matches!(b, b'_' | b'.' | b'-');
+    (matches!(kind, "issues" | "pull")
+        && owner
+            .as_bytes()
+            .first()
+            .is_some_and(u8::is_ascii_alphanumeric)
+        && owner
+            .bytes()
+            .all(|b| b.is_ascii_alphanumeric() || b == b'-')
+        && !name.is_empty()
+        && name.bytes().all(valid_name)
+        && endpoint
+            .as_bytes()
+            .first()
+            .is_some_and(|b| matches!(b, b'1'..=b'9'))
+        && endpoint.bytes().all(|b| b.is_ascii_digit()))
+    .then_some((repo, kind, endpoint))
 }
 
 /// `DisplayStatus::withoutEvents($task->status, $task->source['linked_pr'] ?? null)`.

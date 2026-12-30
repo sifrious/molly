@@ -687,3 +687,56 @@ fn a_report_section_of_the_wrong_type_fails_like_php() {
         );
     }
 }
+
+#[test]
+fn journal_summaries_use_the_current_recorded_pr_and_only_its_merge() {
+    let Some(repo) = oracle(SKIP) else { return };
+    let Some(fixture) = fixture(&repo, "canonical-pr") else {
+        return;
+    };
+    let db = rusqlite::Connection::open(&fixture.database).expect("database");
+    let current = "https://github.com/o/r/pull/21";
+    let stale = "https://github.com/o/r/pull/2";
+    let sha = "ABCDEFABCDEFABCDEFABCDEFABCDEFABCDEFABCD";
+    for (id, kind, url, object_id) in [
+        (101, "pull_request_opened", current, None),
+        (102, "merged", current, Some(sha)),
+        (
+            103,
+            "merged",
+            stale,
+            Some("2222222222222222222222222222222222222222"),
+        ),
+        (
+            104,
+            "pull_request_opened",
+            "https://github.com/o/r/pull/22?query=1",
+            None,
+        ),
+    ] {
+        let payload = serde_json::json!({"url": url, "sha": object_id}).to_string();
+        db.execute(
+            "insert into molly_lifecycle_events (event_id, workspace, type, task_id, run_id, occurred_at, payload) values (?1, ?2, ?3, ?4, null, '2026-12-02T10:00:00Z', ?5)",
+            rusqlite::params![format!("e0000000-0000-4000-8000-{id:012}"), text(&fixture.workspace), kind, RICH, payload],
+        ).expect("record fixture event");
+    }
+    let workspace_arg = format!("--workspace={}", text(&fixture.workspace));
+    for (args, journal) in [
+        (vec![RICH, "--json"], format!(".molly/journal/{RICH}.md")),
+        (
+            vec!["--project", &workspace_arg, "--json"],
+            ".molly/JOURNAL.md".to_owned(),
+        ),
+    ] {
+        compare("current recorded PR", &fixture, &repo, &args, &nothing);
+        let markdown = std::fs::read_to_string(fixture.workspace.join(journal)).expect("journal");
+        assert!(markdown.contains(r"- Recorded pull request: https://github\.com/o/r/pull/21"));
+        assert!(markdown.contains(&format!(
+            "- Recorded merge SHA: {}",
+            sha.to_ascii_lowercase()
+        )));
+        assert!(
+            !markdown.contains("- Recorded merge SHA: 2222222222222222222222222222222222222222")
+        );
+    }
+}
