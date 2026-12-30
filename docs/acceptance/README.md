@@ -178,6 +178,20 @@ The script exits `0` when every row is `ok` and `molly:check` is the only comman
 
 The check does not cover the success document of a command outside the calls file, the types of the values, or commands that need a saved task or run.
 
+## Run the wrong expected output control
+
+`tests/Acceptance/WrongExpectedOutputControlTest.php` runs check `M11.3`. Run the test from a checkout of the candidate commit, since the zip leaves `tests` out:
+
+```bash
+MOLLY_NEG3_LOG=~/molly-acceptance/evidence/M11.3/neg-3.log vendor/bin/pest tests/Acceptance/WrongExpectedOutputControlTest.php
+```
+
+The test copies `src`, `tests`, and the Composer autoload files to a temporary folder, so the checkout stays unchanged. In the copy of `src/Actions/VerifyChanges.php`, the test removes the JUnit failure count from the condition that returns the reason `tests_failed`. The test then runs `fails when Pest exits successfully despite failing JUnit counts` from `tests/Feature/VerificationTest.php` in the copy. That run must exit `1` with one failed assertion that names the reason `false_green`, and no error. The test restores the file and runs the same command, which must exit `0`.
+
+`MOLLY_NEG3_LOG` names the file that receives the log: the run ID, the commit, the PHP version, the fault, and each run's command, start and end time, exit code, `VerifyChanges.php` digest, and output. Without the variable, the test writes no log. The folder that holds the log must already exist.
+
+Limits: the control introduces one fault and runs one test. A pass shows that this assertion reads the reason `VerifyChanges::handle()` returns. It does not measure how many other faults the suite would catch. The log records the checkout's `HEAD`, and the test does not check that the working tree is clean.
+
 ## Declare skipped tests
 
 A record may skip a test only when the manifest declared that skip before the run. Each key in `manifest.not_applicable` names the subcases it applies to in `applies_to` and the tests it excuses in `tests`, written as `tests/Feature/SandboxIsolationTest.php: lets the writer change only the allowed file`. A key whose skip is allowed only on some hosts also carries a `when` condition:
@@ -292,7 +306,7 @@ On a machine that is not a Mac, both permissions are `unsupported`. That is a pr
 
 ## Tests
 
-`tests/Acceptance/AcceptanceGateTest.php` builds a complete, passing evidence set for every subcase in the frozen manifest, then breaks one thing per test and checks that the gate rejects it with the expected code. Each negative control restores the evidence and checks that the gate accepts it again. The M01.5 controls add an unmapped claim, a claim mapped to a subcase the manifest does not have, and malformed claims evidence. `tests/Acceptance/CandidateBuildTest.php` builds a throwaway repository twice, once under a different umask, and compares the sha256 values. `tests/Acceptance/HelpMatrixTest.php` runs `bin/molly-help-matrix` against a stub artisan file for each exit code, and against this package's own commands. `tests/Feature/DocExamplesRunnerTest.php` checks the plan against the pages and runs `bin/molly-doc-examples` on a small page with a passing, a failing and three not-run steps.
+`tests/Acceptance/AcceptanceGateTest.php` builds a complete, passing evidence set for every subcase in the frozen manifest, then breaks one thing per test and checks that the gate rejects it with the expected code. Each negative control restores the evidence and checks that the gate accepts it again. The M01.5 controls add an unmapped claim, a claim mapped to a subcase the manifest does not have, and malformed claims evidence. `tests/Acceptance/CandidateBuildTest.php` builds a throwaway repository twice, once under a different umask, and compares the sha256 values. `tests/Acceptance/HelpMatrixTest.php` runs `bin/molly-help-matrix` against a stub artisan file for each exit code, and against this package's own commands. `tests/Acceptance/WrongExpectedOutputControlTest.php` is the M11.3 control described above. `tests/Feature/DocExamplesRunnerTest.php` checks the plan against the pages and runs `bin/molly-doc-examples` on a small page with a passing, a failing and three not-run steps.
 
 ```bash
 vendor/bin/pest tests/Acceptance
