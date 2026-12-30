@@ -1,0 +1,33 @@
+name: Molly browser handoff acceptance
+on:
+  push:
+    branches:
+      - docs/mme-7382-browser-task-handoff
+
+permissions:
+  contents: read
+
+jobs:
+  browser-handoff:
+    name: Browser task handoff (PHP)
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          ref: ${{ github.sha }}
+          persist-credentials: false
+      - uses: shivammathur/setup-php@c91f2a269170e088f7ac26baf75b2ed61772ce8a
+        with:
+          php-version: '8.5'
+          extensions: dom, mbstring, pdo_sqlite, sqlite3
+          coverage: none
+          tools: composer:v2
+      - name: Verify the exact pushed source and browser handoff
+        run: |
+          test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
+          composer install --no-interaction --prefer-dist --no-progress --no-scripts
+          vendor/bin/pest --colors=never --fail-on-warning --fail-on-risky --fail-on-phpunit-warning \
+            tests/Unit/Acceptance/WebTaskHandoffDocsTest.php \
+            tests/Feature/WebTasksTest.php \
+            tests/Feature/NeedsYouApprovalTest.php
