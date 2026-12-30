@@ -537,6 +537,20 @@ function checkRecord(array $record, array $subcase, array $manifest, array $cand
     return $reasons;
 }
 
+/** The commit bin/molly-candidate wrote into composer.json inside the artifact, or null when the zip holds none. */
+function artifactCommit(string $artifact): ?string
+{
+    $zip = new ZipArchive;
+    if ($zip->open($artifact, ZipArchive::RDONLY) !== true) {
+        return null;
+    }
+    $composer = json_decode((string) $zip->getFromName('composer.json'), true);
+    $zip->close();
+    $commit = is_array($composer) ? ($composer['extra']['molly-candidate']['commit'] ?? null) : null;
+
+    return is_string($commit) ? $commit : null;
+}
+
 /** @return array<string, mixed> */
 function evaluate(array $manifest, array $candidate, string $candidateDir, array $index, string $evidenceDir): array
 {
@@ -550,8 +564,14 @@ function evaluate(array $manifest, array $candidate, string $candidateDir, array
     $artifact = $candidateDir.'/'.basename((string) ($candidate['artifact'] ?? ''));
     if (! is_file($artifact)) {
         $errors[] = ['code' => 'CANDIDATE_ARTIFACT_MISSING', 'detail' => "{$artifact} is not present"];
-    } elseif (($actual = hash_file('sha256', $artifact)) !== $candidate['sha256']) {
-        $errors[] = ['code' => 'CANDIDATE_ARTIFACT_MISMATCH', 'detail' => "candidate.json {$candidate['sha256']}, artifact {$actual}"];
+    } else {
+        if (($actual = hash_file('sha256', $artifact)) !== $candidate['sha256']) {
+            $errors[] = ['code' => 'CANDIDATE_ARTIFACT_MISMATCH', 'detail' => "candidate.json {$candidate['sha256']}, artifact {$actual}"];
+        }
+        // candidate.json and the records can name the same wrong commit, so the artifact has the last word.
+        if (($built = artifactCommit($artifact)) !== $candidate['commit']) {
+            $errors[] = ['code' => 'CANDIDATE_COMMIT_MISMATCH', 'detail' => "candidate.json {$candidate['commit']}, artifact ".($built ?? 'holds no commit')];
+        }
     }
 
     if (($index['schema'] ?? null) !== EVIDENCE_SCHEMA) {
@@ -690,6 +710,9 @@ foreach (['manifest', 'evidence', 'candidate'] as $required) {
         fwrite(STDERR, usage());
         exit(2);
     }
+}
+if (! class_exists(ZipArchive::class)) {
+    inputError('the zip extension is not loaded, so the candidate commit inside the artifact cannot be read');
 }
 if (! is_dir($options['evidence'])) {
     inputError("evidence directory not found at {$options['evidence']}");
