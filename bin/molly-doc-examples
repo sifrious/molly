@@ -159,8 +159,11 @@ def run(plan: dict, work: Path, values: dict, allowed: set[str], timeout: int) -
         commit = json.loads(candidate.read_text()).get('commit', commit)
     run_id = f"{CHECK}-{datetime.now().astimezone().strftime('%Y%m%dT%H%M%S%z')}-{uuid.uuid4().hex[:8]}"
     base = {'check': CHECK, 'run_id': run_id, 'commit': commit}
-    lines = {(example['source'], example['command']): example['line']
-             for source in plan['sources'] for example in reversed(documented(source))}
+    # A page can repeat a command, so each step takes the next line that holds its text.
+    lines: dict[tuple, list[int]] = {}
+    for source in plan['sources']:
+        for example in documented(source):
+            lines.setdefault((example['source'], example['command']), []).append(example['line'])
     records, results, started = [], {}, now()
 
     with open(evidence / 'examples.log', 'w') as log:
@@ -173,7 +176,8 @@ def run(plan: dict, work: Path, values: dict, allowed: set[str], timeout: int) -
                   f'allowed {sorted(allowed)}\n')
 
         def record(entry: dict, **result) -> dict:
-            row = {**base, 'source': entry.get('source', 'harness'), 'line': lines.get((entry.get('source'), entry['command'])),
+            found = lines.get((entry.get('source'), entry['command']))
+            row = {**base, 'source': entry.get('source', 'harness'), 'line': found.pop(0) if found else None,
                    'command': entry['command'], 'ran': None, 'expected_exit': entry.get('exit'), 'exit': None,
                    'outcome': 'NOT_RUN', 'reason': None, 'seconds': 0, 'started_at': now(), 'output_tail': '', **result}
             records.append(row)
