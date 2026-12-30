@@ -34,7 +34,7 @@ afterEach(function (): void {
 });
 
 /** @return array{exit: int, checks: array<string, array{name: string, status: string, code: string, message: string}>} */
-function doctorChecks(string $workspace): array
+function missingExecutableDoctorChecks(string $workspace): array
 {
     $exit = Artisan::call('molly:doctor', ['--workspace' => $workspace, '--json' => true]);
 
@@ -42,7 +42,7 @@ function doctorChecks(string $workspace): array
 }
 
 it('exits 1 from molly:doctor and names git, pest, and ollama when none is on PATH', function (): void {
-    $result = doctorChecks($this->workspace);
+    $result = missingExecutableDoctorChecks($this->workspace);
 
     expect($result['exit'])->toBe(1)
         ->and($result['checks']['Git'])->toMatchArray(['status' => 'failed', 'code' => 'git_missing'])
@@ -58,7 +58,7 @@ it('tells an installed ollama that is not running apart from a missing ollama ex
     File::put($this->emptyPath.'/ollama', "#!/bin/sh\nexit 0\n");
     chmod($this->emptyPath.'/ollama', 0755);
 
-    $ollama = doctorChecks($this->workspace)['checks']['Ollama'];
+    $ollama = missingExecutableDoctorChecks($this->workspace)['checks']['Ollama'];
 
     expect($ollama['code'])->toBe('ollama_unreachable')
         ->and($ollama['message'])->toContain('Start Ollama (`ollama serve`)')
