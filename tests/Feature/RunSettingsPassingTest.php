@@ -159,7 +159,12 @@ it('asks the agent the settings name for the review', function (string $agent, s
         ->withArgs(fn (mixed ...$arguments): bool => $arguments[0] instanceof TarpitReviewer && ($arguments[2] ?? null) === $settings)
         ->andReturn(cleanTarpitReview());
 
-    expect(app(ReviewChanges::class)->handle('Return Hello.', ['app/Greeting.php' => null], ['app/Greeting.php' => '<?php'], $settings))->toBe(cleanTarpitReview());
+    $review = app(ReviewChanges::class)->handle('Return Hello.', ['app/Greeting.php' => null], ['app/Greeting.php' => '<?php'], $settings);
+
+    // The review also says how check F was measured. No observations were passed, so the structure is unmeasured.
+    expect(array_diff_key($review, ['structure' => true]))->toBe(cleanTarpitReview())
+        ->and($review['structure']['mode'])->toBe('unmeasured')
+        ->and($review['structure']['unmeasured_paths'])->toBe(['app/Greeting.php']);
 })->with([['ollama', LocalOllama::class], ['amp', AmpResponse::class]]);
 
 it('asks Ollama about the model the settings name', function () {
