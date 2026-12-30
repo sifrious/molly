@@ -82,6 +82,13 @@ function gateFixture(): array
                 });
                 $files[] = ['path' => $path, 'sha256' => hash_file('sha256', $root.'/evidence/'.$path)];
             }
+            $discovered = 3;
+            if (isset($subcase['min_discovered'])) {
+                $discovered = $subcase['min_discovered'];
+                $path = $subcase['id'].'/junit.xml';
+                file_put_contents($root.'/evidence/'.$path, gateJunit(gateFillerCases($discovered)));
+                $files[] = ['path' => $path, 'sha256' => hash_file('sha256', $root.'/evidence/'.$path)];
+            }
             $records[] = [
                 'subcase' => $subcase['id'],
                 'outcome' => 'PASS',
@@ -92,7 +99,7 @@ function gateFixture(): array
                 'timestamp' => GATE_RECORDED_AT,
                 'command' => "run check for {$subcase['id']}",
                 'exit_code' => $subcase['expected_exit_code'] ?? 0,
-                'counts' => ['discovered' => 3, 'passed' => 3, 'failed' => 0, 'skipped' => 0],
+                'counts' => ['discovered' => $discovered, 'passed' => $discovered, 'failed' => 0, 'skipped' => 0],
                 'files' => $files,
                 'intervention' => null,
                 'protected_digest_expected' => hash('sha256', 'protected tests'),
@@ -197,6 +204,30 @@ function gateJunit(array $cases): string
 }
 
 /**
+ * Passing junit cases that bring a suite run up to a discovery baseline.
+ *
+ * @return list<array{0: string, 1: string, 2: bool}>
+ */
+function gateFillerCases(int $count): array
+{
+    return $count < 1 ? [] : array_map(fn (int $n) => ['tests/Feature/ExampleTest.php', "it passes suite check {$n}", false], range(1, $count));
+}
+
+/** The discovery baseline the manifest sets for a subcase, or 0 when it sets none. */
+function gateBaseline(string $subcase): int
+{
+    foreach (gateManifest()['criteria'] as $criterion) {
+        foreach ($criterion['subcases'] as $row) {
+            if ($row['id'] === $subcase) {
+                return $row['min_discovered'] ?? 0;
+            }
+        }
+    }
+
+    return 0;
+}
+
+/**
  * The junit cases for the tests a manifest key lists, skipped or run.
  *
  * @return list<array{0: string, 1: string, 2: bool}>
@@ -217,7 +248,8 @@ const GATE_REMOTE_CLIENT_CASE = ['tests/Feature/WebTasksTest.php', 'it rejects r
  * declared: macOS skips the Landlock and fallback tests, and Linux on PHP 8.3 skips
  * the two-worker and fallback tests. Without macOS, the record holds only the Linux
  * run, as a tests.yml lane does. The container tests run on macOS, with an image,
- * and skip on Linux.
+ * and skip on Linux. Each run is filled with passing tests up to the discovery
+ * baseline of the subcase, and replaces the single suite run of the fixture.
  */
 function gateDeclaredSkips(array $fixture, string $subcase = 'M10.3', bool $macos = true): void
 {
@@ -237,8 +269,10 @@ function gateDeclaredSkips(array $fixture, string $subcase = 'M10.3', bool $maco
             ...gateDeclaredCases('sqlite-competing-workers-php84', true),
         ]],
     ]);
+    $baseline = gateBaseline($subcase);
     $counts = ['discovered' => 0, 'passed' => 0, 'failed' => 0, 'skipped' => 0];
     foreach ($runs as $path => [, , $cases]) {
+        $cases = [...$cases, ...gateFillerCases($baseline - count($cases))];
         is_dir(dirname($fixture['evidence'].'/'.$path)) || mkdir(dirname($fixture['evidence'].'/'.$path), 0755, true);
         file_put_contents($fixture['evidence'].'/'.$path, gateJunit($cases));
         $skipped = count(array_filter($cases, fn (array $case) => $case[2]));
@@ -246,7 +280,10 @@ function gateDeclaredSkips(array $fixture, string $subcase = 'M10.3', bool $maco
         $counts['skipped'] += $skipped;
         $counts['passed'] += count($cases) - $skipped;
     }
-    gateEditRecord($fixture, $subcase, function (array $r) use ($runs, $counts, $macos) {
+    gateEditRecord($fixture, $subcase, function (array $r) use ($runs, $counts, $macos, $baseline, $subcase) {
+        if ($baseline > 0) {
+            $r['files'] = array_values(array_filter($r['files'], fn (array $file) => $file['path'] !== $subcase.'/junit.xml'));
+        }
         foreach ($runs as $path => [$os, $php]) {
             $r['files'][] = ['path' => $path, 'sha256' => ''];
             $r['test_runs'][] = ['junit' => $path, 'os_family' => $os, 'php' => $php];
@@ -361,6 +398,67 @@ test('M11.6 rejects a subcase with no record', function () {
         $index['records'] = array_values(array_filter($index['records'], fn ($r) => $r['subcase'] !== 'M11.6'));
         gateWriteJson($path, $index);
     }, 'M11.6', 'MISSING_RECORD', 'M11');
+});
+
+test('M11.6 rejects an evidence file with no bytes', function () {
+    gateControl(function (array $f) {
+        file_put_contents($f['evidence'].'/M11.6/neg-6.log', '');
+        gateRehash($f, 'M11.6');
+    }, 'M11.6', 'FILE_EMPTY', 'M11');
+});
+
+test('M11.6 rejects an evidence directory where every file has no bytes', function () {
+    gateControl(function (array $f) {
+        file_put_contents($f['evidence'].'/M06.7/receipts/evidence.txt', '');
+        gateRehash($f, 'M06.7');
+    }, 'M06.7', 'FILE_EMPTY', 'M06');
+});
+
+it('accepts an empty file beside other evidence in a manifest evidence directory', function () {
+    $fixture = gateFixture();
+    try {
+        file_put_contents($fixture['evidence'].'/M06.7/receipts/stderr.txt', '');
+        gateEditRecord($fixture, 'M06.7', function (array $r) {
+            $r['files'][] = ['path' => 'M06.7/receipts/stderr.txt', 'sha256' => hash('sha256', '')];
+
+            return $r;
+        });
+        $result = gateRun($fixture);
+
+        expect($result['exit'])->toBe(0, $result['output'])
+            ->and(gateRejections($result['report']))->toBe([]);
+    } finally {
+        gateRemoveTree($fixture['root']);
+    }
+});
+
+test('M11.6 rejects a directory in place of an evidence file', function () {
+    gateControl(function (array $f) {
+        unlink($f['evidence'].'/M11.6/neg-6.log');
+        mkdir($f['evidence'].'/M11.6/neg-6.log');
+    }, 'M11.6', 'FILE_MISSING', 'M11');
+});
+
+test('M11.6 rejects a link to an evidence file that is gone', function () {
+    gateControl(function (array $f) {
+        unlink($f['evidence'].'/M11.6/neg-6.log');
+        symlink($f['evidence'].'/M11.6/removed.log', $f['evidence'].'/M11.6/neg-6.log');
+    }, 'M11.6', 'FILE_MISSING', 'M11');
+});
+
+test('M11.6 rejects an evidence directory with its file removed', function () {
+    gateControl(fn (array $f) => unlink($f['evidence'].'/M06.7/receipts/evidence.txt'), 'M06.7', 'FILE_MISSING', 'M06');
+});
+
+test('M11.6 rejects an evidence directory the record lists no file under', function () {
+    gateControl(function (array $f) {
+        file_put_contents($f['evidence'].'/M06.7/receipts.txt', 'receipts');
+        gateEditRecord($f, 'M06.7', function (array $r) {
+            $r['files'] = [['path' => 'M06.7/receipts.txt', 'sha256' => hash('sha256', 'receipts')]];
+
+            return $r;
+        });
+    }, 'M06.7', 'FILE_MISSING', 'M06');
 });
 
 test('M11.7 rejects a skipped mandatory test', function () {
@@ -506,7 +604,7 @@ it('accepts a skip whose reason the manifest declared', function () {
         $record = collect(json_decode(file_get_contents($fixture['evidence'].'/index.json'), true)['records'])->firstWhere('subcase', 'M10.3');
 
         expect($result['exit'])->toBe(0, $result['output'])
-            ->and($record['counts'])->toBe(['discovered' => 44, 'passed' => 21, 'failed' => 0, 'skipped' => 23])
+            ->and($record['counts'])->toBe(['discovered' => 2222, 'passed' => 2199, 'failed' => 0, 'skipped' => 23])
             ->and(gateRejections($result['report']))->toBe([]);
     } finally {
         gateRemoveTree($fixture['root']);
@@ -636,6 +734,63 @@ it('rejects fewer skipped tests than the junit files mark', function () {
 
         return $r;
     }), 'M10.3', 'SKIP_COUNT_MISMATCH', 'M10', fn (array $f) => gateDeclaredSkips($f));
+});
+
+it('sets the 048ad82 baseline of 1111 discovered tests for M10.3', function () {
+    expect(gateBaseline('M10.3'))->toBe(1111);
+});
+
+it('rejects an M10.3 suite run that discovers fewer tests than the baseline', function () {
+    gateControl(function (array $f) {
+        // Drop one passing test from the Linux run: 1110 discovered, one below the baseline.
+        $path = $f['evidence'].'/M10.3/linux-8.3/junit.xml';
+        $case = '    <testcase name="it passes suite check 1" file="tests/Feature/ExampleTest.php::it passes suite check 1"/>'."\n";
+        $junit = file_get_contents($path);
+        expect($junit)->toContain($case);
+        file_put_contents($path, str_replace($case, '', $junit));
+        gateEditRecord($f, 'M10.3', function (array $r) {
+            $r['counts']['discovered']--;
+            $r['counts']['passed']--;
+
+            return $r;
+        });
+        gateRehash($f, 'M10.3');
+    }, 'M10.3', 'BELOW_BASELINE', 'M10', fn (array $f) => gateDeclaredSkips($f));
+});
+
+it('rejects an M10.3 record that lists no junit file to count', function () {
+    gateControl(fn (array $f) => gateEditRecord($f, 'M10.3', function (array $r) {
+        $r['files'] = array_values(array_filter($r['files'], fn (array $file) => ! str_ends_with($file['path'], '.xml')));
+
+        return $r;
+    }), 'M10.3', 'BELOW_BASELINE', 'M10');
+});
+
+it('rejects an M10.3 discovered count that the junit files do not hold', function () {
+    gateControl(fn (array $f) => gateEditRecord($f, 'M10.3', function (array $r) {
+        $r['counts']['discovered']++;
+        $r['counts']['passed']++;
+
+        return $r;
+    }), 'M10.3', 'DISCOVERY_MISMATCH', 'M10', fn (array $f) => gateDeclaredSkips($f));
+});
+
+it('rejects M10.3 suite runs of one candidate that discover different counts', function () {
+    gateControl(function (array $f) {
+        // The Linux run gains a test the macOS run does not have. Both stay above the baseline.
+        $path = $f['evidence'].'/M10.3/linux-8.3/junit.xml';
+        $case = '    <testcase name="it passes suite check 1" file="tests/Feature/ExampleTest.php::it passes suite check 1"/>'."\n";
+        $junit = file_get_contents($path);
+        expect($junit)->toContain($case);
+        file_put_contents($path, str_replace($case, $case.str_replace('check 1"', 'check 0"', $case), $junit));
+        gateEditRecord($f, 'M10.3', function (array $r) {
+            $r['counts']['discovered']++;
+            $r['counts']['passed']++;
+
+            return $r;
+        });
+        gateRehash($f, 'M10.3');
+    }, 'M10.3', 'DISCOVERY_MISMATCH', 'M10', fn (array $f) => gateDeclaredSkips($f));
 });
 
 it('rejects a skip_reasons key the manifest declares for another subcase', function () {

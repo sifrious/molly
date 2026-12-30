@@ -135,6 +135,63 @@ The script reads every `molly:` and `clever:` name in [`docs/reference/commands.
 
 The script exits `0` when both lists are equal and every `--help` exited `0`, `1` when they are not, and `2` when it cannot read the artisan file, the reference, or the command list. `--artisan <file>` names another artisan file and `--reference <file>` another reference. The script checks that `--help` exits `0`. It does not compare the options a command accepts with the options the reference lists.
 
+## Check missing and invalid arguments
+
+`bin/molly-args-matrix` runs check `M03.6`. In the consumer application that holds the installed candidate, run:
+
+```bash
+php /path/to/molly/bin/molly-args-matrix --state database/database.sqlite --state storage/molly --out ~/molly-acceptance/evidence/M03.6/args.jsonl
+```
+
+The script reads `php artisan list --format=json` and `php artisan <command> --help --format=json` for every `molly:` and `clever:` command, then calls each command with bad arguments:
+
+| Case | Call | Runs for |
+| --- | --- | --- |
+| `unknown_option` | `--molly-args-matrix-unknown` | Every command. |
+| `missing_argument` | No arguments | Commands with a required argument. |
+| `surplus_argument` | One argument more than the command defines | Commands without an array argument. |
+
+`args.jsonl` has one row per call with `command`, `case`, `arguments`, `exit_code`, `stderr`, `stdout_bytes`, `state_changed`, and `ok`. A row is `ok` when the call exited non-zero, wrote to stderr, and left every `--state` path unchanged. The script hashes each `--state` file with its `-wal` and `-journal` files, and every file under a `--state` directory, before and after each call.
+
+The script exits `0` when every row is `ok`, `1` when a call exited `0`, wrote nothing to stderr, or changed a state path, and `2` when it cannot read the artisan file, a state path, the command list, or a command's definition. `--artisan <file>` names another artisan file. Without `--state`, each row records `"state_changed": null` and the run proves nothing about state. The script sends only arguments that Symfony's input parser rejects. It does not send a well-formed argument with an invalid value, such as an unknown task name or an out-of-range `--limit`; `tests/Feature/CommandDiagnosticsTest.php`, `tests/Feature/InvalidTaskInputTest.php`, and `tests/Feature/WorkerCommandTest.php` cover those per command.
+
+## Check JSON output
+
+`bin/molly-json-matrix` runs check `M05.4`. In the consumer application that holds the installed candidate, run:
+
+```bash
+php /path/to/molly/bin/molly-json-matrix --out ~/molly-acceptance/evidence/M05.4/schemas.json
+```
+
+The script reads `php artisan list --format=json` and `php artisan <command> --help --format=json` for every `molly:` and `clever:` command, then makes two kinds of call:
+
+| Case | Call | Documented keys |
+| --- | --- | --- |
+| `invalid_arguments` | Every command that defines `--json`, with `--json --molly-json-matrix-unknown` | `status` and `error` |
+| `documented` | Each command line in `docs/acceptance/json-calls.json`, with `--json` | The `keys` of that command line |
+
+The unknown option makes each command print its error document without doing any work. `docs/acceptance/json-calls.json` lists the command lines whose keys [the commands reference](../reference/commands.md) names: `molly:status`, `molly:worker status`, `molly:settings`, and `molly:providers`. A key such as `tasks.scope` is the key `scope` of the object under `tasks`. `--calls <file>` names another calls file.
+
+`schemas.json` has one row per call with `command`, `case`, `arguments`, `exit_code`, `stdout_bytes`, `stdout_sha256`, `json`, `keys`, `documented_keys`, `missing_keys`, `stderr`, and `ok`. A row is `ok` when stdout is one JSON object with nothing before or after it and the object has every documented key. `keys` lists the top-level keys the command printed. The script records the exit code and stderr and does not judge them.
+
+The script exits `0` when every row is `ok` and `molly:check` is the only command without `--json`. It exits `1` when a call printed something else, a documented key is missing, or another command does not define `--json`, and `2` when it cannot read the artisan file, the calls file, the command list, or a command's definition. `--artisan <file>` names another artisan file.
+
+The check does not cover the success document of a command outside the calls file, the types of the values, or commands that need a saved task or run.
+
+## Run the wrong expected output control
+
+`tests/Acceptance/WrongExpectedOutputControlTest.php` runs check `M11.3`. Run the test from a checkout of the candidate commit, since the zip leaves `tests` out:
+
+```bash
+MOLLY_NEG3_LOG=~/molly-acceptance/evidence/M11.3/neg-3.log vendor/bin/pest tests/Acceptance/WrongExpectedOutputControlTest.php
+```
+
+The test copies `src`, `tests`, and the Composer autoload files to a temporary folder, so the checkout stays unchanged. In the copy of `src/Actions/VerifyChanges.php`, the test removes the JUnit failure count from the condition that returns the reason `tests_failed`. The test then runs `fails when Pest exits successfully despite failing JUnit counts` from `tests/Feature/VerificationTest.php` in the copy. That run must exit `1` with one failed assertion that names the reason `false_green`, and no error. The test restores the file and runs the same command, which must exit `0`.
+
+`MOLLY_NEG3_LOG` names the file that receives the log: the run ID, the commit, the PHP version, the fault, and each run's command, start and end time, exit code, `VerifyChanges.php` digest, and output. Without the variable, the test writes no log. The folder that holds the log must already exist.
+
+Limits: the control introduces one fault and runs one test. A pass shows that this assertion reads the reason `VerifyChanges::handle()` returns. It does not measure how many other faults the suite would catch. The log records the checkout's `HEAD`, and the test does not check that the working tree is clean.
+
 ## Declare skipped tests
 
 A record may skip a test only when the manifest declared that skip before the run. Each key in `manifest.not_applicable` names the subcases it applies to in `applies_to` and the tests it excuses in `tests`, written as `tests/Feature/SandboxIsolationTest.php: lets the writer change only the allowed file`. A key whose skip is allowed only on some hosts also carries a `when` condition:
@@ -159,6 +216,8 @@ A junit file without a `test_runs` entry has no environment, so only a key witho
 Where a key's `when` condition does not hold, its tests have to run. `container-image-absent` excuses the tests of `tests/Feature/ContainerIsolationTest.php` only on Linux, where Landlock is the sandbox. A run on macOS has to run them with Docker and the local image that `MOLLY_TEST_SANDBOX_CONTAINER` names; skipped there, they are an `UNDECLARED_SKIP`.
 
 When `counts.skipped` is above 0, it must equal the number of skipped test cases in the record's junit files. A record whose counts tally checks rather than tests, such as a negative control that keeps the junit files of its suite runs, keeps `counts.skipped` at 0. The gate still checks each skipped test case in those junit files.
+
+Where a manifest subcase sets `min_discovered`, the gate counts the test cases in the record's junit files instead of trusting `counts`. M10.3 sets 1111, the count of the 048ad82 baseline. Each junit file is one suite run of the candidate and must hold at least that many test cases. Every run must hold the same number, so a macOS run and a CI run of one candidate that disagree are rejected. `counts.discovered` must equal the total across the junit files. The gate checks one candidate and cannot see the previous one, so a count lower than the previous candidate's still needs a written reason from the person who records the run.
 
 ## Run the gate
 
@@ -194,6 +253,7 @@ Each rejected subcase lists every code that applies.
 | `CANDIDATE_SHA_MISMATCH` | `candidate_sha` differs from `candidate.json` `commit`. |
 | `ARTIFACT_SHA_MISMATCH` | `artifact_sha256` differs from `candidate.json` `sha256`. |
 | `FILE_MISSING` | A listed file is absent, or a manifest evidence name is not listed. |
+| `FILE_EMPTY` | Every listed file for a manifest evidence name holds no bytes. An empty file beside other evidence in the same directory is allowed. |
 | `CHECKSUM_MISMATCH` | A file's sha256 differs from the record. |
 | `UNSAFE_PATH` | A file path is absolute, uses `..`, or resolves outside the evidence directory. |
 | `ZERO_TESTS` | `counts.discovered` is 0. |
@@ -201,6 +261,8 @@ Each rejected subcase lists every code that applies.
 | `FAILED_BUT_PASS` | `counts.failed` is above 0 and `outcome` is `PASS`. |
 | `UNDECLARED_SKIP` | A skipped junit test case is not named by a `skip_reasons` key that `manifest.not_applicable` declares for this subcase and whose `when` condition holds for that junit file. Also rejected: `skip_reasons` names a key not declared for this subcase, or `counts.skipped` is higher than the number of skipped test cases in the record's junit files. |
 | `SKIP_COUNT_MISMATCH` | `counts.skipped` is above 0 but lower than the number of skipped test cases in the record's junit files. |
+| `BELOW_BASELINE` | The manifest subcase sets `min_discovered`, and a junit file in the record holds fewer test cases, or the record lists no junit file. |
+| `DISCOVERY_MISMATCH` | The manifest subcase sets `min_discovered`, and the junit files in the record hold different numbers of test cases, or `counts.discovered` differs from their total. |
 | `UNDECLARED_NOT_APPLICABLE` | `not_applicable` names a key that `manifest.not_applicable` does not declare for this subcase. |
 | `STALE_EVIDENCE` | `timestamp` is earlier than `candidate.json` `built_at`. |
 | `TIMED_OUT` | `timed_out` is true, or `duration_s` exceeds the manifest `timeout_s`. |
@@ -245,7 +307,7 @@ On a machine that is not a Mac, both permissions are `unsupported`. That is a pr
 
 ## Tests
 
-`tests/Acceptance/AcceptanceGateTest.php` builds a complete, passing evidence set for every subcase in the frozen manifest, then breaks one thing per test and checks that the gate rejects it with the expected code. Each negative control restores the evidence and checks that the gate accepts it again. The M01.5 controls add an unmapped claim, a claim mapped to a subcase the manifest does not have, and malformed claims evidence. `tests/Acceptance/CandidateBuildTest.php` builds a throwaway repository twice, once under a different umask, and compares the sha256 values. `tests/Acceptance/HelpMatrixTest.php` runs `bin/molly-help-matrix` against a stub artisan file for each exit code, and against this package's own commands. `tests/Feature/DocExamplesRunnerTest.php` checks the plan against the pages and runs `bin/molly-doc-examples` on a small page with a passing, a failing and three not-run steps.
+`tests/Acceptance/AcceptanceGateTest.php` builds a complete, passing evidence set for every subcase in the frozen manifest, then breaks one thing per test and checks that the gate rejects it with the expected code. Each negative control restores the evidence and checks that the gate accepts it again. The M01.5 controls add an unmapped claim, a claim mapped to a subcase the manifest does not have, and malformed claims evidence. `tests/Acceptance/CandidateBuildTest.php` builds a throwaway repository twice, once under a different umask, and compares the sha256 values. `tests/Acceptance/HelpMatrixTest.php` runs `bin/molly-help-matrix` against a stub artisan file for each exit code, and against this package's own commands. `tests/Acceptance/WrongExpectedOutputControlTest.php` is the M11.3 control described above. `tests/Feature/DocExamplesRunnerTest.php` checks the plan against the pages and runs `bin/molly-doc-examples` on a small page with a passing, a failing and three not-run steps.
 
 ```bash
 vendor/bin/pest tests/Acceptance

@@ -67,6 +67,47 @@ it('leaves no process behind after molly:start completes or is cancelled with Ct
         ->and(processesMentioning(basename($root)))->toBe([]);
 })->with(['completed' => false, 'cancelled' => true]);
 
+it('leaves no process behind after molly:stop stops the run, or after its Pest check runs past the timeout', function (bool $stop): void {
+    $this->root = $root = queuedExecutionFixture(testSleep: 30, testTimeout: $stop ? 60 : 1);
+    $taskId = queuedExecutionState($root)['task']['id'];
+    $command = startInOwnProcessGroup([PHP_BINARY, $root.'/artisan', 'molly:start', $taskId, '--json', '--no-interaction'], $root, $root.'/storage/start');
+    $this->processes = [$command['shell']];
+
+    // The required test sleeps for 30 seconds, so only the stop request or the timeout ends Pest sooner.
+    waitUntil(fn (): bool => processesMentioning(basename($root).'/vendor/bin/pest') !== [], 'Pest started', 30);
+    if ($stop) {
+        $request = new Process([PHP_BINARY, $root.'/artisan', 'molly:stop', $taskId, '--json', '--no-interaction'], $root, timeout: 30);
+        $request->run();
+        expect($request->getExitCode())->toBe(0, $request->getOutput().$request->getErrorOutput());
+    }
+    waitUntil(fn (): bool => ! $command['shell']->isRunning(), 'molly:start exited', 25);
+    usleep(500_000);
+    $output = json_decode((string) file_get_contents($root.'/storage/start.out'), true);
+
+    expect($output['status'])->toBe($stop ? 'stopped' : 'failed', (string) file_get_contents($root.'/storage/start.err'))
+        ->and(array_column($output['report']['branches'], 'status', 'kind')['verification'])->toBe($stop ? 'cancelled' : 'timed_out')
+        ->and(processGroupMembers($command['pid']))->toBe([])
+        ->and(processesMentioning(basename($root)))->toBe([]);
+})->with(['molly:stop' => true, 'timeout' => false]);
+
+it('ends the checks and Pest of a molly:start that was killed with SIGKILL', function (): void {
+    $this->root = $root = queuedExecutionFixture(testSleep: 30, testTimeout: 60);
+    $taskId = queuedExecutionState($root)['task']['id'];
+    $command = startInOwnProcessGroup([PHP_BINARY, $root.'/artisan', 'molly:start', $taskId, '--json', '--no-interaction'], $root, $root.'/storage/start');
+    $this->processes = [$command['shell']];
+
+    waitUntil(fn (): bool => processesMentioning(basename($root).'/vendor/bin/pest') !== [], 'Pest started', 30);
+    $checks = processesMentioning('molly:check '.realpath($root));
+    posix_kill(livePid($command['pid'], 'the molly:start process'), SIGKILL);
+    waitUntil(fn (): bool => ! $command['shell']->isRunning(), 'the killed molly:start exited', 5);
+
+    // The killed command cannot stop its checks. Each check sees that its parent is gone and
+    // ends its own process group. Pest would otherwise sleep for 30 seconds.
+    expect($checks)->not->toBe([]);
+    waitUntil(fn (): bool => processesMentioning(basename($root)) === [], 'the checks and Pest of the killed run exited', 5);
+    expect(processGroupMembers($command['pid']))->toBe([]);
+});
+
 it('keeps no child process in the molly:worker queue worker after a job, and leaves nothing after molly:worker stop', function (): void {
     $this->root = $root = queuedExecutionFixture(testSleep: 1, testTimeout: 60);
     $start = new Process([PHP_BINARY, $root.'/artisan', 'molly:worker', 'start', '--workspace='.$root, '--json', '--no-interaction'], $root, timeout: 30);
