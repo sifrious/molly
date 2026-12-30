@@ -1,0 +1,63 @@
+name: Molly Pest cache readiness
+on:
+  push:
+    branches:
+      - fix/pest-plugin-cache-readiness
+
+permissions:
+  contents: read
+
+jobs:
+  cache:
+    name: Native Pest cache readiness
+    runs-on: macos-26
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          ref: ${{ github.sha }}
+          persist-credentials: false
+      - uses: shivammathur/setup-php@c91f2a269170e088f7ac26baf75b2ed61772ce8a
+        with:
+          php-version: '8.5'
+          extensions: dom, mbstring, pdo_sqlite, sqlite3
+          coverage: none
+          tools: composer:v2
+      - name: Verify exact locked Pest discovery and protected case accounting
+        env:
+          MOLLY_ENV_FILE: /dev/null
+        run: |
+          test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
+          test -x /usr/bin/sandbox-exec
+          rustup show active-toolchain
+          composer install --no-interaction --prefer-dist --no-progress --no-scripts
+          COMPOSER_DISABLE_NETWORK=1 composer --no-interaction pest:dump-plugins
+          test -f vendor/pest-plugins.json
+          # Keep the bottle's Cellar layout: dyld follows relative paths into opt.
+          # /Users/Shared is a sticky OS directory, not the fenced home or temp.
+          source_php="$(python3 -c 'import os, shutil; print(os.path.realpath(shutil.which("php")))' )"
+          version_root="${source_php%/bin/php}"
+          formula_root="${version_root%/*}"
+          version="$(basename "$version_root")"
+          formula="$(basename "$formula_root")"
+          test "$(dirname "$formula_root")" = /opt/homebrew/Cellar
+          test "$source_php" = "$version_root/bin/php"
+          test -d /opt/homebrew/opt
+          test ! -L /Users/Shared
+          test "$(stat -f %u /Users/Shared)" = 0
+          test -k /Users/Shared
+          php_root="$(mktemp -d "/Users/Shared/.molly-ci-pest.XXXXXX")"
+          trap 'rm -rf -- "$php_root"' EXIT
+          test "$(stat -f %Lp "$php_root")" = 700
+          mkdir -m 700 "$php_root/Cellar"
+          mkdir -m 700 "$php_root/Cellar/$formula"
+          cp -pR "$version_root" "$php_root/Cellar/$formula/$version"
+          ln -s /opt/homebrew/opt "$php_root/opt"
+          php_bin="$php_root/Cellar/$formula/$version/bin"
+          cmp "$source_php" "$php_bin/php"
+          test ! -L "$php_bin/php"
+          "$php_bin/php" -v
+          "$php_bin/php" -r 'exit(PHP_MAJOR_VERSION === 8 && PHP_MINOR_VERSION === 5 && extension_loaded("dom") && extension_loaded("mbstring") && extension_loaded("pdo_sqlite") && extension_loaded("sqlite3") ? 0 : 1);'
+          export PATH="$php_bin:$PATH"
+          export MOLLY_TEST_PATH_DIRS="$php_bin"
+          cargo test --locked -p molly-verify --test php_projects pest_plugin_cache_is_required_without_weakening_only_accounting
