@@ -14,7 +14,8 @@ jobs:
     # The standard macOS ARM VM exercises Molly's Seatbelt sandbox. Ubuntu's
     # hosted runner could not create the required private loopback namespace.
     runs-on: macos-26
-    timeout-minutes: 30
+    # A cold locked build and the full macOS CLI/PHP parity suite can exceed 30 minutes.
+    timeout-minutes: 60
     steps:
       - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
         with:
