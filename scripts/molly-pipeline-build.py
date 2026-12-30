@@ -10,6 +10,7 @@ import os
 from pathlib import Path
 import re
 import subprocess
+import stat
 import sys
 import threading
 import time
@@ -79,16 +80,58 @@ def packet(task_file, workflow):
     return task, repo, revision, {"task": sha256(task_file), "workflow": sha256(workflow)}
 
 
-def frozen_packet(manifest, lease):
+def frozen_packet(manifest, lease, policy):
     spec = lease["spec"]
     entry = manifest[spec["ticket"]]
-    require(set(entry) == {"repo", "task", "workflow", "pins"} and entry["repo"] == spec["repo"],
+    private = policy == "private"
+    fields = {"repo", "task", "workflow", "pins", "loop"} if private else {"repo", "task", "workflow", "pins"}
+    require(set(entry) == fields and entry["repo"] == spec["repo"],
             "packet_invalid", "manifest repository or fields do not match claim")
     task_file, workflow = (Path(entry[key]).resolve(strict=True) for key in ("task", "workflow"))
     task, repo, revision, actual = packet(task_file, workflow)
+    loop = read_loop(Path(entry["loop"])) if private else None
+    if loop is not None:
+        actual["loop"] = hashlib.sha256(loop).hexdigest()
     require(entry["pins"] == actual and sorted(task["authorized_files"]) == sorted(spec["writes"]),
             "packet_invalid", "manifest digest or task write scope does not match claim")
-    return task_file, workflow, repo, revision
+    return task_file, workflow, repo, revision, loop
+
+
+def read_loop(path):
+    # Only a trusted local operator supplies an envelope. The native gate,
+    # not this bridge, authenticates its task/step/test-binding structure.
+    with os.fdopen(os.open(path, os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK), "rb") as handle:
+        info = os.fstat(handle.fileno())
+        require(stat.S_ISREG(info.st_mode) and info.st_uid == os.getuid() and info.st_size <= 8_388_608,
+                "packet_invalid", "private loop must be a bounded, owner-controlled file")
+        data = handle.read(8_388_609)
+    require(0 < len(data) <= 8_388_608, "packet_invalid", "invalid private loop size")
+    return data
+
+
+def private_loop_args(root, data):
+    if data is None:
+        return []
+    info = root.stat()
+    require(info.st_uid == os.getuid() and stat.S_IMODE(info.st_mode) == 0o700 and not root.is_symlink(),
+            "packet_invalid", "private attempt directory must be owner-only")
+    sealed = root / "loop.private.json"
+    try:
+        with os.fdopen(os.open(sealed, os.O_WRONLY | os.O_CREAT | os.O_EXCL | os.O_NOFOLLOW, 0o600), "wb") as file:
+            file.write(data)
+    except FileExistsError:
+        require(read_loop(sealed) == data, "packet_invalid", "resumed private loop does not match its pin")
+    return ["--loop", str(sealed)]
+
+
+def private_preflight(argv, env):
+    try:
+        result = json.loads(command(argv + ["--private-preflight", "true"], env=env).stdout)
+    except (subprocess.CalledProcessError, ValueError, KeyError) as error:
+        raise Refusal("packet_invalid", "native private preflight refused this attempt") from error
+    require(isinstance(result, dict) and result.get("status") == "private_protocol_ready"
+            and type(result.get("model_requests")) is int and result["model_requests"] == 0,
+            "packet_invalid", "native private preflight did not confirm the required loop")
 
 
 def passed_diff(evidence, summary, task, workflow):
@@ -195,16 +238,21 @@ def build(args, manifest, leased, base_dir):
             "packet_invalid", "lease ticket is not a safe path")
     root = base_dir / f"{ticket}-attempt-{attempt}"
     root.mkdir(mode=0o700, exist_ok=True)
-    task, workflow, repo, revision = frozen_packet(manifest, leased)
+    task, workflow, repo, revision, loop = frozen_packet(manifest, leased, args.packet_policy)
+    require(loop is None or leased.get("retry_evidence") is None,
+            "packet_invalid", "private rework requires a newly sealed task and loop packet")
     task = retry_packet(args.triage_dir, leased, task, repo, root)
     environment = dict(os.environ, MOLLY_HOME=str(root / "home"),
                        MOLLY_PROVIDERS="ollama", MOLLY_LOCAL_MODEL_SLOT=str(args.model_slot))
     (root / "home").mkdir(mode=0o700, exist_ok=True)
     evidence = root / "evidence"
+    argv = [args.runner, "run", "--task", str(task), "--workflow", str(workflow),
+            "--state", str(root / "state"), "--evidence", str(evidence),
+            "--run-id", "build", "--ollama", args.ollama, *private_loop_args(root, loop)]
+    if loop is not None:
+        private_preflight(argv, environment)
     try:
-        raw = command([args.runner, "run", "--task", str(task), "--workflow", str(workflow),
-                       "--state", str(root / "state"), "--evidence", str(evidence),
-                       "--run-id", "build", "--ollama", args.ollama], env=environment).stdout
+        raw = command(argv, env=environment).stdout
         summary = json.loads(raw)
         require(summary["verdict"] == "PASS", "run_failed", "Molly run not accepted")
     except (subprocess.CalledProcessError, ValueError, KeyError) as error:
@@ -240,6 +288,8 @@ def submit_triage(args, accepted):
 
 
 def drive(args, manifest):
+    require(args.packet_policy == "ordinary" or args.triage_dir is None,
+            "packet_invalid", "private rework needs a new approved packet, not a watched triage directory")
     args.ollama = loopback(args.ollama)
     require(NAME.fullmatch(args.worker) and args.worker not in (".", "..") and len(args.worker) <= 120,
             "packet_invalid", "worker is not a safe pool identity")
@@ -322,9 +372,11 @@ def main():
     pin = sub.add_parser("pin", help="validate packet, print manifest entry; no model or coordinator action")
     for option in ("ticket", "repo", "task", "workflow"):
         pin.add_argument("--" + option, required=True)
+    pin.add_argument("--loop", help="caller-approved private native loop envelope")
     run = sub.add_parser("drive")
     for option in ("manifest", "database", "attempt-dir", "coordinator", "runner", "worker", "ollama"):
         run.add_argument("--" + option, required=True)
+    run.add_argument("--packet-policy", choices=("private", "ordinary"), default="private")
     run.add_argument("--max-jobs", type=int, default=1)
     run.add_argument("--workers", type=int, default=1)
     run.add_argument("--watch", action="store_true", help="keep idle slots available for new work or triage")
@@ -335,7 +387,12 @@ def main():
         if args.operation == "pin":
             task, workflow = (Path(getattr(args, key)).resolve(strict=True) for key in ("task", "workflow"))
             _, _, _, pins = packet(task, workflow)
-            print(json.dumps({args.ticket: {"repo": args.repo, "task": str(task), "workflow": str(workflow), "pins": pins}}))
+            entry = {"repo": args.repo, "task": str(task), "workflow": str(workflow), "pins": pins}
+            if args.loop is not None:
+                loop = Path(os.path.abspath(args.loop))
+                pins["loop"] = hashlib.sha256(read_loop(loop)).hexdigest()
+                entry["loop"] = str(loop)
+            print(json.dumps({args.ticket: entry}))
         else:
             require(1 <= args.max_jobs <= 32 and 1 <= args.workers <= 8,
                     "packet_invalid", "max-jobs must be 1–32; workers must be 1–8")

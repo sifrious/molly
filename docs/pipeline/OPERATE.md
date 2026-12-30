@@ -2,7 +2,9 @@
 
 Use a private directory and SQLite file dedicated to this coordinator. The command does not run agents or contact GitHub. A trusted local adapter drives it and uses a different identity for each worker slot.
 
-    export PIPELINE_DB="$PWD/private-pipeline.sqlite"
+    umask 077
+    mkdir -p "$HOME/.molly/private-pipeline"
+    export PIPELINE_DB="$HOME/.molly/private-pipeline/pipeline.sqlite"
     printf '%s\n' '{"event":{"event":"enqueue","spec":{"ticket":"A","repo":"owner/project","writes":["src/feature.rs"],"dependencies":[],"required_checks":["tests","lint"]}}}' | molly-core pipeline "$PIPELINE_DB"
     printf '%s\n' '{"event":{"event":"enqueue","spec":{"ticket":"B","repo":"owner/project","writes":["src/elsewhere.rs"],"dependencies":[],"required_checks":["tests","lint"]}}}' | molly-core pipeline "$PIPELINE_DB"
     printf '%s\n' '{"event":{"event":"claim","worker":"builder-1"}}' | molly-core pipeline "$PIPELINE_DB"
@@ -37,7 +39,8 @@ Use next_worker to claim immediately within an accepted transition. If a worker 
 The Python standard-library bridge lives at scripts/molly-pipeline-build.py. It uses the existing coordinator and runner binaries, which can be separate builds during rollout. The workflow owns model choice. No checkout, patch, or CI reaches a remote.
 
     python3 scripts/molly-pipeline-build.py pin --ticket A --repo owner/project \
-        --task "$PRIVATE_TASK_JSON" --workflow "$PRIVATE_WORKFLOW" > "$PRIVATE_MANIFEST"
+        --task "$PRIVATE_TASK_JSON" --workflow "$PRIVATE_WORKFLOW" \
+        --loop "$PRIVATE_LOOP_ENVELOPE" > "$PRIVATE_MANIFEST"
     python3 scripts/molly-pipeline-build.py drive --manifest "$PRIVATE_MANIFEST" \
         --database "$PIPELINE_DB" --attempt-dir "$PRIVATE_ATTEMPTS" \
         --coordinator "$COORDINATOR_BIN" --runner "$RUNNER_BIN" \
@@ -49,11 +52,19 @@ Adapter regression (needs the built debug binary and compiler/toolchain for the 
 
     MOLLY_PIPELINE_TEST_BINARY="$PWD/target/debug/molly-core" python3 scripts/test-molly-pipeline-build.py
 
+The default worker policy is private: pin the operator-approved, task-bound
+native loop envelope, and keep its exact bytes private. The adapter requires a
+successful native loop preflight before opening a model run. It does not make
+or finish the operator's receipts. Deliberately ordinary, non-private batches
+must choose `--packet-policy ordinary`; that mode refuses an envelope rather
+than ignoring it. Private rework must get a newly approved packet with its own
+task and sealed loop; watched automatic triage only applies to ordinary lanes.
+
 ## Run multiple worker slots
 
 Use the same reviewed binary for the coordinator and runner, and add
-`--workers 2 --watch --max-jobs 32 --triage-dir /path/to/private-receipts`
-to `drive`. Each worker identity has one active process and one SQLite claim.
+`--workers 2 --watch --max-jobs 32` to `drive`. Only an explicitly ordinary
+lane may also use `--triage-dir /path/to/private-receipts`. Each worker identity has one active process and one SQLite claim.
 Eligible scopes prepare and verify independently. Workers do not wait for
 another ticket's push or CI. `--watch` leaves idle slots available until the
 attempt budget for this command is used or the operator stops it; without it

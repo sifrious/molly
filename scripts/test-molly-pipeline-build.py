@@ -98,7 +98,7 @@ class TestAdapter(unittest.TestCase):
                 thread = threading.Thread(target=server.serve_forever, daemon=True)
                 thread.start()
                 try:
-                    output = command(sys.executable, ADAPTER, "drive", "--database", db, "--manifest", manifest,
+                    output = command(sys.executable, ADAPTER, "drive", "--packet-policy", "ordinary", "--database", db, "--manifest", manifest,
                         "--attempt-dir", directory / "attempts", "--worker", "one", "--coordinator", BIN,
                         "--runner", BIN, "--ollama", f"http://127.0.0.1:{server.server_port}", "--max-jobs", "2")
                 finally:
@@ -168,7 +168,7 @@ class TestAdapter(unittest.TestCase):
                 thread = threading.Thread(target=server.serve_forever, daemon=True)
                 thread.start()
                 driver = subprocess.Popen(
-                    [sys.executable, ADAPTER, "drive", "--database", db, "--manifest", manifest,
+                    [sys.executable, ADAPTER, "drive", "--packet-policy", "ordinary", "--database", db, "--manifest", manifest,
                      "--attempt-dir", attempts, "--worker", "parallel", "--coordinator", BIN,
                      "--runner", BIN, "--ollama", f"http://127.0.0.1:{server.server_port}",
                      "--triage-dir", triage, "--watch", "--workers", "2", "--max-jobs", "2"],
