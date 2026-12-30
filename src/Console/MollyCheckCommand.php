@@ -3,6 +3,8 @@
 namespace Sifrious\Molly\Console;
 
 use Illuminate\Console\Command;
+use Illuminate\Contracts\Process\InvokedProcess;
+use Illuminate\Support\Facades\Process;
 use RuntimeException;
 use Sifrious\Molly\Actions\ReviewChanges;
 use Sifrious\Molly\Actions\VerifyChanges;
@@ -34,31 +36,46 @@ class MollyCheckCommand extends Command
         }
         file_put_contents($output.'.group', (string) getmypid(), LOCK_EX);
         chmod($output.'.group', 0600);
-        config($input['config']);
-        $settings = RunSettings::fromArray($input['settings']);
+        $watch = $this->endGroupWhenParentExits();
         try {
-            $result = (new Workspace($input['workspace']))->duringCheck((string) ($input['workspace_lease'] ?? ''), fn (): array => $input['kind'] === 'verification'
-                ? $verify->handle($input['workspace'], $input['test_path'], $input['evidence_directory'], $settings)
-                : InferenceTrace::within($input['evidence_directory'].'/inference', 'review', fn (): array => $review->handle($input['prompt'], $input['before'], $input['after'], $settings, $input['workspace'], $input['structure'] ?? null), correlation: ['branch_id' => $input['branch_id'], 'attempt_id' => $input['attempt_id']]));
-            $passed = $input['kind'] === 'verification' ? ($result['status'] ?? null) === 'passed' : $review->passed($result, $input['after'], $input['structure'] ?? null);
-            $failure = $passed ? null : ($result['reason'] ?? 'review_blocking');
-        } catch (Throwable $exception) {
-            $passed = false;
-            $failure = $input['kind'].'_failed';
-            $result = ['status' => 'failed', 'checks' => [], 'findings' => [], 'error' => $exception->getMessage(), 'reason' => $failure];
-        }
-        $envelope = ['branch_id' => $input['branch_id'], 'attempt_id' => $input['attempt_id'], 'status' => $passed ? 'passed' : 'failed', 'failure_classification' => $failure, 'result' => $result];
-        $mask = umask(0077);
-        $temporary = $output.'.'.bin2hex(random_bytes(8)).'.tmp';
-        try {
-            if (file_put_contents($temporary, json_encode($envelope, JSON_THROW_ON_ERROR | JSON_INVALID_UTF8_SUBSTITUTE), LOCK_EX) === false || ! rename($temporary, $output)) {
-                throw new RuntimeException('CHECK_RESULT_UNWRITABLE: Cannot save check evidence.');
+            config($input['config']);
+            $settings = RunSettings::fromArray($input['settings']);
+            try {
+                $result = (new Workspace($input['workspace']))->duringCheck((string) ($input['workspace_lease'] ?? ''), fn (): array => $input['kind'] === 'verification'
+                    ? $verify->handle($input['workspace'], $input['test_path'], $input['evidence_directory'], $settings)
+                    : InferenceTrace::within($input['evidence_directory'].'/inference', 'review', fn (): array => $review->handle($input['prompt'], $input['before'], $input['after'], $settings, $input['workspace'], $input['structure'] ?? null), correlation: ['branch_id' => $input['branch_id'], 'attempt_id' => $input['attempt_id']]));
+                $passed = $input['kind'] === 'verification' ? ($result['status'] ?? null) === 'passed' : $review->passed($result, $input['after'], $input['structure'] ?? null);
+                $failure = $passed ? null : ($result['reason'] ?? 'review_blocking');
+            } catch (Throwable $exception) {
+                $passed = false;
+                $failure = $input['kind'].'_failed';
+                $result = ['status' => 'failed', 'checks' => [], 'findings' => [], 'error' => $exception->getMessage(), 'reason' => $failure];
+            }
+            $envelope = ['branch_id' => $input['branch_id'], 'attempt_id' => $input['attempt_id'], 'status' => $passed ? 'passed' : 'failed', 'failure_classification' => $failure, 'result' => $result];
+            $mask = umask(0077);
+            $temporary = $output.'.'.bin2hex(random_bytes(8)).'.tmp';
+            try {
+                if (file_put_contents($temporary, json_encode($envelope, JSON_THROW_ON_ERROR | JSON_INVALID_UTF8_SUBSTITUTE), LOCK_EX) === false || ! rename($temporary, $output)) {
+                    throw new RuntimeException('CHECK_RESULT_UNWRITABLE: Cannot save check evidence.');
+                }
+            } finally {
+                umask($mask);
+                @unlink($temporary);
             }
         } finally {
-            umask($mask);
-            @unlink($temporary);
+            $watch->signal(SIGKILL);
         }
 
         return $passed ? self::SUCCESS : self::FAILURE;
+    }
+
+    /**
+     * The run that started this check stops it and its process group. A run that was killed cannot,
+     * so a shell in the group of the check looks each second for the process that started the
+     * check, and kills the group, with Pest in it, once that process is gone.
+     */
+    private function endGroupWhenParentExits(): InvokedProcess
+    {
+        return Process::forever()->quietly()->start(['/bin/sh', '-c', 'while kill -0 "$0" 2>/dev/null; do sleep 1; done; kill -9 -- "-$1"', (string) posix_getppid(), (string) getmypid()]);
     }
 }
