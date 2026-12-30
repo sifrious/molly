@@ -253,6 +253,7 @@ Each rejected subcase lists every code that applies.
 | `CANDIDATE_SHA_MISMATCH` | `candidate_sha` differs from `candidate.json` `commit`. |
 | `ARTIFACT_SHA_MISMATCH` | `artifact_sha256` differs from `candidate.json` `sha256`. |
 | `FILE_MISSING` | A listed file is absent, or a manifest evidence name is not listed. |
+| `FILE_EMPTY` | Every listed file for a manifest evidence name holds no bytes. An empty file beside other evidence in the same directory is allowed. |
 | `CHECKSUM_MISMATCH` | A file's sha256 differs from the record. |
 | `UNSAFE_PATH` | A file path is absolute, uses `..`, or resolves outside the evidence directory. |
 | `ZERO_TESTS` | `counts.discovered` is 0. |
