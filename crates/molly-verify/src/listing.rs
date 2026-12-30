@@ -39,6 +39,9 @@ pub(crate) fn list_cases(
     scrub: &Scrubber,
     contain: &Containment,
 ) -> Result<Listing, String> {
+    if program == Php::Pest && missing_pest_plugin_cache(base) {
+        return Err("pest_plugin_cache_unavailable: vendor/bin/pest needs its vendor/pest-plugins.json cache to enumerate protected tests. In the trusted checkout with the locked Composer dependencies, run COMPOSER_DISABLE_NETWORK=1 composer --no-interaction pest:dump-plugins before retrying.".to_owned());
+    }
     let word = command.cmd.first().map(|s| s.as_str()).unwrap_or("");
     let list_file = scratch.join(format!("{}.xml", word.replace('/', "-")));
     let script = scratch.join(format!("{}.php", word.replace('/', "-")));
@@ -77,6 +80,51 @@ pub(crate) fn list_cases(
     Err(format!(
         "tests_not_listed: {reason}. To count the protected tests, {word} has to know --list-tests-xml and --all: PHPUnit 12.5 or later, or Pest 4 or later. The end of its output:\n{end}"
     ))
+}
+
+/// The installed Pest distribution declares these plugins, and the installed loader reads them
+/// from the cache. Probe that layout only; standalone wrappers and PHPUnit need no Pest cache.
+fn missing_pest_plugin_cache(base: &Path) -> bool {
+    const ENVIRONMENT: &str = "Pest\\Plugins\\Environment";
+    const ONLY: &str = "Pest\\Plugins\\Only";
+
+    let read_json = |file: &Path| -> Option<Value> {
+        use std::io::Read as _;
+
+        const LIMIT: u64 = 1_048_576;
+        let metadata = std::fs::symlink_metadata(file).ok()?;
+        if !metadata.is_file() || metadata.len() > LIMIT {
+            return None;
+        }
+        let mut bytes = Vec::new();
+        std::fs::File::open(file)
+            .ok()?
+            .take(LIMIT + 1)
+            .read_to_end(&mut bytes)
+            .ok()?;
+        if bytes.len() as u64 > LIMIT {
+            return None;
+        }
+        serde_json::from_slice(&bytes).ok()
+    };
+    let has_hooks = |plugins: &Value| {
+        plugins.as_array().is_some_and(|entries| {
+            entries.iter().all(Value::is_string)
+                && [ENVIRONMENT, ONLY]
+                    .iter()
+                    .all(|class| entries.iter().any(|entry| entry.as_str() == Some(*class)))
+        })
+    };
+
+    let vendor = base.join("vendor");
+    if !vendor.join("pestphp/pest-plugin/src/Loader.php").is_file() {
+        return false;
+    }
+    let Some(metadata) = read_json(&vendor.join("pestphp/pest/composer.json")) else {
+        return false;
+    };
+    has_hooks(&metadata["extra"]["pest"]["plugins"])
+        && !read_json(&vendor.join("pest-plugins.json")).is_some_and(|cache| has_hooks(&cache))
 }
 
 /// Start the program of `run` once, as its first line says, with the script before anything else.

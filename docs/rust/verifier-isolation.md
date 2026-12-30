@@ -338,7 +338,7 @@ And these when you install the packages:
 
 * Without a `revision` in the task, `molly-core run` refuses a directory with a `.git` in it, and a package that Composer installed from source has one. Install with `composer install --prefer-dist`. With a `revision` the `.git` stays out of the copy.
 * Composer links a package from a `path` repository into `vendor/`, and a link is not copied. Install with `COMPOSER_MIRROR_PATH_REPOS=1`, so that Composer copies it. `molly-core run` refuses such a package before the model is asked, and `molly-core verify` before any command runs ([what a run checks before the model is asked](preflight.md)).
-* Pest reads its plugins from `vendor/pest-plugins.json`. Composer writes this file when `pestphp/pest-plugin` is in `allow-plugins` of `composer.json`. Without it Pest does not know `--ci`, and the task ends in `NOT_RUN`.
+* Pest reads its plugins from `vendor/pest-plugins.json`. If the installed Pest distribution uses this cache and it is unavailable or lacks the hooks for `--ci` and `->only()`, the verifier reports `pest_plugin_cache_unavailable` and `NOT_RUN` before invoking Pest. With the locked dependencies already installed, run `COMPOSER_DISABLE_NETWORK=1 composer --no-interaction pest:dump-plugins` in the trusted checkout (not the candidate). Composer must allow the locked `pestphp/pest-plugin` package. Molly never runs this command for you or disables `--ci`.
 
 ## Gates
 
