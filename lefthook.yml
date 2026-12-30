@@ -103,7 +103,7 @@ pre-push:
       run: |
         set -eu
         changed=$(git diff --name-only origin/main..HEAD)
-        if printf '%s\n' "$changed" | grep -Eq '^(Cargo\.toml|Cargo\.lock)$'; then
+        if printf '%s\n' "$changed" | grep -Eq '^(Cargo\.toml|Cargo\.lock|rust-toolchain\.toml|rust-toolchain)$'; then
           exec cargo clippy --workspace --all-targets -- -D warnings
         fi
         crates=$(printf '%s\n' "$changed" | sed -n 's|^crates/\([^/]*\)/.*|\1|p' | sort -u)
@@ -121,70 +121,73 @@ pre-push:
         fi
         exec cargo clippy "$@" --all-targets -- -D warnings
 
-    # Scoped to changed crates (--lib) plus their changed integration tests.
-    # Full workspace cargo test --locked --workspace runs in hosted GitHub Actions.
+    # Scoped to the crates changed in origin/main..HEAD: plain cargo test -p <crate>,
+    # which runs the lib, bin and integration tests of that crate (molly-core has no lib).
+    # A change to Cargo.toml, Cargo.lock or rust-toolchain.toml runs the full workspace.
+    # Full workspace cargo test --locked --workspace also runs in hosted GitHub Actions.
     # Unsets GIT_* so fixture repos inside tests never touch the pushing worktree,
     # and sets MOLLY_ENV_FILE=/dev/null so the pusher's provider list is ignored.
     - name: cargo test
       run: |
         set -eu
         changed=$(git diff --name-only origin/main..HEAD)
+        if printf '%s\n' "$changed" | grep -Eq '^(Cargo\.toml|Cargo\.lock|rust-toolchain\.toml|rust-toolchain)$'; then
+          echo "cargo test: toolchain or lock file changed; running the full workspace."
+          exec env -u GIT_DIR -u GIT_WORK_TREE -u GIT_INDEX_FILE -u GIT_PREFIX -u GIT_COMMON_DIR -u MOLLY_PROVIDERS MOLLY_ENV_FILE=/dev/null \
+            cargo test --workspace
+        fi
         crates=$(printf '%s\n' "$changed" | sed -n 's|^crates/\([^/]*\)/.*|\1|p' | sort -u)
         if [ -z "$crates" ]; then
           echo "cargo test: no Rust crates changed; skipped (full workspace runs in hosted CI)."
           exit 0
         fi
         for c in $crates; do
-          [ -d "crates/$c" ] || continue
+          [ -f "crates/$c/Cargo.toml" ] || continue
           env -u GIT_DIR -u GIT_WORK_TREE -u GIT_INDEX_FILE -u GIT_PREFIX -u GIT_COMMON_DIR -u MOLLY_PROVIDERS MOLLY_ENV_FILE=/dev/null \
-            cargo test -p "$c" --lib
-          int_tests=$(printf '%s\n' "$changed" | sed -n "s|^crates/$c/tests/\([^/]*\)\.rs$|\1|p" | sort -u)
-          for t in $int_tests; do
-            [ -f "crates/$c/tests/$t.rs" ] || continue
-            env -u GIT_DIR -u GIT_WORK_TREE -u GIT_INDEX_FILE -u GIT_PREFIX -u GIT_COMMON_DIR -u MOLLY_PROVIDERS MOLLY_ENV_FILE=/dev/null \
-              cargo test -p "$c" --test "$t"
-          done
+            cargo test -p "$c"
         done
 
     - name: composer validate
       run: composer validate --strict --no-interaction
 
-    # Changed PHP files only.
+    # Changed PHP files only. Python passes each file as its own argument, so two or
+    # more changed files, and names with spaces, are all checked.
     - name: pint
       run: |
         set -eu
-        changed=$(git diff --name-only --diff-filter=ACMR origin/main..HEAD -- '*.php')
-        if [ -z "$changed" ]; then
-          echo "pint: no PHP files changed; skipped."
-          exit 0
-        fi
-        set --
-        IFS=$(printf '\n')
-        for f in $changed; do
-          [ -f "$f" ] && set -- "$@" "$f"
-        done
-        unset IFS
-        if [ "$#" -eq 0 ]; then
-          echo "pint: no existing PHP files changed; skipped."
-          exit 0
-        fi
-        exec vendor/bin/pint --test --format agent "$@"
+        python3 - <<'PY'
+        import os, subprocess, sys
+        files = subprocess.check_output(["git", "diff", "--name-only", "--diff-filter=ACMR", "origin/main..HEAD", "--", "*.php"], text=True).splitlines()
+        files = [f for f in files if f and os.path.isfile(f)]
+        if not files:
+            print("pint: no PHP files changed; skipped.")
+            sys.exit(0)
+        print(f"pint: checking {len(files)} changed PHP file(s).")
+        sys.exit(subprocess.run(["vendor/bin/pint", "--test", "--format", "agent", *files]).returncode)
+        PY
 
     - name: documentation links
       run: python3 bin/molly-docs-check
 
     # Affected PHP tests only. Full Pest (Unit + Feature) runs in hosted GitHub Actions.
+    # A change to composer.json, composer.lock, phpunit.xml or tests/Pest.php runs the full Pest suite.
     - name: pest (affected tests)
       run: |
         set -eu
-        changed_php=$(git diff --name-only --diff-filter=ACMR origin/main..HEAD -- '*.php')
-        if [ -z "$changed_php" ]; then
-          echo "pest: no PHP files changed; skipped (full suite runs in hosted CI)."
-          exit 0
-        fi
-        tests=$(python3 -c '
+        python3 - <<'PY'
         import os, subprocess, sys
+        env = os.environ.copy()
+        for k in ("GIT_DIR", "GIT_WORK_TREE", "GIT_INDEX_FILE", "GIT_PREFIX", "GIT_COMMON_DIR", "DB_CONNECTION", "DB_DATABASE", "DB_HOST", "DB_PASSWORD", "DB_PORT", "DB_USERNAME", "DB_URL"):
+            env.pop(k, None)
+        pest = ["vendor/bin/pest", "--colors=never", "--fail-on-warning", "--fail-on-risky", "--fail-on-phpunit-warning"]
+        changed = subprocess.check_output(["git", "diff", "--name-only", "origin/main..HEAD"], text=True).splitlines()
+        if any(f in ("composer.json", "composer.lock", "phpunit.xml", "phpunit.xml.dist", "tests/Pest.php", "tests/TestCase.php") for f in changed):
+            print("pest: composer, phpunit or Pest configuration changed; running the full Pest suite.")
+            sys.exit(subprocess.run(pest, env=env).returncode)
         files = subprocess.check_output(["git", "diff", "--name-only", "--diff-filter=ACMR", "origin/main..HEAD", "--", "*.php"], text=True).splitlines()
+        if not files:
+            print("pest: no PHP files changed; skipped (full suite runs in hosted CI).")
+            sys.exit(0)
         found = set()
         for f in files:
             if f.startswith("tests/") and f.endswith("Test.php") and os.path.isfile(f):
@@ -192,21 +195,12 @@ pre-push:
             elif f.startswith("src/") and f.endswith(".php"):
                 rel = f[4:-4]
                 base = os.path.basename(rel)
-                for cand in (f"tests/Unit/{rel}Test.php", f"tests/Unit/{base}Test.php"):
+                for cand in (f"tests/Unit/{rel}Test.php", f"tests/Feature/{rel}Test.php", f"tests/Unit/{base}Test.php", f"tests/Feature/{base}Test.php"):
                     if os.path.isfile(cand):
                         found.add(cand)
-        for t in sorted(found):
-            print(t)
-        ')
-        if [ -n "$tests" ]; then
-          set --
-          IFS=$(printf '\n')
-          for t in $tests; do
-            set -- "$@" "$t"
-          done
-          unset IFS
-          exec env -u GIT_DIR -u GIT_WORK_TREE -u GIT_INDEX_FILE -u GIT_PREFIX -u GIT_COMMON_DIR -u DB_CONNECTION -u DB_DATABASE -u DB_HOST -u DB_PASSWORD -u DB_PORT -u DB_USERNAME -u DB_URL \
-            vendor/bin/pest --colors=never --fail-on-warning --fail-on-risky --fail-on-phpunit-warning "$@"
-        fi
-        exec env -u GIT_DIR -u GIT_WORK_TREE -u GIT_INDEX_FILE -u GIT_PREFIX -u GIT_COMMON_DIR -u DB_CONNECTION -u DB_DATABASE -u DB_HOST -u DB_PASSWORD -u DB_PORT -u DB_USERNAME -u DB_URL \
-          vendor/bin/pest --colors=never --fail-on-warning --fail-on-risky --fail-on-phpunit-warning tests/Unit
+        if found:
+            tests = sorted(found)
+            print(f"pest: running {len(tests)} affected test file(s).")
+            sys.exit(subprocess.run([*pest, *tests], env=env).returncode)
+        sys.exit(subprocess.run([*pest, "tests/Unit"], env=env).returncode)
+        PY

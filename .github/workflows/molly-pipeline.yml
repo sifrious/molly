@@ -51,7 +51,7 @@ jobs:
           cargo test --locked --workspace
 
   php:
-    name: Molly PHP suite
+    name: Molly PHP unit
     if: ${{ !startsWith(github.ref, 'refs/heads/molly-ci/docs/') }}
     runs-on: ubuntu-24.04
     timeout-minutes: 25
@@ -69,7 +69,24 @@ jobs:
         run: |
           composer install --no-interaction --prefer-dist --no-progress --no-scripts
           composer validate --strict --no-interaction
-          vendor/bin/pest --colors=never --fail-on-warning --fail-on-risky --fail-on-phpunit-warning
+          flags=(--colors=never --fail-on-warning --fail-on-risky --fail-on-phpunit-warning)
+          status=0
+          run_pest() {
+            vendor/bin/pest "$@" || status=1
+          }
+          # Each group runs in its own PHP process, and SecretRedactionTest runs alone,
+          # so memory held by earlier tests cannot end the process in the middle of the suite.
+          run_pest "${flags[@]}" tests/Unit
+          for dir in tests/*/; do
+            case "$dir" in
+              tests/Unit/|tests/Feature/|tests/Fixtures/|tests/Gates/|tests/Support/|tests/js/) continue ;;
+            esac
+            run_pest "${flags[@]}" "$dir"
+          done
+          run_pest "${flags[@]}" tests/ArchitectureTest.php
+          run_pest "${flags[@]}" tests/Feature --exclude-filter SecretRedactionTest
+          run_pest "${flags[@]}" tests/Feature/SecretRedactionTest.php
+          exit "$status"
 
   docs:
     name: Molly docs only
