@@ -1,0 +1,27 @@
+{
+  "schema": "molly.json-calls/1",
+  "check": "M05.4",
+  "source": "docs/reference/commands.md",
+  "calls": [
+    {
+      "command": "molly:status",
+      "arguments": [],
+      "keys": ["workspace", "checked_at", "readiness", "tasks.scope", "tasks.running", "tasks.pending", "worker", "graphs", "config"]
+    },
+    {
+      "command": "molly:worker",
+      "arguments": ["status"],
+      "keys": ["state"]
+    },
+    {
+      "command": "molly:settings",
+      "arguments": [],
+      "keys": ["effective"]
+    },
+    {
+      "command": "molly:providers",
+      "arguments": [],
+      "keys": ["limited", "allowed"]
+    }
+  ]
+}
