@@ -26,6 +26,12 @@ enum Stage {
     AwaitingPush {
         sha: String,
     },
+    ReviewHeld {
+        sha: String,
+        verifier_sha256: String,
+        diff_sha256: String,
+        review_sha256: String,
+    },
     AwaitingCi {
         sha: String,
         passed: BTreeSet<String>,
@@ -106,6 +112,15 @@ enum Event {
         attempt: u32,
         repo: String,
         reason: BuildFailure,
+    },
+    ReviewHold {
+        ticket: String,
+        repo: String,
+        attempt: u32,
+        sha: String,
+        verifier_sha256: String,
+        diff_sha256: String,
+        review_sha256: String,
     },
     Pushed {
         ticket: String,
@@ -197,6 +212,40 @@ pub(super) struct Request {
     next_worker: Option<String>,
 }
 
+impl Request {
+    pub(super) fn is_private_review_hold(&self) -> bool {
+        matches!(self.event, Event::ReviewHold { .. })
+    }
+
+    pub(super) fn private_review_hold(hold: ReviewHoldReceipt) -> Self {
+        Self {
+            event: Event::ReviewHold {
+                ticket: hold.ticket,
+                repo: hold.repo,
+                attempt: hold.attempt,
+                sha: hold.sha,
+                verifier_sha256: hold.verifier_sha256,
+                diff_sha256: hold.diff_sha256,
+                review_sha256: hold.review_sha256,
+            },
+            next_worker: None,
+        }
+    }
+}
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+pub(super) struct ReviewHoldReceipt {
+    pub(super) schema: String,
+    ticket: String,
+    repo: String,
+    attempt: u32,
+    sha: String,
+    verifier_sha256: String,
+    diff_sha256: String,
+    review_sha256: String,
+}
+
 #[derive(Debug, Serialize)]
 pub(super) struct Outcome {
     pub(super) changed: bool,
@@ -271,6 +320,7 @@ fn can_claim(tasks: &[Ticket], index: usize) -> bool {
                     pending.stage,
                     Stage::Building { .. }
                         | Stage::AwaitingPush { .. }
+                        | Stage::ReviewHeld { .. }
                         | Stage::AwaitingCi { .. }
                         | Stage::NeedsBuildRework { .. }
                         | Stage::NeedsRework { .. }
@@ -530,6 +580,36 @@ fn transition(tasks: &mut Vec<Ticket>, event: &Event) -> Result<bool> {
             };
             Ok(true)
         }
+        Event::ReviewHold {
+            ticket,
+            repo,
+            attempt,
+            sha,
+            verifier_sha256,
+            diff_sha256,
+            review_sha256,
+        } => {
+            validate_build(repo, sha)?;
+            validate_digest(verifier_sha256)?;
+            validate_digest(diff_sha256)?;
+            validate_digest(review_sha256)?;
+            let Some(task) = tasks.iter_mut().find(|t| t.spec.ticket == *ticket) else {
+                return Ok(false);
+            };
+            if task.attempt != *attempt
+                || task.spec.repo != *repo
+                || !matches!(&task.stage, Stage::AwaitingPush { sha: current } if current == sha)
+            {
+                return Ok(false);
+            }
+            task.stage = Stage::ReviewHeld {
+                sha: sha.clone(),
+                verifier_sha256: verifier_sha256.clone(),
+                diff_sha256: diff_sha256.clone(),
+                review_sha256: review_sha256.clone(),
+            };
+            Ok(true)
+        }
         Event::Pushed {
             ticket,
             attempt,
@@ -752,6 +832,9 @@ fn transition(tasks: &mut Vec<Ticket>, event: &Event) -> Result<bool> {
 
 /// Pure transition: state is an owned value, and no outside state is modified.
 pub(super) fn step(mut tasks: Vec<Ticket>, request: &Request) -> Result<(Vec<Ticket>, Outcome)> {
+    if request.is_private_review_hold() && request.next_worker.is_some() {
+        return Err("private review hold cannot delegate work".into());
+    }
     let (changed, claimed) = match &request.event {
         Event::Claim { worker } => {
             // Same identity can recover the already committed lease after losing the response.
