@@ -93,6 +93,18 @@ evidence/
 
 Set `counts` to `null` only when the check ran no tests. Set `intervention` to a sentence when a person had to step in; the gate reports it but does not reject it. Write `timestamp` after the check finishes, and compute every `sha256` after the file is final.
 
+## Check the commands reference
+
+`bin/molly-help-matrix` runs check `M01.1`. In the consumer application that holds the installed candidate, run:
+
+```bash
+php /path/to/molly/bin/molly-help-matrix --out ~/molly-acceptance/evidence/M01.1/help-matrix.json
+```
+
+The script reads every `molly:` and `clever:` name in [`docs/reference/commands.md`](../reference/commands.md), reads `php artisan list --format=json`, and runs `php artisan <command> --help` for each name in either list. `help-matrix.json` has one row per command with `documented`, `registered`, and `help_exit_code`, plus `documented_not_registered` and `registered_not_documented`. A failed `--help` row also carries `error`, the command's stderr.
+
+The script exits `0` when both lists are equal and every `--help` exited `0`, `1` when they are not, and `2` when it cannot read the artisan file, the reference, or the command list. `--artisan <file>` names another artisan file and `--reference <file>` another reference. The script checks that `--help` exits `0`. It does not compare the options a command accepts with the options the reference lists.
+
 ## Declare skipped tests
 
 A record may skip a test only when the manifest declared that skip before the run. Each key in `manifest.not_applicable` names the subcases it applies to in `applies_to` and the tests it excuses in `tests`, written as `tests/Feature/SandboxIsolationTest.php: lets the writer change only the allowed file`. A key whose skip is allowed only on some hosts also carries a `when` condition:
@@ -199,7 +211,7 @@ On a machine that is not a Mac, both permissions are `unsupported`. That is a pr
 
 ## Tests
 
-`tests/Acceptance/AcceptanceGateTest.php` builds a complete, passing evidence set for every subcase in the frozen manifest, then breaks one thing per test and checks that the gate rejects it with the expected code. Each negative control restores the evidence and checks that the gate accepts it again. `tests/Acceptance/CandidateBuildTest.php` builds a throwaway repository twice, once under a different umask, and compares the sha256 values.
+`tests/Acceptance/AcceptanceGateTest.php` builds a complete, passing evidence set for every subcase in the frozen manifest, then breaks one thing per test and checks that the gate rejects it with the expected code. Each negative control restores the evidence and checks that the gate accepts it again. `tests/Acceptance/CandidateBuildTest.php` builds a throwaway repository twice, once under a different umask, and compares the sha256 values. `tests/Acceptance/HelpMatrixTest.php` runs `bin/molly-help-matrix` against a stub artisan file for each exit code, and against this package's own commands.
 
 ```bash
 vendor/bin/pest tests/Acceptance
