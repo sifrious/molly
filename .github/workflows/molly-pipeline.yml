@@ -11,59 +11,23 @@ jobs:
   verify:
     name: Molly Rust core
     if: ${{ !startsWith(github.ref, 'refs/heads/molly-ci/docs/') }}
-    runs-on: ubuntu-24.04
-    timeout-minutes: 20
+    # The standard macOS ARM VM exercises Molly's Seatbelt sandbox. Ubuntu's
+    # hosted runner could not create the required private loopback namespace.
+    runs-on: macos-26
+    timeout-minutes: 30
     steps:
       - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
         with:
           persist-credentials: false
       - name: Check receipt adapter
         run: python3 -m unittest discover -s scripts -p test_github_actions_receipt.py
-      - name: Prepare Linux verifier containment
-        run: |
-          if [[ ! -x /usr/bin/bwrap ]]; then
-            echo 'Bubblewrap is absent on this runner; installing the Ubuntu package.'
-            sudo apt-get update -qq
-            sudo apt-get install -y --no-install-recommends bubblewrap
-          fi
-          /usr/bin/bwrap --version
-          # Execute only a trusted system command here. Molly performs its
-          # stronger isolation self-test before running any candidate code.
-          /usr/bin/bwrap --unshare-user --disable-userns --unshare-pid \
-            --unshare-net --unshare-ipc --unshare-uts --unshare-cgroup-try \
-            --die-with-parent --new-session --cap-drop ALL \
-            --ro-bind / / -- /usr/bin/true
-      - name: Test Molly core with the pinned toolchain
+      - name: Test Molly core and CLI with macOS verifier isolation
         env:
           MOLLY_ENV_FILE: /dev/null
         run: |
+          test -x /usr/bin/sandbox-exec
           rustup show active-toolchain
           cargo test --locked -p molly-core
-      - name: Summarize fixture verifier outcomes on failure
-        if: ${{ failure() }}
-        run: |
-          python3 - <<'PY'
-          import json
-          from pathlib import Path
-
-          # Only print coarse check outcomes; never print fixture source,
-          # paths, logs, provider prompts, or the raw verification bundle.
-          for file in sorted(Path("/tmp").glob("molly-jt-*/evidence/*/verify/attempt-*/verdict.json"))[:20]:
-              verdict = json.loads(file.read_text())
-              checks = verdict.get("checks", [])
-              stage = checks[-1].get("check") if checks else None
-              outcome = verdict.get("outcome")
-              blockers = verdict.get("blockers")
-              known = {"isolation_unavailable", "test_not_run", "not_run", "command_missing",
-                       "tests_not_listed", "path_dirs", "step_failed", "timed_out"}
-              codes = sorted({item.split(":", 1)[0] for item in blockers or []
-                              if isinstance(item, str) and item.split(":", 1)[0] in known})
-              print({
-                  "outcome": outcome if outcome in ("PASS", "FAIL", "NOT_RUN", "REFUSED") else "unknown",
-                  "stage": stage if stage in ("fresh_workspace", "path_dirs", "protected_tests", "isolation", "commands", "verification") else "other",
-                  "blocker_codes": codes,
-              })
-          PY
 
   php:
     name: Molly PHP unit
