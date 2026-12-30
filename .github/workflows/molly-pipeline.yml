@@ -1,0 +1,24 @@
+name: Molly pipeline
+on:
+  push:
+    branches:
+      - 'molly-ci/**'
+
+permissions:
+  contents: read
+
+jobs:
+  verify:
+    name: Pipeline verification
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          persist-credentials: false
+      - name: Check receipt adapter
+        run: python3 -m unittest discover -s scripts -p test_github_actions_receipt.py
+      - name: Test Molly core with the pinned toolchain
+        run: |
+          rustup show active-toolchain
+          cargo test --locked -p molly-core
