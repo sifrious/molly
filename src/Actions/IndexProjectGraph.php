@@ -12,7 +12,7 @@ use Sifrious\Molly\Workspace;
 
 class IndexProjectGraph
 {
-    public function __construct(private Graph $graph) {}
+    public function __construct(private Graph $graph, private InspectTask $inspect) {}
 
     /** @return array<string, mixed> */
     public function handle(string $workspace): array
@@ -20,6 +20,7 @@ class IndexProjectGraph
         $root = (new Workspace($workspace))->path;
         $version = $this->version($root);
         $tasks = Task::where('workspace', $root)->with('runs')->get();
+        $pullRequests = $this->inspect->pullRequestsOf($tasks);
         $source = new GraphSource(
             'project',
             $version,
@@ -66,8 +67,8 @@ class IndexProjectGraph
                 ]);
                 $this->edge($edges, 'implements', $taskNode, $issueNode, $source);
             }
-            $linked = $task->source['linked_pr'] ?? null;
-            if (is_array($linked) && is_string($linked['url'] ?? null)) {
+            $linked = $pullRequests[$task->id];
+            if ($linked !== null && preg_match('~\Ahttps://github\.com/([^/]+/[^/]+)/pull/[1-9][0-9]*\z~D', $linked['url'], $match) === 1) {
                 $approvalNode = $this->node($nodes, 'approval', $task->id.':pull_request', 'Recorded pull request', $source, [
                     'url' => $linked['url'],
                     'merge_sha' => $linked['merge_sha'] ?? null,
@@ -75,7 +76,7 @@ class IndexProjectGraph
                 $this->edge($edges, 'approved_by', $taskNode, $approvalNode, $source);
                 $prNode = $this->node($nodes, 'pull_request', $linked['url'], $linked['url'], $source, [
                     'number' => $linked['number'] ?? null,
-                    'repository' => $linked['repository'] ?? null,
+                    'repository' => $match[1],
                     'merge_sha' => $linked['merge_sha'] ?? null,
                 ]);
                 $this->edge($edges, 'produced', $taskNode, $prNode, $source);

@@ -21,7 +21,15 @@ class ReadDisplayStatus
 
     public function handle(Task $task): DisplayStatus
     {
-        return $this->ofTasks(collect([$task]))[$task->id];
+        return $this->withLifecycle($task)['status'];
+    }
+
+    /** @return array{status: DisplayStatus, lifecycle: LifecycleLog} */
+    public function withLifecycle(Task $task): array
+    {
+        $log = $this->logs(collect([$task]))[$task->id];
+
+        return ['status' => $this->status($task, $log), 'lifecycle' => $log];
     }
 
     /**
@@ -30,23 +38,47 @@ class ReadDisplayStatus
      */
     public function ofTasks(Collection $tasks): array
     {
-        $logs = [];
-        foreach ($tasks as $task) {
-            $logs[(string) $task->id] = new LifecycleLog;
-        }
-
-        if ($tasks->isNotEmpty()) {
-            foreach (LifecycleEventRow::whereIn('task_id', $tasks->pluck('id')->all())->orderBy('sequence')->get() as $row) {
-                $logs[(string) $row->task_id]->record($row->event());
-            }
-        }
-
+        $logs = $this->logs($tasks);
         $statuses = [];
         foreach ($tasks as $task) {
             $statuses[(string) $task->id] = $this->status($task, $logs[(string) $task->id]);
         }
 
         return $statuses;
+    }
+
+    /**
+     * @param  Collection<int, Task>  $tasks
+     * @return array<string, LifecycleLog>
+     */
+    public function pullRequestLifecycles(Collection $tasks): array
+    {
+        return $this->logs($tasks, [LifecycleEventType::PullRequestOpened->value, LifecycleEventType::Merged->value]);
+    }
+
+    /**
+     * @param  Collection<int, Task>  $tasks
+     * @param  list<string>  $types
+     * @return array<string, LifecycleLog>
+     */
+    private function logs(Collection $tasks, array $types = []): array
+    {
+        $logs = [];
+        foreach ($tasks as $task) {
+            $logs[(string) $task->id] = new LifecycleLog;
+        }
+
+        if ($tasks->isNotEmpty()) {
+            $rows = LifecycleEventRow::whereIn('task_id', $tasks->pluck('id')->all())
+                ->when($types !== [], fn ($query) => $query->whereIn('type', $types))
+                ->orderBy('sequence')
+                ->get();
+            foreach ($rows as $row) {
+                $logs[(string) $row->task_id]->record($row->event());
+            }
+        }
+
+        return $logs;
     }
 
     private function status(Task $task, LifecycleLog $log): DisplayStatus

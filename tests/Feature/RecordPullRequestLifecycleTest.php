@@ -219,3 +219,50 @@ it('shows a recorded pull request and merge in the journals the next time a pers
         );
     }
 });
+
+it('exports current recorded PR metadata in both journals when task source disagrees', function () {
+    $task = approvedTask($this->workspace, ['repository' => 'sifrious/molly', 'issue_url' => 'https://github.com/sifrious/molly/issues/42']);
+    app(RecordPullRequestOpened::class)->handle($task->id, true, $this->prUrl);
+    app(RecordMerged::class)->handle($task->id, true, $this->mergeSha);
+    $stale = ['url' => 'https://github.com/sifrious/molly/pull/11', 'number' => 11, 'merge_sha' => str_repeat('b', 40)];
+    $task->changeSource(fn (array $source): array => [...$source, 'linked_pr' => $stale]);
+
+    expect(Artisan::call('molly:journal', ['task' => $task->id, '--project' => true, '--json' => true]))->toBe(0);
+    $written = json_decode(Artisan::output(), true, flags: JSON_THROW_ON_ERROR);
+    $observed = [];
+    foreach (['path', 'journal_path'] as $file) {
+        $journal = strip_tags(Str::markdown(File::get($written[$file])));
+        $observed[$file] = str_contains($journal, 'Recorded pull request: '.$this->prUrl)
+            && str_contains($journal, 'Recorded merge SHA: '.$this->mergeSha)
+            && ! str_contains($journal, 'Recorded pull request: '.$stale['url'])
+            && ! str_contains($journal, 'Recorded merge SHA: '.$stale['merge_sha']);
+        expect($journal)->toContain(
+            'GitHub issue: https://github.com/sifrious/molly/issues/42',
+            'Lifecycle: merged '.$this->prUrl.' '.$this->mergeSha,
+        );
+    }
+
+    expect($observed)->toBe(['path' => true, 'journal_path' => true], 'Both journal summaries must show the canonical recorded PR and merge.')
+        ->and($task->fresh()->source['linked_pr'])->toBe($stale);
+});
+
+it('keeps legacy-only journal links without a recorded PR event', function () {
+    $task = Task::create([
+        'prompt' => 'Summarize legacy evidence.',
+        'workspace' => realpath($this->workspace),
+        'paths' => [],
+        'test_path' => 'tests/GreetingTest.php',
+        'source' => [
+            'issue_url' => 'https://github.com/sifrious/molly/issues/42',
+            'linked_pr' => ['url' => $this->prUrl, 'number' => 12, 'merge_sha' => $this->mergeSha],
+        ],
+    ]);
+
+    expect(Artisan::call('molly:journal', ['task' => $task->id, '--project' => true, '--json' => true]))->toBe(0);
+    $written = json_decode(Artisan::output(), true, flags: JSON_THROW_ON_ERROR);
+    foreach (['path', 'journal_path'] as $file) {
+        $journal = strip_tags(Str::markdown(File::get($written[$file])));
+        expect($journal)->toContain('Recorded pull request: '.$this->prUrl, 'Recorded merge SHA: '.$this->mergeSha)
+            ->not->toContain('Lifecycle: pull_request_opened', 'Lifecycle: merged');
+    }
+});

@@ -1,5 +1,6 @@
 <?php
 
+use Illuminate\Support\Facades\Artisan;
 use Illuminate\Support\Facades\File;
 use Sifrious\Molly\Actions\InspectTask;
 use Sifrious\Molly\Contracts\LifecycleEventType;
@@ -48,4 +49,40 @@ it('shows a task whose workspace is gone', function (): void {
     File::deleteDirectory($this->workspace);
 
     expect(app(InspectTask::class)->handle($task)['display_status'])->toBe('failed');
+});
+
+it('shows current database pull request evidence when the older task source disagrees', function (): void {
+    $legacy = ['url' => 'https://github.com/example/repo/pull/11', 'number' => 11, 'merge_sha' => str_repeat('a', 40)];
+    $canonical = ['url' => 'https://github.com/example/repo/pull/12', 'number' => 12, 'merge_sha' => str_repeat('b', 40)];
+    $task = savedTask($this->workspace, ['source' => ['linked_pr' => $legacy]]);
+    saveLifecycleRow($task, LifecycleEventType::PullRequestOpened, ['url' => $canonical['url'], 'number' => 12, 'opened' => false]);
+    saveLifecycleRow($task, LifecycleEventType::Merged, ['url' => $canonical['url'], 'sha' => $canonical['merge_sha'], 'merged' => false]);
+
+    $inspection = app(InspectTask::class)->handle($task);
+    expect($inspection['display_status'])->toBe('merged')
+        ->and($inspection['linked_pr'])->toBe($canonical, 'The link and SHA should come from the same database history as the status.');
+
+    expect(Artisan::call('molly:task', ['task' => $task->id, '--json' => true]))->toBe(0);
+    $payload = json_decode(Artisan::output(), true, flags: JSON_THROW_ON_ERROR);
+    expect($payload['linked_pr'])->toBe($canonical)
+        ->and($task->fresh()->source['linked_pr'])->toBe($legacy);
+});
+
+it('does not associate a merge with the wrong current pull request', function (): void {
+    $old = 'https://github.com/example/repo/pull/11';
+    $current = 'https://github.com/example/repo/pull/12';
+    $task = savedTask($this->workspace);
+    saveLifecycleRow($task, LifecycleEventType::PullRequestOpened, ['url' => $old, 'number' => 11]);
+    saveLifecycleRow($task, LifecycleEventType::Merged, ['url' => $old, 'sha' => str_repeat('a', 40)]);
+    saveLifecycleRow($task, LifecycleEventType::PullRequestOpened, ['url' => $current, 'number' => 12]);
+    saveLifecycleRow($task, LifecycleEventType::Merged, ['url' => $old, 'sha' => str_repeat('b', 40)]);
+
+    expect(app(InspectTask::class)->handle($task)['linked_pr'])->toBe([
+        'url' => $current,
+        'number' => 12,
+        'merge_sha' => null,
+    ]);
+
+    saveLifecycleRow($task, LifecycleEventType::Merged, ['url' => $current, 'sha' => str_repeat('c', 40)]);
+    expect(app(InspectTask::class)->handle($task)['linked_pr']['merge_sha'])->toBe(str_repeat('c', 40));
 });
