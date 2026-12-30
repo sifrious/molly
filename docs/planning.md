@@ -59,7 +59,7 @@ Creating, saving, or viewing a plan stays local. Those actions never ask Jev. To
 
 When a request is allowed, Molly gives Laravel AI the saved description, answers, and guide version, plus IDs and short excerpts from up to five bundled sources selected for that plan. Each excerpt is limited to 3,000 bytes. Molly masks recognized secrets and refuses evidence over 32,768 bytes in its encoded form. The typed Choice question asks for one `focus`: `outcome`, `state`, `laravel`, `boundaries`, or `verification`. It doesn't ask the provider to fill in an answer.
 
-The plan stores the result's status and reason, focus, confidence and choice probabilities when available, provider and any reported model, evaluation time, and the answers used. An evaluated result also records the suggested question and its source references. If you edit an answer, the previous suggestion becomes stale. Advice does not answer a question for you, determine the next required step. It does not start any tasks. When Jev cannot make a usable suggestion, your saved answers and the normal review steps still apply.
+The plan stores the result's status and reason, focus, confidence and choice probabilities when available, provider and any reported model, evaluation time, and the answers used. An evaluated result also records the suggested question and its source references. If you edit an answer, the previous suggestion becomes stale. Advice does not answer a question or change the required next step. It does not start a task. When Jev cannot make a usable suggestion, your saved answers and the normal review steps still apply.
 
 ## Next
 
