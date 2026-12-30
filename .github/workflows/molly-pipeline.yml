@@ -28,6 +28,7 @@ jobs:
           test -x /usr/bin/sandbox-exec
           rustup show active-toolchain
           cargo test --locked -p molly-core
+          cargo test --locked --lib -p molly-run -p molly-knowledge -p molly-provider
 
   php:
     name: Molly PHP unit
