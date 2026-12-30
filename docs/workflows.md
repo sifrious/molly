@@ -67,7 +67,7 @@ The web Start button queues. It is not `molly:start`, which runs in the terminal
 | `molly:knowledge:index` | Command only | `IndexLaravelKnowledge::handle()`, `IndexNativePhpKnowledge::handle()`, or `IndexTarpitKnowledge::handle()` | Builds one namespace. A later query refuses `GRAPH_STALE` when the graph was built for another package version. |
 | `molly:knowledge:query` | Command only | `QueryKnowledgeGraph::handle()` | Read. Depth 0 to 3, limit 1 to 40. Freshness is on the result. |
 | `molly:knowledge:pack` | Command only | `CollectRunKnowledge::handle()` | Read-only preview of the context a run would receive. |
-| `molly:graphs-retry` | Command only | `RetryProjectKnowledgeGraphUnit::handle()` | `UNIT_UNKNOWN` lists the valid units and changes nothing. Manifest freshness status is `fresh`, `stale`, `missing`, or `invalid`. |
+| `molly:graphs-retry` | Command only | `RetryProjectKnowledgeGraphUnit::handle()` | `UNIT_UNKNOWN` lists the valid units and changes nothing. Per-unit manifest freshness remains `fresh`, `stale`, `missing`, or `invalid`; aggregate PHP status also distinguishes [partial builds](knowledge-graph.md#stale-graphs). |
 | `molly:decide` | Command only | `RecordProjectDecision::handle()` | Writes `docs/decisions/YYYY-MM-DD-title.md`. The same title and body on the same day is unchanged. A different body throws `DECISION_EXISTS`. |
 | `molly:journal` | The task page shows the path of `.molly/JOURNAL.md` when the file exists, and the command to run. It does not write the file. | `ExportTaskJournal` | `--project` prints `written` or `unavailable`. Nothing is saved on the task, and no other command writes the project journal. |
 

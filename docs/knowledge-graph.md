@@ -80,10 +80,11 @@ Unit IDs are in `.molly/graphs/manifest.json`. Exact package versions are cached
 
 | Field | Meaning |
 | --- | --- |
-| `status` | `fresh`, `stale`, `missing` (no bootstrap recorded), or `invalid` (the manifest could not be read). |
-| `stale` | `true` or `false`; `null` when `status` is `missing` or `invalid`. |
+| `status` | `fresh`, `stale`, `missing` (no ready graph recorded), or `invalid` (the manifest could not be read). The aggregate PHP status also reports `partial` when ready units match the checkout but one or more units failed to build. |
+| `stale` | `true` or `false`; `null` when `status` is `missing`, `invalid`, or `partial`. |
 | `reasons` | Any of `revision_changed`, `revision_unrecorded` (built before Molly recorded revisions), `lock_changed`, and `version_changed`. |
 | `units` | Each checked unit with its reasons, what it recorded, and the package version `composer.lock` has now. |
+| `failed_units` | In aggregate PHP status, the identifiers of recorded failed units, when present. With no ready units the status remains `missing`; a proven stale ready unit still makes it `stale`. Query results for an individual unit are unchanged. |
 | `fix` | The command that rebuilds the graphs. |
 
 A new commit or a changed `composer.lock` only marks the answer as stale. A changed exact package version is different: the framework source behind the graph is no longer what the project runs, so `molly:knowledge:query` refuses with `GRAPH_STALE`, names both versions, and exits 1. Run `php artisan molly:graphs-bootstrap` to rebuild. `molly:project:index` rebuilds the project graph without updating the manifest, so the stale report clears after the next bootstrap.
