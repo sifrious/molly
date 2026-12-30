@@ -1,12 +1,15 @@
 <?php
 
 use Illuminate\Support\Facades\Artisan;
+use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\File;
 use Illuminate\Support\Str;
 use Sifrious\Molly\Actions\CreateTask;
 use Sifrious\Molly\Actions\IndexProjectGraph;
 use Sifrious\Molly\Actions\InspectProjectGraph;
 use Sifrious\Molly\Actions\QueryProjectGraph;
+use Sifrious\Molly\Actions\RecordLifecycleEvent;
+use Sifrious\Molly\Contracts\LifecycleEventType;
 use Sifrious\Molly\Knowledge\Graph;
 use Sifrious\Molly\Knowledge\GraphNode;
 use Sifrious\Molly\Knowledge\GraphSchema;
@@ -218,3 +221,50 @@ it('matches the golden project graph and its key relationships', function () {
     GraphGolden::assertEdges($graph, 'run:<run>', 'changes', ['file:app/Greeting.php', 'file:app/Removed.php']);
     GraphGolden::assertMatchesFile($graph, 'project');
 })->group('graph-golden');
+
+it('indexes the current database pull request rather than the stale source duplicate', function (): void {
+    $old = 'https://github.com/example/repo/pull/11';
+    $current = 'https://github.com/example/repo/pull/12';
+    $otherLink = 'https://github.com/example/repo/pull/99';
+    $sha = str_repeat('b', 40);
+    $legacy = ['url' => $old, 'number' => 11, 'merge_sha' => str_repeat('a', 40)];
+    $this->task->changeSource(fn (array $source): array => [...$source, 'repository' => 'example/repo', 'linked_pr' => $legacy]);
+    $events = app(RecordLifecycleEvent::class);
+    $events->handle($this->task->workspace, LifecycleEventType::PullRequestOpened, $this->task->id, payload: ['url' => $current, 'number' => 12]);
+    $events->handle($this->task->workspace, LifecycleEventType::Merged, $this->task->id, payload: ['url' => $current, 'sha' => $sha]);
+    $other = app(CreateTask::class)->handle('A different change.', $this->workspace, ['app/Greeting.php'], 'tests/GreetingTest.php');
+    $events->handle($other->workspace, LifecycleEventType::PullRequestOpened, $other->id, payload: ['url' => $otherLink, 'number' => 99]);
+
+    DB::flushQueryLog();
+    DB::enableQueryLog();
+    try {
+        $indexed = Artisan::call('molly:project:index', ['--workspace' => $this->workspace, '--json' => true]);
+        $queries = array_values(array_filter(DB::getQueryLog(), fn (array $query): bool => str_contains($query['query'], 'molly_lifecycle_events')));
+    } finally {
+        DB::disableQueryLog();
+    }
+
+    expect($indexed)->toBe(0)
+        ->and(Artisan::call('molly:project:query', ['concept' => $this->task->id, '--workspace' => $this->workspace, '--json' => true]))->toBe(0);
+    $result = json_decode(Artisan::output(), true, flags: JSON_THROW_ON_ERROR);
+    $nodes = collect($result['nodes'])->keyBy('key');
+    expect($nodes->has($current))->toBeTrue('The freshly indexed graph must point to the current database PR instead of the stale source copy.')
+        ->and($nodes->has($old))->toBeFalse()
+        ->and($nodes->has($legacy['merge_sha']))->toBeFalse()
+        ->and($nodes[$current]['metadata'])->toBe(['number' => 12, 'repository' => 'example/repo', 'merge_sha' => $sha])
+        ->and($nodes[$sha]['type'])->toBe('commit')
+        ->and($nodes[$nodes[$this->task->id]['key'].':pull_request']['type'])->toBe('approval')
+        ->and($queries)->toHaveCount(1)
+        ->and($queries[0]['bindings'])->toContain($this->task->id, $other->id, 'pull_request_opened', 'merged')
+        ->and($this->task->fresh()->source['linked_pr'])->toBe($legacy);
+
+    $edges = collect($result['edges'])->map(fn (array $edge): array => [$edge['from'], $edge['relation'], $edge['to']]);
+    $taskId = $nodes[$this->task->id]['id'];
+    $prId = $nodes[$current]['id'];
+    expect($edges->all())->toContain(
+        [$taskId, 'produced', $prId],
+        [$prId, 'produced', $nodes[$sha]['id']],
+        [$taskId, 'approved_by', $nodes[$this->task->id.':pull_request']['id']],
+    );
+    expect($edges->filter(fn (array $edge): bool => $edge[0] === $taskId && $edge[1] === 'produced' && $edge[2] === ($nodes[$otherLink]['id'] ?? null)))->toBeEmpty();
+});

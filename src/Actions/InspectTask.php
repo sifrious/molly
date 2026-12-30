@@ -2,6 +2,7 @@
 
 namespace Sifrious\Molly\Actions;
 
+use Illuminate\Support\Collection;
 use Sifrious\Molly\Contracts\LifecycleEventType;
 use Sifrious\Molly\Contracts\LifecycleLog;
 use Sifrious\Molly\Models\Task;
@@ -28,6 +29,21 @@ class InspectTask
             'linked_pr' => $this->recordedPullRequest($task, $snapshot['lifecycle']),
             'issue_url' => $this->httpsUrl($task->source['issue_url'] ?? null),
         ];
+    }
+
+    /**
+     * @param  Collection<int, Task>  $tasks
+     * @return array<string, array{url: string, number: int|null, merge_sha: string|null}|null>
+     */
+    public function pullRequestsOf(Collection $tasks): array
+    {
+        $logs = $this->status->pullRequestLifecycles($tasks);
+        $links = [];
+        foreach ($tasks as $task) {
+            $links[$task->id] = $this->recordedPullRequest($task, $logs[$task->id]);
+        }
+
+        return $links;
     }
 
     /** @return array{url: string, number: int|null, merge_sha: string|null}|null */

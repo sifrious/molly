@@ -11,6 +11,7 @@ on:
       - fix/mme-9811-symfony-json-stdout
       - fix/mme-9797-inspected-pr-history
       - fix/mme-9797-journal-pr-history
+      - fix/mme-9797-project-graph-pr-history
 
 permissions:
   contents: read
@@ -72,5 +73,9 @@ jobs:
               vendor/bin/pest --colors=never --fail-on-warning --fail-on-risky --fail-on-phpunit-warning \
                 tests/Feature/RecordPullRequestLifecycleTest.php tests/Feature/TaskJournalTest.php \
                 tests/Feature/JournalLifecycleTest.php ;;
+            fix/mme-9797-project-graph-pr-history)
+              vendor/bin/pest --colors=never --fail-on-warning --fail-on-risky --fail-on-phpunit-warning \
+                tests/Feature/ProjectGraphTest.php tests/Feature/ReadDisplayStatusTest.php \
+                tests/Feature/InspectTaskTest.php tests/Feature/RecordPullRequestLifecycleTest.php ;;
             *) exit 2 ;;
           esac
