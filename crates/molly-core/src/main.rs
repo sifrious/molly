@@ -48,7 +48,7 @@ const USAGE: &str = "Usage:
                     [--state <dir>] [--origin <dir>]
   molly-core run --task <task.json> --workflow <workflow.yaml> --evidence <dir> [--ollama <url>]
                  [--run-id <id>] [--state <dir>] [--lease-ttl-ms <ms>] [--consent <consent.json>]
-                 [--knowledge <sqlite>] [--workspace-id <id>] [--loop <loop.json>]
+                 [--knowledge <sqlite>] [--workspace-id <id>] [--loop <loop.json>] [--private-preflight true]
                  [--tracker linear --tracker-issue <KEY> [--tracker-url <url>] [--tracker-token-env <VAR>]]
                                                    Same --run-id resumes a killed run or replays a finished one.
                                                    The knowledge store is --knowledge, else MOLLY_KNOWLEDGE_STORE
@@ -669,6 +669,7 @@ fn run_task(args: &[&str]) -> Result<(String, u8), Failure> {
             "--handoff",
             "--routing",
             "--loop",
+            "--private-preflight",
             "--knowledge",
             "--workspace-id",
         ],
@@ -730,6 +731,22 @@ fn run_task(args: &[&str]) -> Result<(String, u8), Failure> {
         if let Some(document) = refusal {
             return Ok((document.to_string(), molly_run::loop_gate::REFUSED_EXIT));
         }
+    }
+    if let Some(value) = optional("--private-preflight") {
+        if value != "true"
+            || !loop_gate
+                .as_ref()
+                .is_some_and(molly_run::loop_gate::LoopGate::has_private_protocol)
+        {
+            return Err(Failure::Usage(
+                "--private-preflight true requires --loop with a private protocol.".into(),
+            ));
+        }
+        return Ok((serde_json::json!({
+            "status": "private_protocol_ready",
+            "model_requests": 0,
+            "scope": "private sequence, writer input, and loop test locks; no execution preflight"
+        }).to_string(), 0));
     }
     // The human gate (R5): a run from a hand-off starts only when the hand-off's task is the task
     // file and its test lock is a person's decision in the decisions log. A refusal is the
