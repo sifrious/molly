@@ -30,7 +30,9 @@ class MollyAdviceCommand extends Command
                     ['Recommended action', ucfirst($advice['next_action'])],
                     ['Retry allowed', $advice['retry_allowed'] ? 'Yes' : 'No'],
                     ['Attempts used', $advice['observed']['attempt_count'].' / '.($advice['observed']['max_attempts'] ?? 'Invalid limit')],
-                    ['Jev', ucfirst(str_replace('_', ' ', $advice['provider']['status']))],
+                    ['Provider', $advice['provider']['name']],
+                    ['Provider status', ucfirst(str_replace('_', ' ', $advice['provider']['status']))],
+                    ['Provider reason', ucfirst(str_replace('_', ' ', $advice['provider']['reason']))],
                 ]);
                 if ($advice['confidence'] !== null) {
                     note('Jev confidence: '.$advice['confidence'].'. Required threshold: '.($advice['provider']['threshold'] ?? 'Not configured').'.');
