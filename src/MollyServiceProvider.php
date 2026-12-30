@@ -133,7 +133,7 @@ class MollyServiceProvider extends ServiceProvider
         $this->bootMcp();
         $this->bootPackageResources();
         $this->bootLivewire();
-        $this->bootConsole();
+        $this->bootConsoleCommands();
     }
 
     private function bootMcp(): void
@@ -158,7 +158,7 @@ class MollyServiceProvider extends ServiceProvider
         }
     }
 
-    private function bootConsole(): void
+    private function bootConsoleCommands(): void
     {
         if (! $this->app->runningInConsole()) {
             return;
