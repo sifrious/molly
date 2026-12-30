@@ -1,30 +1,30 @@
 # Compatibility
 
-What Molly needs from the application, and which combinations the release tests cover.
+What the application needs to install Molly, and what the release candidate tests verified.
 
 ## The application
 
-| Requirement | Supported |
+| Requirement | Declared requirement |
 | --- | --- |
-| PHP | 8.3, 8.4, 8.5 |
-| Laravel | 12, 13 |
+| PHP | Composer requires `^8.3`. PHP 8.3 was not tested in RC19. |
+| Laravel | Composer allows Laravel 12 and 13. The release evidence below distinguishes installing the package from passing its suite. |
 | PHP extensions | DOM, PDO, PDO SQLite |
 | Database | Any working Laravel connection |
 | Git | Required. The application must be in a Git repository with at least one commit, either at the repository root or in a subdirectory. Molly records the revision each run started from and never runs `git init` or commits for you. |
 | Pest | Pest 4 with `pest-plugin-laravel` 4 is tested. Pest 5 is accepted by doctor but not yet part of release testing. |
 | Paths | The application, workspace, and `MOLLY_HOME` paths may contain spaces, quotes, and non-ASCII characters. |
 
-## What the release tests cover
+## RC19 release evidence
 
-| Check | Coverage |
+These checks ran manually on macOS 27.0.1 (Apple silicon) for candidate 0.2.0-RC19 (`c520f649`), not in GitHub Actions.
+
+| Check | Observed result |
 | --- | --- |
-| Package test suite | PHP 8.3, 8.4, and 8.5 on the locked dependencies, plus the lowest and highest dependency sets Composer will resolve |
-| Fresh application install | New Laravel 12 and 13 applications: install, publish config, migrate, create and read a task, index Laravel knowledge, confirm `--no-dev` leaves Molly out |
-| Jev | The package suite against the accepted Laravel AI classification commit, with the live-capability tests required to run |
-| Sandbox | The Landlock sandbox tests run on Linux and skip on macOS. The container tests run where `MOLLY_TEST_SANDBOX_CONTAINER` names a local image, and skip elsewhere |
-| Paths with spaces and Unicode | `molly:project-init`, `molly:create`, `molly:start` with the real Pest binary and Clever, `molly:show`, `molly:journal`, `molly:handoff`, `molly:story`, `molly:run`, `molly:worker`, and the Git commands `molly:project-new` prints, in a path such as `/tmp/Molly's Tëst ✓/app`. The model is faked. |
+| Package suite (M10.1) | One of ten macOS lanes passed: PHP 8.4.23 with the locked dependencies. PHP 8.5.12 and Laravel 12 package-suite lanes did not pass; the lowest and highest dependency sets are not verified by this run. |
+| Fresh application install (M10.2) | Laravel 12.77.0 and 13.46.0 applications on PHP 8.4.23 and 8.5.12 passed the recorded install check (16/16). These checks do not prove the package suite passes in those combinations. No model was run. |
+| Sandbox | The seven host sandbox tests skipped on macOS; 12 container tests passed with a local image. Native Linux lanes were not run for RC19. |
 
-The fresh-application job installs the checked-out package. It does not run a model.
+PHP versions newer than 8.5 and other platforms are not verified by this record. See [M01.6: release claims versus test evidence](https://linear.app/sifirous/issue/MME-6256/m016-no-untested-platform-is-advertised-as-verified).
 
 ## Installing Pest 4
 
@@ -36,7 +36,7 @@ composer require --dev pestphp/pest:^4.7 pestphp/pest-plugin-laravel:^4.1 -W
 
 New Laravel 12 and 13 applications list `phpunit/phpunit` (12 pins PHPUnit 11, and Pest 4 needs PHPUnit 12), so the first line removes it without resolving, and `-W` lets the second line resolve Pest and PHPUnit together. These applications already allow the `pestphp/pest-plugin` Composer plugin; an older application may need `composer config allow-plugins.pestphp/pest-plugin true` first. `./vendor/bin/pest --init` writes `tests/Pest.php`.
 
-This sequence was run on fresh Laravel 12.69.2 and 13.33.0 applications with PHP 8.4.23 and Composer 2.10.2. It installed Pest 4.7.8 and PHPUnit 12.5.33, and both example tests passed.
+The version-specific RC19 fresh-install results are recorded above.
 
 ## The sandbox
 
