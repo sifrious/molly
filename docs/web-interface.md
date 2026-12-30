@@ -225,6 +225,12 @@ Refresh the task page to see the attempt appear. A queued request is not a compl
 
 If no run appears, check `php artisan queue:failed` and the worker output before starting again.
 
+To finish the task after the worker picks it up:
+
+- If Molly wrote the acceptance test, open [Needs You](#needs-you) to review and lock it. In the terminal, use `php artisan molly:lock-test TASK --approve`.
+- After the required checks pass, open Needs You to review and approve the verified change. In the terminal, use `php artisan molly:approve TASK --approve`.
+- Open the run on `/molly/runs/{run}` to read its verification receipts and test output. Starting a task in the browser does not start the queue worker or complete the run.
+
 ### Queue requirements
 
 Web and MCP starts work with the database, Redis, Beanstalkd, and SQS drivers. The reservation time (or the SQS visibility timeout) must be longer than 3600 seconds, Molly's job timeout; `3700` is the documented value for `retry_after`. The sync, deferred, null, and failover drivers are rejected with `QUEUE_DRIVER_UNSUPPORTED`, and a `retry_after` of 3600 or less with `QUEUE_RETRY_AFTER_TOO_SHORT`. Both messages name the queue connection.
