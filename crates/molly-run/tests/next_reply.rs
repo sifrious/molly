@@ -100,13 +100,13 @@ fn a_task_asks_for_exact_edits_by_default_and_a_repair_asks_again() {
 fn bounded(source: &str) -> Plan {
     let mut plan = plan("src/lib.rs");
     plan.pack[0].content = source.into();
-    plan.inputs.task.bounded_edit = molly_run::EditMode::Pinned(molly_run::BoundedEdit {
+    plan.inputs.task.bounded_edit = molly_run::EditMode::Pinned(Box::new(molly_run::BoundedEdit {
         source_sha256: molly_verify::sha256_hex(source.as_bytes()),
         first_line: 2,
         last_line: 2,
         max_output_tokens: None,
         writer_context: None,
-    });
+    }));
     plan
 }
 

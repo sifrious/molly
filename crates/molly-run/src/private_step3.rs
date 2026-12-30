@@ -317,7 +317,7 @@ impl WriterContext {
                     return Err(invalid());
                 }
             }
-            task.bounded_edit = crate::EditMode::Pinned(bounds);
+            task.bounded_edit = crate::EditMode::Pinned(Box::new(bounds));
         } else {
             task.bounded_edit
                 .pinned_mut()

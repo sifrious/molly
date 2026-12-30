@@ -53,7 +53,7 @@ pub enum EditMode {
     #[default]
     Exact,
     WholeFile,
-    Pinned(Bounds),
+    Pinned(Box<Bounds>),
 }
 
 impl EditMode {
@@ -99,7 +99,7 @@ impl<'de> Deserialize<'de> for EditMode {
             serde_json::Value::Null | serde_json::Value::Bool(true) => Ok(EditMode::Exact),
             serde_json::Value::Bool(false) => Ok(EditMode::WholeFile),
             object @ serde_json::Value::Object(_) => Bounds::deserialize(object)
-                .map(EditMode::Pinned)
+                .map(|bounds| EditMode::Pinned(Box::new(bounds)))
                 .map_err(serde::de::Error::custom),
             _ => Err(serde::de::Error::custom(
                 "bounded_edit must be true, false, or the pinned object with source_sha256, first_line and last_line",
