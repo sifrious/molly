@@ -135,6 +135,26 @@ The script reads every `molly:` and `clever:` name in [`docs/reference/commands.
 
 The script exits `0` when both lists are equal and every `--help` exited `0`, `1` when they are not, and `2` when it cannot read the artisan file, the reference, or the command list. `--artisan <file>` names another artisan file and `--reference <file>` another reference. The script checks that `--help` exits `0`. It does not compare the options a command accepts with the options the reference lists.
 
+## Check missing and invalid arguments
+
+`bin/molly-args-matrix` runs check `M03.6`. In the consumer application that holds the installed candidate, run:
+
+```bash
+php /path/to/molly/bin/molly-args-matrix --state database/database.sqlite --state storage/molly --out ~/molly-acceptance/evidence/M03.6/args.jsonl
+```
+
+The script reads `php artisan list --format=json` and `php artisan <command> --help --format=json` for every `molly:` and `clever:` command, then calls each command with bad arguments:
+
+| Case | Call | Runs for |
+| --- | --- | --- |
+| `unknown_option` | `--molly-args-matrix-unknown` | Every command. |
+| `missing_argument` | No arguments | Commands with a required argument. |
+| `surplus_argument` | One argument more than the command defines | Commands without an array argument. |
+
+`args.jsonl` has one row per call with `command`, `case`, `arguments`, `exit_code`, `stderr`, `stdout_bytes`, `state_changed`, and `ok`. A row is `ok` when the call exited non-zero, wrote to stderr, and left every `--state` path unchanged. The script hashes each `--state` file with its `-wal` and `-journal` files, and every file under a `--state` directory, before and after each call.
+
+The script exits `0` when every row is `ok`, `1` when a call exited `0`, wrote nothing to stderr, or changed a state path, and `2` when it cannot read the artisan file, a state path, the command list, or a command's definition. `--artisan <file>` names another artisan file. Without `--state`, each row records `"state_changed": null` and the run proves nothing about state. The script sends only arguments that Symfony's input parser rejects. It does not send a well-formed argument with an invalid value, such as an unknown task name or an out-of-range `--limit`; `tests/Feature/CommandDiagnosticsTest.php`, `tests/Feature/InvalidTaskInputTest.php`, and `tests/Feature/WorkerCommandTest.php` cover those per command.
+
 ## Declare skipped tests
 
 A record may skip a test only when the manifest declared that skip before the run. Each key in `manifest.not_applicable` names the subcases it applies to in `applies_to` and the tests it excuses in `tests`, written as `tests/Feature/SandboxIsolationTest.php: lets the writer change only the allowed file`. A key whose skip is allowed only on some hosts also carries a `when` condition:
