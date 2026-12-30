@@ -12,10 +12,9 @@ it('restores Clever configuration after every MeasureComplexity exit path', func
         'molly-complexity.enabled' => true,
     ]);
 
-    $workspace = sys_get_temp_dir().'/molly-measure-'.bin2hex(random_bytes(4));
+    $workspace = createOwnedFixtureWorkspace('measure');
     $evidence = $workspace.'/evidence';
-    mkdir($workspace, 0700, true);
-    mkdir($evidence, 0700, true);
+    mkdir($evidence, 0700);
 
     match ($case) {
         'disabled' => config(['molly-complexity.enabled' => false, 'molly-complexity.probes' => []]),
