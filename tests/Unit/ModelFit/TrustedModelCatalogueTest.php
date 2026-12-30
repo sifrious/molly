@@ -22,8 +22,7 @@ function bundledCatalogueDocument(): array
  */
 function writeCatalogue(array $document, ?string $checksum = null): string
 {
-    $directory = sys_get_temp_dir().'/molly-catalogue-'.bin2hex(random_bytes(6));
-    File::ensureDirectoryExists($directory);
+    $directory = createOwnedFixtureWorkspace('catalogue');
     $json = json_encode($document, JSON_THROW_ON_ERROR | JSON_UNESCAPED_SLASHES | JSON_PRETTY_PRINT);
     File::put($directory.'/catalogue.v1.json', $json);
     File::put($directory.'/catalogue.v1.sha256', ($checksum ?? hash('sha256', $json))."\n");
