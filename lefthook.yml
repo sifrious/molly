@@ -1,21 +1,21 @@
-# Local gates for pushes. No GitHub Actions run here; these hooks are the gate.
+# Local gates for pushes. Heavy suites (full workspace cargo test and full Pest
+# Unit + Feature) run in hosted GitHub Actions (.github/workflows/molly-pipeline.yml);
+# these pre-push hooks run fast gates and changed-scope checks.
 #
 # Wiring: composer install sets core.hooksPath to .githooks. .githooks/pre-commit
-# keeps the fast commit checks, and .githooks/pre-push runs `lefthook run pre-push`
-# so the jobs below are the single list of push gates. `lefthook install
-# --reset-hooks-path` also works: the pre-commit job below calls the same script.
+# keeps the fast commit checks, and .githooks/pre-push runs lefthook run pre-push
+# so the jobs below are the single list of push gates. lefthook install
+# --reset-hooks-path also works: the pre-commit job below calls the same script.
 # See docs/contributing.md.
 #
 # Every job runs on every push, in order, and the first failure stops the hook
-# (piped). A missing tool fails the hook. Nothing
-# here skips on file globs, because the PHP parity tests read the Rust crates.
-# The jobs that do decide from the changed files, built page files and gate check
-# tests, print a line when they skip. Only a human may bypass with git push --no-verify.
+# (piped). A missing tool fails the hook. Jobs that scope to changed files print
+# one line when they skip. Only a human may bypass with git push --no-verify.
 #
-# Lefthook skips a job that sees "no matching push files", and then the hook
-# passes with nothing run. .githooks/pre-push therefore calls `lefthook run
-# pre-push --force`. By hand, run `lefthook run pre-push --force </dev/null`: the jobs
-# `pushed commits are tested` and `private codenames` read the pushed refs there, and would
+# Lefthook skips a job that sees 'no matching push files', and then the hook
+# passes with nothing run. .githooks/pre-push therefore calls lefthook run
+# pre-push --force. By hand, run lefthook run pre-push --force </dev/null: the jobs
+# pushed commits are tested and private codenames read the pushed refs there, and would
 # wait for the keyboard.
 
 pre-commit:
@@ -98,40 +98,115 @@ pre-push:
     - name: cargo fmt
       run: cargo fmt --all --check
 
+    # Scoped to changed crates in origin/main..HEAD (or full workspace if root Cargo.toml/Cargo.lock changed).
     - name: cargo clippy
-      run: cargo clippy --workspace --all-targets -- -D warnings
+      run: |
+        set -eu
+        changed=$(git diff --name-only origin/main..HEAD)
+        if printf '%s\n' "$changed" | grep -Eq '^(Cargo\.toml|Cargo\.lock)$'; then
+          exec cargo clippy --workspace --all-targets -- -D warnings
+        fi
+        crates=$(printf '%s\n' "$changed" | sed -n 's|^crates/\([^/]*\)/.*|\1|p' | sort -u)
+        if [ -z "$crates" ]; then
+          echo "cargo clippy: no Rust crates changed; skipped."
+          exit 0
+        fi
+        set --
+        for c in $crates; do
+          [ -d "crates/$c" ] && set -- "$@" -p "$c"
+        done
+        if [ "$#" -eq 0 ]; then
+          echo "cargo clippy: no existing Rust crates changed; skipped."
+          exit 0
+        fi
+        exec cargo clippy "$@" --all-targets -- -D warnings
 
-    # The default thread count, run once. The end-to-end tests give each run a 30 s lease
-    # and expire it by backdating lease.json, so no test depends on machine load (MME-9639).
-    # They used to pass a 2000 ms lease, which expired on a busy machine, and this job
-    # worked around it with two test threads and one rerun.
-    #
-    # The test jobs also unset GIT_DIR and the other variables git exports to a hook.
-    # Some tests make a throwaway repository and commit in it. With GIT_DIR set, those
-    # git commands act on the repository being pushed from: one run added a "fixture
-    # base" commit to the pushing branch and rewrote files in its work tree.
-    #
-    # This job also runs without the provider list of the person who pushes. Many tests
-    # start molly-core with a fake Ollama, and under MOLLY_PROVIDERS=claude in the shell
-    # or in ~/.molly/.env they are refused. MOLLY_ENV_FILE=/dev/null is an env file with
-    # no line, so .env in Molly's home is not read. Tests of the list set their own.
+    # Scoped to changed crates (--lib) plus their changed integration tests.
+    # Full workspace cargo test --locked --workspace runs in hosted GitHub Actions.
+    # Unsets GIT_* so fixture repos inside tests never touch the pushing worktree,
+    # and sets MOLLY_ENV_FILE=/dev/null so the pusher's provider list is ignored.
     - name: cargo test
-      run: env -u GIT_DIR -u GIT_WORK_TREE -u GIT_INDEX_FILE -u GIT_PREFIX -u GIT_COMMON_DIR -u MOLLY_PROVIDERS MOLLY_ENV_FILE=/dev/null cargo test --workspace
+      run: |
+        set -eu
+        changed=$(git diff --name-only origin/main..HEAD)
+        crates=$(printf '%s\n' "$changed" | sed -n 's|^crates/\([^/]*\)/.*|\1|p' | sort -u)
+        if [ -z "$crates" ]; then
+          echo "cargo test: no Rust crates changed; skipped (full workspace runs in hosted CI)."
+          exit 0
+        fi
+        for c in $crates; do
+          [ -d "crates/$c" ] || continue
+          env -u GIT_DIR -u GIT_WORK_TREE -u GIT_INDEX_FILE -u GIT_PREFIX -u GIT_COMMON_DIR -u MOLLY_PROVIDERS MOLLY_ENV_FILE=/dev/null \
+            cargo test -p "$c" --lib
+          int_tests=$(printf '%s\n' "$changed" | sed -n "s|^crates/$c/tests/\([^/]*\)\.rs$|\1|p" | sort -u)
+          for t in $int_tests; do
+            [ -f "crates/$c/tests/$t.rs" ] || continue
+            env -u GIT_DIR -u GIT_WORK_TREE -u GIT_INDEX_FILE -u GIT_PREFIX -u GIT_COMMON_DIR -u MOLLY_PROVIDERS MOLLY_ENV_FILE=/dev/null \
+              cargo test -p "$c" --test "$t"
+          done
+        done
 
     - name: composer validate
       run: composer validate --strict --no-interaction
 
-    # The whole tree. pint.json leaves out two test fixtures that tests read byte for byte
-    # (MME-9640).
+    # Changed PHP files only.
     - name: pint
-      run: vendor/bin/pint --test --format agent
+      run: |
+        set -eu
+        changed=$(git diff --name-only --diff-filter=ACMR origin/main..HEAD -- '*.php')
+        if [ -z "$changed" ]; then
+          echo "pint: no PHP files changed; skipped."
+          exit 0
+        fi
+        set --
+        IFS=$(printf '\n')
+        for f in $changed; do
+          [ -f "$f" ] && set -- "$@" "$f"
+        done
+        unset IFS
+        if [ "$#" -eq 0 ]; then
+          echo "pint: no existing PHP files changed; skipped."
+          exit 0
+        fi
+        exec vendor/bin/pint --test --format agent "$@"
 
     - name: documentation links
       run: python3 bin/molly-docs-check
 
-    # Only tests/Unit. The full Pest suite takes about 11 minutes here, and on
-    # unmodified main 19 feature tests fail on this machine, so a full-suite job
-    # would refuse every push. Full Pest comes back once the feature failures are
-    # fixed. See docs/contributing.md.
-    - name: pest (tests/Unit)
-      run: env -u GIT_DIR -u GIT_WORK_TREE -u GIT_INDEX_FILE -u GIT_PREFIX -u GIT_COMMON_DIR -u DB_CONNECTION -u DB_DATABASE -u DB_HOST -u DB_PASSWORD -u DB_PORT -u DB_USERNAME -u DB_URL vendor/bin/pest --colors=never --fail-on-warning --fail-on-risky --fail-on-phpunit-warning tests/Unit
+    # Affected PHP tests only. Full Pest (Unit + Feature) runs in hosted GitHub Actions.
+    - name: pest (affected tests)
+      run: |
+        set -eu
+        changed_php=$(git diff --name-only --diff-filter=ACMR origin/main..HEAD -- '*.php')
+        if [ -z "$changed_php" ]; then
+          echo "pest: no PHP files changed; skipped (full suite runs in hosted CI)."
+          exit 0
+        fi
+        tests=$(python3 -c '
+        import os, subprocess, sys
+        files = subprocess.check_output(["git", "diff", "--name-only", "--diff-filter=ACMR", "origin/main..HEAD", "--", "*.php"], text=True).splitlines()
+        found = set()
+        for f in files:
+            if f.startswith("tests/") and f.endswith("Test.php") and os.path.isfile(f):
+                found.add(f)
+            elif f.startswith("src/") and f.endswith(".php"):
+                rel = f[4:-4]
+                base = os.path.basename(rel)
+                for cand in (f"tests/Unit/{rel}Test.php", f"tests/Unit/{base}Test.php"):
+                    if os.path.isfile(cand):
+                        found.add(cand)
+        for t in sorted(found):
+            print(t)
+        ')
+        if [ -n "$tests" ]; then
+          set --
+          IFS=$(printf '\n')
+          for t in $tests; do
+            set -- "$@" "$t"
+          done
+          unset IFS
+          exec env -u GIT_DIR -u GIT_WORK_TREE -u GIT_INDEX_FILE -u GIT_PREFIX -u GIT_COMMON_DIR -u DB_CONNECTION -u DB_DATABASE -u DB_HOST -u DB_PASSWORD -u DB_PORT -u DB_USERNAME -u DB_URL \
+            vendor/bin/pest --colors=never --fail-on-warning --fail-on-risky --fail-on-phpunit-warning "$@"
+        fi
+        exec env -u GIT_DIR -u GIT_WORK_TREE -u GIT_INDEX_FILE -u GIT_PREFIX -u GIT_COMMON_DIR -u DB_CONNECTION -u DB_DATABASE -u DB_HOST -u DB_PASSWORD -u DB_PORT -u DB_USERNAME -u DB_URL \
+          vendor/bin/pest --colors=never --fail-on-warning --fail-on-risky --fail-on-phpunit-warning tests/Unit
