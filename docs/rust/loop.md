@@ -297,3 +297,11 @@ the original file for that run; append later-stage results to a separate continu
 checkpoint. The exit-7 `private_protocol_not_ready` response contains a refusal code, never
 profile text or evidence. A valid checkpoint checks stored claims and identity; it does not
 by itself certify how an external stage produced its output.
+
+The private test plan may declare the `seatbelt-offline-sqlite/1` bootstrap profile for
+one exact protected PHPUnit file. This is not an arbitrary environment override. Molly
+checks the pinned configuration and bootstrap files, keeps the network sandbox, and
+asks the independent verifier to reproduce the exact expected assertion before inference.
+Only a contained local PostgreSQL reachability finding can be replaced, after the actual
+run reports Seatbelt denial and the frozen in-memory SQLite fallback. An unsafe database
+host, mismatched lock or other preflight blocker is not waived.
