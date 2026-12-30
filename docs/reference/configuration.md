@@ -238,7 +238,7 @@ Molly uses the application's database and queue. It has no connection settings o
 
 | Setting | Default | Purpose |
 | --- | --- | --- |
-| `molly.worker.php_binary` | `null` | The PHP binary used to run the worker. `null` uses the binary running the Artisan command. A bare name such as `php` is looked up on `PATH`. Environment: `MOLLY_WORKER_PHP_BINARY`. |
+| `molly.worker.php_binary` | `null` | The PHP binary used to run the worker. `null` uses the binary running the Artisan command. A bare name such as `php` is looked up on `PATH`. When the name is not on `PATH`, or the path is not an executable file, `molly:worker start` fails with `WORKER_PHP_MISSING`, names the `PATH` it searched, exits `1`, and starts nothing. Environment: `MOLLY_WORKER_PHP_BINARY`. |
 
 The worker's record, `.molly/worker/worker.json`, holds its pid, process group, command line, queue, and start time. Its output goes to `.molly/worker/worker.log`. Molly signals the recorded process only while it is alive, still leads the recorded process group, and still runs the recorded command line. Stopping sends `SIGTERM` to the process group and `SIGKILL` after `--timeout` seconds (30 by default). `queue:work` finishes its current job before it exits on `SIGTERM`, so a `SIGKILL` can interrupt a running task; the task's agent-bus lease then expires and the task can be recovered.
 

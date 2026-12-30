@@ -10,6 +10,7 @@ use Sifrious\Molly\Console\Tui\Status;
 use Sifrious\Molly\Console\Tui\Step;
 use Sifrious\Molly\Settings\AllowedProviders;
 use Sifrious\Molly\Workspace\GitBinary;
+use Sifrious\Molly\Workspace\PhpExtensions;
 use Symfony\Component\Process\ExecutableFinder;
 use Symfony\Component\Process\Process as SymfonyProcess;
 use Throwable;
@@ -25,11 +26,13 @@ class MollySetupCommand extends Command
 
     protected $description = 'Choose an agent and connect Amp to Molly or select a local Ollama model';
 
-    public function handle(ConfigureAgent $configure, ExecutableFinder $finder): int
+    public function handle(ConfigureAgent $configure, ExecutableFinder $finder, PhpExtensions $extensions): int
     {
         try {
             // Molly cannot create or run tasks without Git, so refuse before writing .env.
             GitBinary::require();
+            // Molly's stores are SQLite databases, so refuse a PHP without the required extensions too.
+            $extensions->require();
             $interactive = $this->input->isInteractive() && ! $this->option('json');
             $tui = $this->tui();
             $tui?->banner();

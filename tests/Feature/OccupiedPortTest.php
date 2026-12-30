@@ -10,7 +10,8 @@ use Symfony\Component\Process\Process;
  * php artisan serve or the application's own web server, molly:worker runs queue:work, and
  * mcp:start talks over stdio. These tests pin that, and pin what the documented serve
  * commands do when the port is taken: a named error and exit 1 with --port, and the next
- * free port, printed, without it. Testbench's serve is Laravel's ServeCommand.
+ * free port, printed, without it. Testbench's serve is Laravel's ServeCommand. The one port
+ * Molly does bind, for molly:screens, is covered in tests/Feature/Screens/CaptureScreensTest.php.
  */
 
 /** Hold a loopback port the way another program would, and return the socket and its port. */

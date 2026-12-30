@@ -92,6 +92,16 @@ final readonly class TargetApp
         ];
     }
 
+    /** Another program can hold the loopback port a visit would serve the app on. */
+    public static function requireFreePort(int $port): void
+    {
+        $socket = @stream_socket_server('tcp://127.0.0.1:'.$port);
+        if ($socket === false) {
+            throw new RuntimeException('SCREEN_PORT_BUSY: Another program holds 127.0.0.1:'.$port.'. Choose another range with --port.');
+        }
+        fclose($socket);
+    }
+
     public static function url(int $port): string
     {
         return 'http://127.0.0.1:'.$port;

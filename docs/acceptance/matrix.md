@@ -281,7 +281,7 @@ Owners A to F are the MME-5885 workstreams named in the manifest. "Mary" rows na
 
 [`claims.json`](claims.json) lists each launch claim in `README.md`, `docs/getting-started.md`, `docs/quickstart-standalone.md`, `docs/quickstart-bloom.md`, `docs/compatibility.md`, `docs/standalone.md`, `docs/bloom.md`, and `docs/index.html`, with its source lines. A claim maps to a Pest test (file and exact test name) only when the test body checks the claim, or to a manifest subcase whose requirement covers it. Test names were checked word for word against the test files at `2835b93`. A subcase-only mapping counts as mapped, but most of those subcases are NOT_RUN, so the claim has no current evidence yet.
 
-- 111 claims: 31 mapped to tests and subcases, 39 to tests only, 18 to subcases only.
+- 110 claims: 31 mapped to tests and subcases, 39 to tests only, 17 to subcases only.
 - 23 unmapped. These are gaps. M01.5 expects no unmapped claim, so it cannot PASS until each one is mapped to a test or removed from the docs:
 
   - C009: Any working Laravel database connection is supported (`README.md:12`, `docs/getting-started.md:11`, `docs/compatibility.md:12`, `docs/index.html:219`). Tests run only on the Testbench SQLite connection; CommandsTest 'requires every task history migration before declaring the database ready' checks migrations, not driver coverage. M01.6 reviews this kind of claim but does not verify it.
@@ -316,7 +316,7 @@ Doc problems found while mapping:
 - `README.md:92` and `docs/index.html:207` call the compiled Bloom integration unfinished, while M02.2 and M04 assume a compiled host with the plugin loaded.
 - `RunTaskTest` "does not edit files or call the model when Clever is unavailable" shows an unavailable Clever fails the run, while the docs describe Clever as advisory measurement.
 
-Subcase-only claims with no Pest test: C005, C006, C007, C008, C010, C014, C016, C017, C018, C026, C052, C054, C083, C084, C105, C108, C109, C110. Most of them concern platform coverage (CI never ran at the candidate) or the Bloom plugin (M04 not run).
+Subcase-only claims with no Pest test: C005, C006, C007, C008, C010, C014, C016, C017, C018, C026, C052, C054, C083, C084, C105, C108, C109. Most of them concern platform coverage (CI never ran at the candidate) or the Bloom plugin (M04 not run).
 
 ## Linear reconciliation proposals
 

@@ -8,7 +8,7 @@ The documentation is plain Markdown under `docs/`, read on GitHub. There is no s
 
 The pre-commit hook runs `bin/molly-docs-check` on every commit. It checks two things:
 
-- Every relative link resolves to a file, and every `#anchor` to a heading, using GitHub's heading slug rules.
+- Every relative link resolves to a file, and every `#anchor` to a heading, using GitHub's heading slug rules. A link that starts with `/` resolves from the repository root. A link that resolves outside the repository prints `outside repository:` and fails the check. The check reads Markdown links only. It does not check a path written as inline code, such as `app/Greeting.php` in a tutorial.
 - Every page and heading in its `REQUIRED` list exists. The list maps each alpha tutorial requirement from MME-5211 to the page that meets it, such as `docs/github-todos.md#import-with-todos`. A missing entry prints `required doc missing:` with the requirement and fails the check.
 
 Run it locally before pushing:

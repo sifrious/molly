@@ -21,6 +21,12 @@ class JournalWriter
             }
         }
         $this->validateDirectory($path);
+        // A directory made earlier with wider access loses group and other access; owner bits stay as they are.
+        $mode = fileperms($path) & 0777;
+        if (($mode & 0077) !== 0) {
+            @chmod($path, $mode & 0700);
+            clearstatcache(true, $path);
+        }
     }
 
     public function validateDirectory(string $path): void

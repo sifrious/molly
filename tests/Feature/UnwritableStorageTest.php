@@ -8,6 +8,9 @@ use Illuminate\Support\Str;
 use Sifrious\Molly\Actions\CheckEnvironment;
 use Sifrious\Molly\Models\Task;
 use Sifrious\Molly\Workspace\Directory;
+use Symfony\Component\Console\Output\BufferedOutput;
+
+require_once __DIR__.'/../Support/LaravelApplicationFixture.php';
 
 /*
  * A full disk and a read-only directory fail the same system calls (tempnam, mkdir, and
@@ -234,6 +237,42 @@ it('fails molly:project-init with PROJECT_INDEX_UNWRITABLE naming projects.json 
 
     expect($result['exit'])->toBe(1)
         ->and($result['error'])->toStartWith('PROJECT_INDEX_UNWRITABLE: Molly could not write '.$this->directory.'/home/projects.json (Permission denied).');
+});
+
+it('fails molly:project-init with DATABASE_UNWRITABLE naming the database when migrations cannot write it', function (): void {
+    $root = laravelRoot($this->directory.'/app');
+    File::put($root.'/config/molly.php', "<?php\n\nreturn [];\n");
+    $database = $this->directory.'/data/database.sqlite';
+    File::ensureDirectoryExists(dirname($database));
+    touch($database);
+    chmod($database, 0444);
+    chmod(dirname($database), 0555);
+    config(['database.connections.readonly' => ['driver' => 'sqlite', 'database' => $database, 'foreign_key_constraints' => true]]);
+    $default = config('database.default');
+    config(['database.default' => 'readonly']);
+    $base = base_path();
+    // project-init migrates in process only for the application it runs in.
+    $this->app->setBasePath($root);
+    putenv('MOLLY_HOME='.$this->directory.'/home');
+    // The migrate call replaces Artisan::output(), so read this command's own output.
+    $output = new BufferedOutput;
+
+    try {
+        $exit = Artisan::call('molly:project-init', ['path' => $root, '--no-composer' => true, '--no-graphs' => true, '--json' => true], $output);
+    } finally {
+        putenv('MOLLY_HOME');
+        $this->app->setBasePath($base);
+        config(['database.default' => $default]);
+        DB::purge('readonly');
+    }
+    $error = json_decode($output->fetch(), true, flags: JSON_THROW_ON_ERROR)['error'];
+
+    expect($exit)->toBe(1)
+        ->and($error)->toStartWith('DATABASE_UNWRITABLE: Molly could not run migrations in '.$database.' (')
+        ->and($error)->toContain('readonly database', 'Check free disk space and that the database file and its directory are writable.')
+        ->and($error)->not->toContain('SQL: create table')
+        ->and(File::exists($root.'/.molly/project.json'))->toBeFalse()
+        ->and(File::exists($this->directory.'/home/projects.json'))->toBeFalse();
 });
 
 it('fails molly:create with DATABASE_UNWRITABLE naming the database when it is read-only', function (): void {

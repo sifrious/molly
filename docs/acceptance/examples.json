@@ -1,0 +1,356 @@
+{
+  "schema": "molly.doc-examples/1",
+  "check": "M01.2",
+  "sources": [
+    "README.md",
+    "docs/quickstart-standalone.md",
+    "docs/quickstart-bloom.md"
+  ],
+  "cwd": "app",
+  "setup": [
+    {
+      "command": "composer config --global use-github-api false",
+      "exit": 0
+    },
+    {
+      "command": "composer create-project laravel/laravel app '^13.0' --no-interaction --no-progress --quiet",
+      "exit": 0,
+      "timeout": 900
+    }
+  ],
+  "steps": [
+    {
+      "source": "docs/quickstart-standalone.md",
+      "command": "composer remove --dev phpunit/phpunit --no-update",
+      "exit": 0
+    },
+    {
+      "source": "docs/quickstart-standalone.md",
+      "command": "composer require --dev pestphp/pest:^4.7 pestphp/pest-plugin-laravel:^4.1 -W",
+      "exit": 0
+    },
+    {
+      "source": "docs/quickstart-standalone.md",
+      "command": "./vendor/bin/pest --init",
+      "exit": 0
+    },
+    {
+      "source": "docs/quickstart-standalone.md",
+      "command": "git init",
+      "exit": 0
+    },
+    {
+      "source": "docs/quickstart-standalone.md",
+      "command": "git add -A",
+      "exit": 0
+    },
+    {
+      "source": "docs/quickstart-standalone.md",
+      "command": "git commit -m \"Start\"",
+      "exit": 0
+    },
+    {
+      "source": "docs/quickstart-standalone.md",
+      "command": "composer config repositories.molly-candidate artifact ~/molly-acceptance/0.2.0-RC1",
+      "run": "composer config repositories.molly-candidate artifact {candidate}",
+      "exit": 0
+    },
+    {
+      "source": "docs/quickstart-standalone.md",
+      "command": "composer require --dev sifrious/molly:0.2.0-RC1",
+      "run": "composer require --dev sifrious/molly:{version}",
+      "exit": 0
+    },
+    {
+      "source": "README.md",
+      "command": "composer config repositories.molly-candidate artifact ~/molly-acceptance/0.2.0-RC18",
+      "run": "composer config repositories.molly-candidate artifact {candidate}",
+      "exit": 0
+    },
+    {
+      "source": "README.md",
+      "command": "composer require --dev sifrious/molly:0.2.0-RC18",
+      "run": "composer require --dev sifrious/molly:{version}",
+      "exit": 0
+    },
+    {
+      "source": "docs/quickstart-standalone.md",
+      "command": "php artisan vendor:publish --tag=molly-config",
+      "exit": 0
+    },
+    {
+      "source": "docs/quickstart-standalone.md",
+      "command": "php artisan migrate",
+      "exit": 0
+    },
+    {
+      "source": "README.md",
+      "command": "docker build --build-arg PHP=8.4 --tag molly-verifier vendor/sifrious/molly/docker/verifier",
+      "exit": 0,
+      "timeout": 1500,
+      "requires": "docker",
+      "requires_reason": "needs a running Docker daemon and downloads a PHP base image"
+    },
+    {
+      "source": "docs/quickstart-standalone.md",
+      "command": "php artisan molly:preflight",
+      "exit": 0
+    },
+    {
+      "source": "docs/quickstart-standalone.md",
+      "command": "php artisan molly:install-model",
+      "run": "php artisan molly:install-model --approve",
+      "exit": 0,
+      "timeout": 1500,
+      "requires": "model-download",
+      "requires_reason": "the command asks a person before it downloads a model; without a terminal the runner passes --approve, then the command calls the model once"
+    },
+    {
+      "source": "docs/quickstart-standalone.md",
+      "command": "php artisan molly:setup --agent=ollama --model=MODEL",
+      "run": "php artisan molly:setup --agent=ollama --model={model}",
+      "exit": 0
+    },
+    {
+      "source": "docs/quickstart-standalone.md",
+      "command": "php artisan config:clear",
+      "exit": 0
+    },
+    {
+      "source": "docs/quickstart-standalone.md",
+      "command": "php artisan molly:doctor",
+      "exit": {
+        "Darwin": 1,
+        "Linux": 0
+      }
+    },
+    {
+      "source": "docs/quickstart-standalone.md",
+      "command": "php artisan molly:demo",
+      "exit": 0
+    },
+    {
+      "source": "docs/quickstart-standalone.md",
+      "command": "php artisan molly:start demo-greeting",
+      "exit": {
+        "Darwin": 1,
+        "Linux": 0
+      },
+      "timeout": 1500,
+      "requires": "model-call",
+      "requires_reason": "on Linux the command calls the writer model; on macOS it refuses before any model call"
+    },
+    {
+      "source": "docs/quickstart-standalone.md",
+      "command": "php artisan molly:show RUN_ID --verbose",
+      "not_run": "RUN_ID is printed by a molly:start that completes a run. No run completes in this consumer, so there is no ID to pass and no applied change to test."
+    },
+    {
+      "source": "docs/quickstart-standalone.md",
+      "command": "git diff",
+      "exit": 0
+    },
+    {
+      "source": "docs/quickstart-standalone.md",
+      "command": "vendor/bin/pest",
+      "not_run": "RUN_ID is printed by a molly:start that completes a run. No run completes in this consumer, so there is no ID to pass and no applied change to test."
+    },
+    {
+      "source": "docs/quickstart-standalone.md",
+      "command": "php artisan molly:story 'Guests see \"Hello stranger\". Signed-in users see \"Hello world\".' --test=tests/Feature/HelloTest.php",
+      "not_run": "molly:story calls the writer model and prints the task name that replaces TASK. lock-test --approve records a person's approval."
+    },
+    {
+      "source": "docs/quickstart-standalone.md",
+      "command": "php artisan molly:start TASK",
+      "not_run": "molly:story calls the writer model and prints the task name that replaces TASK. lock-test --approve records a person's approval."
+    },
+    {
+      "source": "docs/quickstart-standalone.md",
+      "command": "php artisan molly:lock-test TASK --approve",
+      "not_run": "molly:story calls the writer model and prints the task name that replaces TASK. lock-test --approve records a person's approval."
+    },
+    {
+      "source": "docs/quickstart-standalone.md",
+      "command": "php artisan molly:start TASK",
+      "not_run": "molly:story calls the writer model and prints the task name that replaces TASK. lock-test --approve records a person's approval."
+    },
+    {
+      "source": "docs/quickstart-standalone.md",
+      "command": "curl -fsSL https://raw.githubusercontent.com/sifrious/molly/v0.1.3/bin/molly-demo -o molly-demo",
+      "exit": 0,
+      "cwd": "."
+    },
+    {
+      "source": "docs/quickstart-standalone.md",
+      "command": "MOLLY_CONSTRAINT='^0.2' bash molly-demo ~/molly-demo",
+      "not_run": "The 0.2 series is not published. The manifest amendment of 2026-09-27 moves the public registry install to a check after publication (MME-5341)."
+    },
+    {
+      "source": "docs/quickstart-standalone.md",
+      "command": "composer config repositories.molly vcs https://github.com/sifrious/molly",
+      "not_run": "The 0.2 series is not published. The manifest amendment of 2026-09-27 moves the public registry install to a check after publication (MME-5341)."
+    },
+    {
+      "source": "docs/quickstart-standalone.md",
+      "command": "composer require --dev sifrious/molly:^0.2",
+      "not_run": "The 0.2 series is not published. The manifest amendment of 2026-09-27 moves the public registry install to a check after publication (MME-5341)."
+    },
+    {
+      "source": "README.md",
+      "command": "bin/molly-candidate 6bb6fb26 0.2.0-RC18 --out ~/molly-acceptance/0.2.0-RC18",
+      "not_run": "Builds a candidate in the Molly repository and writes it to the home folder. The runner installs the candidate named by --set candidate."
+    },
+    {
+      "source": "README.md",
+      "command": "composer remove --dev phpunit/phpunit --no-update",
+      "covered_by": "docs/quickstart-standalone.md"
+    },
+    {
+      "source": "README.md",
+      "command": "composer require --dev pestphp/pest:^4.7 pestphp/pest-plugin-laravel:^4.1 -W",
+      "covered_by": "docs/quickstart-standalone.md"
+    },
+    {
+      "source": "README.md",
+      "command": "./vendor/bin/pest --init",
+      "covered_by": "docs/quickstart-standalone.md"
+    },
+    {
+      "source": "README.md",
+      "command": "git init",
+      "covered_by": "docs/quickstart-standalone.md"
+    },
+    {
+      "source": "README.md",
+      "command": "git add -A",
+      "covered_by": "docs/quickstart-standalone.md"
+    },
+    {
+      "source": "README.md",
+      "command": "git commit -m \"Start\"",
+      "covered_by": "docs/quickstart-standalone.md"
+    },
+    {
+      "source": "README.md",
+      "command": "php artisan vendor:publish --tag=molly-config",
+      "covered_by": "docs/quickstart-standalone.md"
+    },
+    {
+      "source": "README.md",
+      "command": "php artisan migrate",
+      "covered_by": "docs/quickstart-standalone.md"
+    },
+    {
+      "source": "README.md",
+      "command": "php artisan molly:preflight",
+      "covered_by": "docs/quickstart-standalone.md"
+    },
+    {
+      "source": "README.md",
+      "command": "php artisan molly:install-model",
+      "covered_by": "docs/quickstart-standalone.md"
+    },
+    {
+      "source": "README.md",
+      "command": "php artisan molly:setup --agent=ollama --model=MODEL",
+      "covered_by": "docs/quickstart-standalone.md"
+    },
+    {
+      "source": "README.md",
+      "command": "php artisan config:clear",
+      "covered_by": "docs/quickstart-standalone.md"
+    },
+    {
+      "source": "README.md",
+      "command": "php artisan molly:doctor",
+      "covered_by": "docs/quickstart-standalone.md"
+    },
+    {
+      "source": "README.md",
+      "command": "php artisan molly:demo",
+      "covered_by": "docs/quickstart-standalone.md"
+    },
+    {
+      "source": "README.md",
+      "command": "php artisan molly:start demo-greeting",
+      "covered_by": "docs/quickstart-standalone.md"
+    },
+    {
+      "source": "README.md",
+      "command": "php artisan molly:show RUN_ID --verbose",
+      "not_run": "RUN_ID is printed by a molly:start that completes a run. No run completes in this consumer, so there is no ID to pass and no applied change to test."
+    },
+    {
+      "source": "README.md",
+      "command": "git diff",
+      "covered_by": "docs/quickstart-standalone.md"
+    },
+    {
+      "source": "README.md",
+      "command": "vendor/bin/pest",
+      "not_run": "RUN_ID is printed by a molly:start that completes a run. No run completes in this consumer, so there is no ID to pass and no applied change to test."
+    },
+    {
+      "source": "README.md",
+      "command": "composer config repositories.molly vcs https://github.com/sifrious/molly",
+      "not_run": "The 0.2 series is not published. The manifest amendment of 2026-09-27 moves the public registry install to a check after publication (MME-5341)."
+    },
+    {
+      "source": "README.md",
+      "command": "composer require --dev sifrious/molly:^0.2",
+      "not_run": "The 0.2 series is not published. The manifest amendment of 2026-09-27 moves the public registry install to a check after publication (MME-5341)."
+    },
+    {
+      "source": "README.md",
+      "command": "cargo build --workspace",
+      "run": "cd {repository} && cargo build --workspace",
+      "exit": 0,
+      "timeout": 1800,
+      "cwd": ".",
+      "requires": "cargo-build",
+      "requires_reason": "builds the whole Rust workspace in the Molly repository"
+    },
+    {
+      "source": "docs/quickstart-bloom.md",
+      "command": "export BLOOM_ROOT=/path/to/bloom",
+      "not_run": "Needs a Bloom checkout and changes the plugin registration of the Bloom app on this Mac. A person runs it."
+    },
+    {
+      "source": "docs/quickstart-bloom.md",
+      "command": "cd \"$BLOOM_ROOT\" && swift build -c release --target BloomPluginAPI",
+      "not_run": "Needs a Bloom checkout and changes the plugin registration of the Bloom app on this Mac. A person runs it."
+    },
+    {
+      "source": "docs/quickstart-bloom.md",
+      "command": "cd -",
+      "not_run": "Needs a Bloom checkout and changes the plugin registration of the Bloom app on this Mac. A person runs it."
+    },
+    {
+      "source": "docs/quickstart-bloom.md",
+      "command": "./bloom-plugin/Surfaces/build-bundle.sh",
+      "not_run": "Needs a Bloom checkout and changes the plugin registration of the Bloom app on this Mac. A person runs it."
+    },
+    {
+      "source": "docs/quickstart-bloom.md",
+      "command": "./bin/molly-bloom-plugin-register",
+      "not_run": "Needs a Bloom checkout and changes the plugin registration of the Bloom app on this Mac. A person runs it."
+    },
+    {
+      "source": "docs/quickstart-bloom.md",
+      "command": "php artisan molly:bloom-contract demo-greeting --workspace-id=WORKSPACE_UUID --branch=BRANCH --base-sha=MERGE_BASE_SHA",
+      "not_run": "WORKSPACE_UUID, BRANCH and MERGE_BASE_SHA come from a workspace that a person opened in Bloom."
+    },
+    {
+      "source": "docs/quickstart-bloom.md",
+      "command": "molly-core demo",
+      "run": "{molly_core} demo",
+      "exit": 0
+    },
+    {
+      "source": "docs/quickstart-bloom.md",
+      "command": "molly-core bloom-contract demo-greeting --workspace-id=WORKSPACE_UUID --branch=BRANCH --base-sha=MERGE_BASE_SHA",
+      "not_run": "WORKSPACE_UUID, BRANCH and MERGE_BASE_SHA come from a workspace that a person opened in Bloom."
+    }
+  ]
+}

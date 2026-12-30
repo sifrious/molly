@@ -1,5 +1,6 @@
 <?php
 
+use Illuminate\Support\Facades\Artisan;
 use Illuminate\Support\Facades\File;
 use Sifrious\Molly\Actions\BootstrapProjectKnowledgeGraphs;
 use Sifrious\Molly\Actions\CaptureScreens;
@@ -137,6 +138,37 @@ it('stops before the first command when the app would open its own database', fu
 
     expect(fn () => app(CaptureScreens::class)->handle($this->workspace, ['browser' => false]))
         ->toThrow(RuntimeException::class, 'SCREEN_DATABASE_NOT_PRIVATE');
+});
+
+it('stops molly:screens with SCREEN_PORT_BUSY and exit 1 before a browser starts when its port is taken', function (): void {
+    // M03.3. The check runs in PHP, so the runner folder needs only its ready file: no Chromium.
+    $home = $this->workspace.'/.molly/home';
+    $runner = $home.'/screen-runner/'.substr((string) hash_file('sha256', dirname(__DIR__, 3).'/resources/screens/runner/package-lock.json'), 0, 16);
+    File::ensureDirectoryExists($runner);
+    File::put($runner.'/ready', '');
+    $held = stream_socket_server('tcp://127.0.0.1:0');
+    $port = (int) substr(strrchr((string) stream_socket_get_name($held, false), ':'), 1);
+    putenv('MOLLY_HOME='.$home);
+
+    try {
+        $exit = Artisan::call('molly:screens', ['--workspace' => $this->workspace, '--port' => $port, '--fresh' => true]);
+        $output = Artisan::output();
+        $jsonExit = Artisan::call('molly:screens', ['--workspace' => $this->workspace, '--port' => $port, '--fresh' => true, '--json' => true]);
+        $document = json_decode(Artisan::output(), true);
+    } finally {
+        putenv('MOLLY_HOME');
+        fclose($held);
+    }
+
+    expect($exit)->toBe(1)
+        ->and($output)->toContain('SCREEN_PORT_BUSY: Another program holds 127.0.0.1:'.$port.'.')
+        ->and($output)->toContain('--port')
+        ->and($output)->not->toContain('SCREEN_VISIT_STOPPED')
+        ->and($jsonExit)->toBe(1)
+        ->and($document['status'])->toBe('error')
+        ->and($document['error'])->toStartWith('SCREEN_PORT_BUSY: Another program holds 127.0.0.1:'.$port.'.')
+        ->and(glob($runner.'/capture-*.mjs'))->toBe([])
+        ->and(is_file($this->workspace.'/.molly/screens/catalog.json'))->toBeFalse();
 });
 
 it('photographs the same bytes twice, follows links, and keeps the env file closed', function (): void {

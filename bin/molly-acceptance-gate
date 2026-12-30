@@ -14,6 +14,7 @@
 
 const OUTCOMES = ['PASS', 'FAIL', 'BLOCKED', 'UNVERIFIED'];
 const EVIDENCE_SCHEMA = 'molly.acceptance-evidence/1';
+const CLAIMS_SCHEMA = 'molly.acceptance-claims/1';
 const REPORT_SCHEMA = 'molly.acceptance-gate-report/1';
 const TIMESTAMP = '/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(\.\d+)?(Z|[+-]\d{2}:\d{2})$/';
 
@@ -121,11 +122,12 @@ function declaresTest(mixed $declared, array $case): bool
 
 /**
  * The skipped test cases in a junit file. Returns null when the XML is not a junit
- * report and false when the file is not well-formed XML.
+ * report and false when the file is not well-formed XML. $discovered receives the
+ * number of test cases the file holds, skipped or not.
  *
  * @return list<array{file: string, name: string}>|false|null
  */
-function junitSkips(string $path): array|false|null
+function junitSkips(string $path, int &$discovered = 0): array|false|null
 {
     if (! class_exists(DOMDocument::class)) {
         inputError("the dom extension is required to read {$path}");
@@ -142,7 +144,9 @@ function junitSkips(string $path): array|false|null
         return null;
     }
     $skips = [];
+    $discovered = 0;
     foreach ($document->getElementsByTagName('testcase') as $case) {
+        $discovered++;
         foreach ($case->childNodes as $child) {
             if ($child instanceof DOMElement && $child->nodeName === 'skipped') {
                 $skips[] = ['file' => explode('::', $case->getAttribute('file'), 2)[0], 'name' => $case->getAttribute('name')];
@@ -183,6 +187,54 @@ function expectedEvidence(array $subcase): array
     $names = array_map('trim', explode(',', (string) ($subcase['evidence'] ?? '')));
 
     return array_values(array_filter($names, fn (string $name) => $name !== ''));
+}
+
+/**
+ * Check a launch claim inventory. Every claim needs an id and must map to a test (file and
+ * name) or to a subcase the manifest has. The gate holds no source tree, so it cannot check
+ * that a named test exists.
+ *
+ * @param  list<string>  $subcaseIds  Every subcase id in the manifest.
+ * @return list<array{code: string, detail: string}>
+ */
+function checkClaims(string $path, string $label, array $subcaseIds): array
+{
+    $inventory = json_decode((string) file_get_contents($path), true);
+    if (! is_array($inventory) || ($inventory['schema'] ?? null) !== CLAIMS_SCHEMA) {
+        return [['code' => 'MALFORMED_CLAIMS', 'detail' => "{$label} must be a JSON object with schema ".CLAIMS_SCHEMA]];
+    }
+    $claims = $inventory['claims'] ?? null;
+    if (! is_array($claims) || ! array_is_list($claims) || $claims === []) {
+        return [['code' => 'MALFORMED_CLAIMS', 'detail' => "{$label} claims must be a non-empty list"]];
+    }
+    $reasons = [];
+    $seen = [];
+    foreach ($claims as $i => $claim) {
+        $id = is_array($claim) ? ($claim['id'] ?? null) : null;
+        if (! is_string($id) || $id === '') {
+            $reasons[] = ['code' => 'MALFORMED_CLAIMS', 'detail' => "{$label} claims[{$i}] has no id"];
+
+            continue;
+        }
+        if (isset($seen[$id])) {
+            $reasons[] = ['code' => 'MALFORMED_CLAIMS', 'detail' => "{$label} lists {$id} more than once"];
+        }
+        $seen[$id] = true;
+        $tests = array_filter((array) ($claim['tests'] ?? []), fn ($test) => is_array($test)
+            && is_string($test['file'] ?? null) && $test['file'] !== ''
+            && is_string($test['name'] ?? null) && $test['name'] !== '');
+        $subcases = (array) ($claim['subcases'] ?? []);
+        if ($tests === [] && $subcases === []) {
+            $reasons[] = ['code' => 'UNMAPPED_CLAIM', 'detail' => "{$id} maps to no test and no manifest subcase"];
+        }
+        foreach ($subcases as $subcase) {
+            if (! in_array($subcase, $subcaseIds, true)) {
+                $reasons[] = ['code' => 'STALE_CLAIM', 'detail' => sprintf('%s maps to %s, which is not in the manifest', $id, json_encode($subcase))];
+            }
+        }
+    }
+
+    return $reasons;
 }
 
 /**
@@ -329,7 +381,9 @@ function checkRecord(array $record, array $subcase, array $manifest, array $cand
     // Files: each listed file must exist inside the evidence directory and match its sha256.
     $root = realpath($evidenceDir);
     $listed = [];
+    $bytes = [];
     $junit = [];
+    $discovered = [];
     foreach ($record['files'] as $i => $file) {
         $path = is_array($file) ? ($file['path'] ?? null) : null;
         $sha = is_array($file) ? ($file['sha256'] ?? null) : null;
@@ -356,21 +410,32 @@ function checkRecord(array $record, array $subcase, array $manifest, array $cand
 
             continue;
         }
+        $bytes[$path] = filesize($real);
         $actual = hash_file('sha256', $real);
         if ($actual !== $sha) {
             $reject('CHECKSUM_MISMATCH', "{$path} listed {$sha}, actual {$actual}");
         }
         if (strtolower(pathinfo($path, PATHINFO_EXTENSION)) === 'xml') {
-            $skips = junitSkips($real);
+            $cases = 0;
+            $skips = junitSkips($real, $cases);
             if ($skips === false) {
                 $reject('MALFORMED_RECORD', "{$path} is not well-formed XML, so the gate cannot read its skipped tests");
             } elseif ($skips !== null) {
                 $junit[$path] = $skips;
+                $discovered[$path] = $cases;
             }
         }
     }
 
-    // Each evidence name in the manifest must be listed under <subcase id>/.
+    // A suite run that found no tests proves nothing, whatever counts the record reports.
+    foreach ($discovered as $path => $cases) {
+        if ($cases === 0) {
+            $reject('ZERO_TESTS', "{$path} holds no test cases");
+        }
+    }
+
+    // Each evidence name in the manifest must be listed under <subcase id>/ and hold at least
+    // one byte. A record may list empty files, such as a stderr capture, beside other evidence.
     foreach (expectedEvidence($subcase) as $name) {
         $target = $id.'/'.$name;
         $found = str_ends_with($name, '/')
@@ -378,7 +443,24 @@ function checkRecord(array $record, array $subcase, array $manifest, array $cand
             : array_filter($listed, fn (string $path) => $path === $target);
         if ($found === []) {
             $reject('FILE_MISSING', "manifest evidence {$target} is not listed in the record");
+
+            continue;
         }
+        $present = array_intersect_key($bytes, array_flip($found));
+        if ($present !== [] && array_sum($present) === 0) {
+            $reject('FILE_EMPTY', "manifest evidence {$target} holds no bytes");
+        }
+    }
+
+    // Launch claims. Where the manifest names claims.json as evidence, every claim in it
+    // must map to a test or to a manifest subcase.
+    $claimsPath = $root.'/'.$id.'/claims.json';
+    if (in_array('claims.json', expectedEvidence($subcase), true) && in_array($id.'/claims.json', $listed, true) && is_file($claimsPath)) {
+        $subcaseIds = [];
+        foreach ($manifest['criteria'] ?? [] as $criterion) {
+            array_push($subcaseIds, ...array_column($criterion['subcases'] ?? [], 'id'));
+        }
+        array_push($reasons, ...checkClaims($claimsPath, $id.'/claims.json', $subcaseIds));
     }
 
     // Skipped tests. Every skipped junit test case must be one a key in skip_reasons names,
@@ -419,6 +501,28 @@ function checkRecord(array $record, array $subcase, array $manifest, array $cand
             : "{$counts['skipped']} skipped, but the junit files in the record name only {$skipped}");
     } elseif ($counts !== null && $counts['skipped'] > 0 && $counts['skipped'] < $skipped) {
         $reject('SKIP_COUNT_MISMATCH', "{$counts['skipped']} skipped, but the junit files in the record mark {$skipped} tests skipped");
+    }
+
+    // Discovery baseline. Where the manifest sets min_discovered, the gate counts the test
+    // cases itself: every suite run of the candidate must reach the baseline, the runs must
+    // agree with each other, and counts.discovered must be their total.
+    if (isset($subcase['min_discovered'])) {
+        $baseline = $subcase['min_discovered'];
+        if ($discovered === []) {
+            $reject('BELOW_BASELINE', "the record lists no junit file, so the gate cannot count the {$baseline} tests the manifest requires");
+        }
+        foreach ($discovered as $path => $cases) {
+            if ($cases < $baseline) {
+                $reject('BELOW_BASELINE', "{$path} holds {$cases} test cases, below the manifest baseline of {$baseline}");
+            }
+        }
+        if (count(array_unique($discovered)) > 1) {
+            $reject('DISCOVERY_MISMATCH', 'suite runs of one candidate discover different counts: '.implode(', ', array_map(
+                fn (string $path, int $cases) => "{$path} {$cases}", array_keys($discovered), $discovered)));
+        }
+        if ($discovered !== [] && $counts !== null && $counts['discovered'] !== array_sum($discovered)) {
+            $reject('DISCOVERY_MISMATCH', sprintf('counts.discovered is %d, but the junit files in the record hold %d test cases', $counts['discovered'], array_sum($discovered)));
+        }
     }
 
     // Outcome. N/A applies only with a key the manifest declared before the run.

@@ -89,7 +89,7 @@ Unit IDs are in `.molly/graphs/manifest.json`. Exact package versions are cached
 
 A new commit or a changed `composer.lock` only marks the answer as stale. A changed exact package version is different: the framework source behind the graph is no longer what the project runs, so `molly:knowledge:query` refuses with `GRAPH_STALE`, names both versions, and exits 1. Run `php artisan molly:graphs-bootstrap` to rebuild. `molly:project:index` rebuilds the project graph without updating the manifest, so the stale report clears after the next bootstrap.
 
-`molly:knowledge:query` checks the manifest of the current app. Pass `--workspace=PATH` to check another project.
+`molly:knowledge:query` checks the manifest of the current app. Pass `--workspace=PATH` to check another project. A path that is not an existing directory stops the query with `WORKSPACE_INVALID`.
 
 ## Index your application's code
 

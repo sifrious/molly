@@ -144,3 +144,31 @@ it('rejects a recipient that widens file scope', function () {
     expect(fn () => app(AcceptHandoff::class)->handle($handoff, $this->task->id, $this->recipient))
         ->toThrow(RuntimeException::class, 'HANDOFF_SCOPE_WIDENED');
 });
+
+it('tightens directories and a journal that were readable by others before the export of a completed run', function () {
+    $root = realpath($this->workspace);
+    $this->run->update(['status' => 'completed', 'report' => ['verification' => ['status' => 'passed']]]);
+    $journal = $root.'/.molly/journal/'.$this->task->id.'.md';
+    foreach (['/.molly', '/.molly/handoffs', '/.molly/journal'] as $directory) {
+        File::ensureDirectoryExists($root.$directory);
+        chmod($root.$directory, 0755);
+    }
+    File::put($journal, 'A journal that other accounts could read.');
+    chmod($journal, 0644);
+
+    expect(Artisan::call('molly:handoff', ['task' => $this->task->id, '--from' => $this->sender, '--to' => $this->recipient, '--approve' => true, '--json' => true]))->toBe(0);
+    $printed = json_decode(Artisan::output(), true, flags: JSON_THROW_ON_ERROR);
+    $envelope = $root.'/.molly/handoffs/'.$printed['handoff_id'].'.json';
+    expect(Artisan::call('molly:journal', ['task' => $this->task->id, '--json' => true]))->toBe(0);
+    clearstatcache();
+
+    expect($printed['source_run_id'])->toBe($this->run->id)
+        ->and($printed['prior_diagnostics'])->toContain('pest:passed')
+        ->and(json_decode(File::get($envelope), true, flags: JSON_THROW_ON_ERROR))->toBe($printed)
+        ->and(File::get($journal))->toStartWith('# Task journal')->toContain('Run UUID: '.str_replace('-', '\-', $this->run->id), 'Status: completed', 'Lifecycle: handed\_off')
+        ->and(fileperms($root.'/.molly') & 0777)->toBe(0700)
+        ->and(fileperms($root.'/.molly/handoffs') & 0777)->toBe(0700)
+        ->and(fileperms($root.'/.molly/journal') & 0777)->toBe(0700)
+        ->and(fileperms($envelope) & 0777)->toBe(0600)
+        ->and(fileperms($journal) & 0777)->toBe(0600);
+});

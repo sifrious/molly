@@ -1,0 +1,270 @@
+#!/usr/bin/env python3
+"""Run the fenced shell examples of README.md and the QuickStarts and record each exit code.
+
+This is the doc-example runner of acceptance check M01.2. docs/acceptance/examples.json is
+the plan: the Markdown files to read, the commands that create the fresh consumer, and one
+step per documented command with the exit code the documentation promises.
+
+    bin/molly-doc-examples --check
+    bin/molly-doc-examples --work <new directory> [--set name=value]... [--allow key]...
+
+--check runs nothing. It fails when a fenced command has no step, or a step names a command
+the documentation no longer contains, so an edited example cannot keep an old result.
+
+--work creates the directory, runs the setup commands and then every step in plan order, each
+through `bash -c` with no terminal on stdin. It writes examples.jsonl (one record per step)
+and examples.log (the full output of every command) into <work>/evidence.
+
+A step runs the documented text unless it names a `run` command, which is the documented text
+with the values the documentation tells the reader to fill in, such as {candidate}, {version}
+and {model}. --set supplies those values; {work} and {repository} are always set. An `exit`
+can be one code or a code per operating system, such as {"Darwin": 1, "Linux": 0}. A step whose value is missing, whose `requires` key
+was not passed with --allow, or which the plan marks `not_run` is recorded as NOT_RUN with
+the reason. NOT_RUN is never a pass.
+
+Exit codes: 0 every step ran and exited as documented, 1 a step exited differently or setup
+failed, 2 the plan or the arguments are wrong, 3 no step failed but at least one did not run.
+"""
+import argparse
+import json
+import os
+import platform
+import re
+import subprocess
+import sys
+import time
+import uuid
+from datetime import datetime
+from pathlib import Path
+
+ROOT = Path(os.environ.get('MOLLY_DOC_EXAMPLES_ROOT') or Path(__file__).resolve().parent.parent)
+PLAN = 'docs/acceptance/examples.json'
+SCHEMA = 'molly.doc-examples/1'
+CHECK = 'M01.2'
+SHELLS = {'bash', 'sh', 'shell', 'zsh', 'console'}
+FENCE = re.compile(r'^\s*```\s*(\S*)\s*$')
+PLACEHOLDER = re.compile(r'\{([a-z_]+)\}')
+
+
+def documented(source: str) -> list[dict]:
+    """Every command in the shell fences of one Markdown file, with the line it starts on."""
+    commands, language, pending, start = [], None, '', 0
+    for number, line in enumerate((ROOT / source).read_text().splitlines(), 1):
+        fence = FENCE.match(line)
+        if fence:
+            language = fence.group(1).lower() if language is None else None
+            continue
+        if language not in SHELLS:
+            continue
+        text = line.strip()
+        if not pending and (not text or text.startswith('#')):
+            continue
+        start = start if pending else number
+        if text.endswith('\\'):
+            pending += text[:-1].rstrip() + ' '
+            continue
+        commands.append({'source': source, 'line': start, 'command': pending + text})
+        pending = ''
+    return commands
+
+
+def load_plan() -> dict:
+    plan = json.loads((ROOT / PLAN).read_text())
+    if plan.get('schema') != SCHEMA:
+        raise ValueError(f'{PLAN}: schema must be {SCHEMA}')
+    return plan
+
+
+def problems(plan: dict) -> list[str]:
+    """Differences between the documentation and the plan. An empty list means they agree."""
+    found = []
+    in_docs = [example for source in plan['sources'] for example in documented(source)]
+    doc_keys = [(example['source'], example['command']) for example in in_docs]
+    step_keys = [(step['source'], step['command']) for step in plan['steps']]
+    ran = {key for key, step in zip(step_keys, plan['steps']) if 'covered_by' not in step and 'not_run' not in step}
+    for example in in_docs:
+        key = (example['source'], example['command'])
+        if step_keys.count(key) != doc_keys.count(key):
+            found.append(f"{example['source']}:{example['line']}: {doc_keys.count(key)} documented, "
+                         f"{step_keys.count(key)} in the plan: {example['command']}")
+    for key, step in zip(step_keys, plan['steps']):
+        if step['source'] not in plan['sources']:
+            found.append(f"{step['source']} is not in sources: {step['command']}")
+        elif key not in doc_keys:
+            found.append(f"{step['source']}: the plan names a command the page no longer contains: {step['command']}")
+        if 'covered_by' in step and (step['covered_by'], step['command']) not in ran:
+            found.append(f"{step['source']}: covered_by names no step that runs this command: {step['command']}")
+        if 'not_run' not in step and 'covered_by' not in step and not isinstance(step.get('exit'), (int, dict)):
+            found.append(f"{step['source']}: a step that runs needs the documented exit code: {step['command']}")
+    return sorted(set(found))
+
+
+def fill(text: str, values: dict) -> tuple[str, list[str]]:
+    missing = [name for name in PLACEHOLDER.findall(text) if name not in values]
+    return PLACEHOLDER.sub(lambda match: values.get(match.group(1), match.group(0)), text), missing
+
+
+def now() -> str:
+    return datetime.now().astimezone().isoformat(timespec='seconds')
+
+
+def version(*command: str) -> str:
+    try:
+        return subprocess.run(command, capture_output=True, text=True, timeout=30).stdout.strip().splitlines()[0]
+    except (OSError, IndexError, subprocess.SubprocessError):
+        return 'unavailable'
+
+
+def execute(command: str, cwd: Path, env: dict, timeout: int, log) -> tuple[int | None, str, float]:
+    """Run one command. The exit code is None when it timed out."""
+    began = time.monotonic()
+    try:
+        done = subprocess.run(['bash', '-c', command], cwd=cwd, env=env, stdin=subprocess.DEVNULL,
+                              stdout=subprocess.PIPE, stderr=subprocess.STDOUT, timeout=timeout)
+        code, output = done.returncode, done.stdout.decode(errors='replace')
+    except subprocess.TimeoutExpired as expired:
+        code, output = None, (expired.stdout or b'').decode(errors='replace')
+    seconds = round(time.monotonic() - began, 1)
+    log.write(f'\n$ {command}\n[cwd {cwd}]\n{output}\n[exit {"timed out" if code is None else code}, {seconds}s]\n')
+    log.flush()
+    return code, output, seconds
+
+
+def run(plan: dict, work: Path, values: dict, allowed: set[str], timeout: int) -> int:
+    if work.exists():
+        print(f'{work} exists. Name a new directory.', file=sys.stderr)
+        return 2
+    evidence = work / 'evidence'
+    evidence.mkdir(parents=True)
+    work = work.resolve()
+    evidence = work / 'evidence'
+    for name in ('composer-home', 'molly-home'):
+        (work / name).mkdir()
+
+    # A fresh consumer: Composer and Molly keep their global files inside the work directory,
+    # and `git commit` as written gets an identity without changing the host's Git settings.
+    env = {key: value for key, value in os.environ.items()
+           if key not in {'MOLLY_RUST_CORE', 'MOLLY_CORE', 'MOLLY_SANDBOX_ALLOW_UNSAFE', 'DB_DATABASE', 'DB_CONNECTION', 'APP_ENV', 'APP_KEY'}}
+    env.update({
+        'COMPOSER_HOME': str(work / 'composer-home'), 'COMPOSER_CACHE_DIR': str(work / 'composer-home/cache'),
+        'MOLLY_HOME': str(work / 'molly-home'), 'COMPOSER_NO_INTERACTION': '1',
+        'GIT_AUTHOR_NAME': 'doc-examples', 'GIT_AUTHOR_EMAIL': 'doc-examples@example.test',
+        'GIT_COMMITTER_NAME': 'doc-examples', 'GIT_COMMITTER_EMAIL': 'doc-examples@example.test',
+        'GIT_CONFIG_COUNT': '1', 'GIT_CONFIG_KEY_0': 'commit.gpgsign', 'GIT_CONFIG_VALUE_0': 'false',
+    })
+    values = {'work': str(work), 'repository': str(ROOT), **values}
+    commit = version('git', '-C', str(ROOT), 'rev-parse', 'HEAD')
+    candidate = Path(values['candidate']).expanduser() / 'candidate.json' if 'candidate' in values else None
+    if candidate and candidate.is_file():
+        commit = json.loads(candidate.read_text()).get('commit', commit)
+    run_id = f"{CHECK}-{datetime.now().astimezone().strftime('%Y%m%dT%H%M%S%z')}-{uuid.uuid4().hex[:8]}"
+    base = {'check': CHECK, 'run_id': run_id, 'commit': commit}
+    # A page can repeat a command, so each step takes the next line that holds its text.
+    lines: dict[tuple, list[int]] = {}
+    for source in plan['sources']:
+        for example in documented(source):
+            lines.setdefault((example['source'], example['command']), []).append(example['line'])
+    records, results, started = [], {}, now()
+
+    with open(evidence / 'examples.log', 'w') as log:
+        log.write(f'check {CHECK}\nrun {run_id}\ncommit {commit}\n'
+                  f'command {" ".join(sys.argv)}\nstarted {started}\n'
+                  f'os {platform.platform()}\npython {platform.python_version()}\n'
+                  f'php {version("php", "-r", "echo PHP_VERSION;")}\n'
+                  f'composer {version("composer", "--version", "--no-ansi")}\ngit {version("git", "--version")}\n'
+                  f'values {json.dumps({key: value for key, value in values.items() if key not in ("work", "repository")}, sort_keys=True)}\n'
+                  f'allowed {sorted(allowed)}\n')
+
+        def record(entry: dict, **result) -> dict:
+            found = lines.get((entry.get('source'), entry['command']))
+            row = {**base, 'source': entry.get('source', 'harness'), 'line': found.pop(0) if found else None,
+                   'command': entry['command'], 'ran': None, 'expected_exit': entry.get('exit'), 'exit': None,
+                   'outcome': 'NOT_RUN', 'reason': None, 'seconds': 0, 'started_at': now(), 'output_tail': '', **result}
+            records.append(row)
+            with open(evidence / 'examples.jsonl', 'a') as lines_file:
+                lines_file.write(json.dumps(row) + '\n')
+            print(f"{row['outcome']:8} {row['source']}{':' + str(row['line']) if row['line'] else ''}  {row['command']}"
+                  + (f"  ({row['reason']})" if row['reason'] else ''))
+            return row
+
+        def attempt(entry: dict, cwd: Path) -> dict:
+            command, missing = fill(entry.get('run', entry['command']), values)
+            if missing:
+                return record(entry, reason='no value for ' + ', '.join('{' + name + '}' for name in missing) + '; pass --set')
+            # The documented exit code can differ by operating system, as molly:doctor does on macOS.
+            expected = entry.get('exit', 0)
+            if isinstance(expected, dict):
+                if platform.system() not in expected:
+                    return record(entry, expected_exit=None, reason=f'the plan has no documented exit code for {platform.system()}')
+                expected = expected[platform.system()]
+            began = now()
+            code, output, seconds = execute(command, cwd, env, entry.get('timeout', timeout), log)
+            reason = None if code == expected else ('timed out' if code is None else f'exit {code}, documented {expected}')
+            return record(entry, ran=command, expected_exit=expected, exit=code, seconds=seconds, started_at=began,
+                          outcome='PASS' if code == expected else 'FAIL', reason=reason, output_tail=output[-1500:])
+
+        setup_failed = None
+        for entry in plan.get('setup', []):
+            cwd = work / entry.get('cwd', '.')
+            if attempt(entry, cwd)['outcome'] != 'PASS':
+                setup_failed = entry['command']
+                break
+
+        for step in plan['steps']:
+            key = (step['source'], step['command'])
+            if setup_failed:
+                row = record(step, reason=f'setup failed: {setup_failed}')
+            elif 'not_run' in step:
+                row = record(step, reason=step['not_run'])
+            elif 'covered_by' in step:
+                first = results[(step['covered_by'], step['command'])]
+                row = record(step, **{name: first[name] for name in ('ran', 'expected_exit', 'exit', 'outcome', 'seconds', 'started_at')},
+                             reason=f"same command as {step['covered_by']}:{first['line']}"
+                             + (f"; {first['reason']}" if first['reason'] else ''))
+            elif step.get('requires') and step['requires'] not in allowed:
+                row = record(step, reason=f"needs --allow {step['requires']}: {step.get('requires_reason', 'a person decides this')}")
+            else:
+                row = attempt(step, work / step.get('cwd', plan.get('cwd', '.')))
+            results.setdefault(key, row)
+
+        # The setup commands are the harness, not documented examples, so the summary leaves them out.
+        counts = {outcome: sum(row['outcome'] == outcome and row['source'] != 'harness' for row in records)
+                  for outcome in ('PASS', 'FAIL', 'NOT_RUN')}
+        code = 1 if counts['FAIL'] or setup_failed else 3 if counts['NOT_RUN'] else 0
+        summary = (f"{counts['PASS']} exited as documented, {counts['FAIL']} did not, {counts['NOT_RUN']} not run. "
+                   f"Exit {code}.")
+        log.write(f'\nended {now()}\n{summary}\n')
+    print(summary)
+    print(f'Records: {evidence / "examples.jsonl"}\nLog: {evidence / "examples.log"}')
+    return code
+
+
+def main() -> int:
+    parser = argparse.ArgumentParser(description='Run the documented examples and record each exit code (M01.2).')
+    parser.add_argument('--check', action='store_true', help='compare the documentation with the plan and run nothing')
+    parser.add_argument('--work', type=Path, help='new directory for the fresh consumer and the evidence')
+    parser.add_argument('--set', action='append', default=[], metavar='name=value', help='value for a {name} in a run command')
+    parser.add_argument('--allow', action='append', default=[], metavar='key', help='run the steps that require this key')
+    parser.add_argument('--timeout', type=int, default=600, help='seconds allowed for one command (default 600)')
+    arguments = parser.parse_args()
+    try:
+        plan = load_plan()
+        found = problems(plan)
+    except (OSError, ValueError, KeyError) as error:
+        print(f'{PLAN} cannot be used: {error}', file=sys.stderr)
+        return 2
+    if found:
+        print('\n'.join(found))
+        print(f'{len(found)} difference(s) between the documentation and {PLAN}.')
+        return 1 if arguments.check else 2
+    if arguments.check:
+        print(f"{len(plan['steps'])} documented commands in {len(plan['sources'])} files each have one step in {PLAN}.")
+        return 0
+    if not arguments.work or any('=' not in pair for pair in arguments.set):
+        parser.print_usage(sys.stderr)
+        return 2
+    return run(plan, arguments.work, dict(pair.split('=', 1) for pair in arguments.set), set(arguments.allow), arguments.timeout)
+
+
+if __name__ == '__main__':
+    sys.exit(main())
