@@ -6,6 +6,7 @@ use Closure;
 use Sifrious\Molly\Execution\Sandbox;
 use Sifrious\Molly\Knowledge\ComposerLock;
 use Sifrious\Molly\Models\Task;
+use Sifrious\Molly\Verification\ScopedApplicationClasses;
 use Sifrious\Molly\Workspace;
 use Throwable;
 
@@ -26,6 +27,10 @@ class RecordRedBaseline
         'database_not_migrated' => [
             'The tests query the database, but neither the test file nor tests/Pest.php applies RefreshDatabase, so the tables were never created.',
             'Tests query the database but the file does not use RefreshDatabase and tests/Pest.php does not apply it. Add `use Illuminate\Foundation\Testing\RefreshDatabase;` and `uses(RefreshDatabase::class);` to the test file.',
+        ],
+        'application_class_outside_scope' => [
+            'The test references a missing application class that the selected files cannot create.',
+            'Use an existing or planned application class. Do not widen the implementation scope to lock this test.',
         ],
         'test_response_method_missing' => [
             'A Laravel test-case assertion was called on the HTTP response.',
@@ -124,7 +129,7 @@ class RecordRedBaseline
      *
      * @return array<string, mixed>
      */
-    public function check(Task $task): array
+    public function check(Task $task, array $implementationPaths = []): array
     {
         $this->sandbox->refuseSafeWorkflow($task->workspace);
         $recordedAt = now()->toIso8601String();
@@ -134,7 +139,7 @@ class RecordRedBaseline
             $settings = $this->resolveEffectiveRunConfig->handle($task->settingsOverrides());
             $verification = $workspace->exclusively(fn (): array => $this->verify->handle($workspace->path, $task->test_path, $evidence, $settings));
             $baseline = [
-                ...$this->classify($verification, $workspace->path, $task->test_path),
+                ...$this->classify($verification, $workspace->path, $task->test_path, $implementationPaths !== [] ? $implementationPaths : [...$task->paths, ...ScopedApplicationClasses::storyPaths($task->source['scope']['files'] ?? null)]),
                 'tests' => $verification['tests'] ?? 0,
                 'assertions' => $verification['assertions'] ?? 0,
                 'failures' => $verification['failures'] ?? 0,
@@ -187,7 +192,7 @@ class RecordRedBaseline
      * @param  array<string, mixed>  $verification
      * @return array{classification: string, reason: string, test_broken: bool, causes: list<array{cause: string, explanation: string, guidance: string|null, tests: list<string>}>, classified_tests: list<array{name: string, classification: string, cause: string|null}>}
      */
-    public function classify(array $verification, string $workspace, string $testPath): array
+    public function classify(array $verification, string $workspace, string $testPath, array $implementationPaths = []): array
     {
         $reason = is_string($verification['reason'] ?? null) ? $verification['reason'] : null;
         if (($verification['status'] ?? null) === 'passed') {
@@ -219,6 +224,7 @@ class RecordRedBaseline
         $missing = [];
         $tests = [];
         $environment = null;
+        $missingReferences = null;
         foreach ($verification['failing_tests'] ?? [] as $test) {
             if (! is_array($test)) {
                 continue;
@@ -234,6 +240,10 @@ class RecordRedBaseline
             }, function (string $package) use (&$packages, $workspace): bool {
                 return in_array($package, $packages ??= $this->installedPackages($workspace), true);
             });
+            if ($cause === null && ($class = $this->missingApplicationClass($test)) !== null
+                && in_array(ltrim($class, '\\'), $missingReferences ??= $this->missingReferences($workspace, $testPath, $implementationPaths), true)) {
+                $cause = 'application_class_outside_scope';
+            }
             $name = (string) ($test['name'] ?? '');
             $tests[] = ['name' => $name, 'classification' => $cause === null ? 'missing_behavior' : 'bootstrap_error', 'cause' => $cause];
             if ($cause !== null) {
@@ -255,6 +265,45 @@ class RecordRedBaseline
         }
 
         return [...$this->result('missing_behavior', 'tests_failed'), 'classified_tests' => $tests];
+    }
+
+    /**
+     * A runner error alone cannot prove the protected test names that class.
+     *
+     * @param  list<string>  $implementationPaths
+     * @return list<string>
+     */
+    private function missingReferences(string $workspace, string $testPath, array $implementationPaths): array
+    {
+        if (array_diff($implementationPaths, [$testPath]) === []) {
+            return []; // The normal SCOPE_REQUIRED path still needs to run.
+        }
+
+        $files = new Workspace($workspace);
+        try {
+            $content = $files->readProtectedTest($testPath)[$testPath] ?? null;
+        } catch (RuntimeException) {
+            return [];
+        }
+
+        return is_string($content)
+            ? (new ScopedApplicationClasses($files, $implementationPaths))->unsupportedReferences($content)
+            : [];
+    }
+
+    /** @param  array<string, mixed>  $test */
+    private function missingApplicationClass(array $test): ?string
+    {
+        if (($test['kind'] ?? null) !== 'error') {
+            return null;
+        }
+        $message = (string) ($test['message'] ?? '');
+
+        return match (ltrim((string) ($test['type'] ?? ''), '\\')) {
+            'Livewire\\Exceptions\\ComponentNotFoundException' => preg_match('/Unable to find component: \[([^\]]+)\]/', $message, $match) === 1 ? $match[1] : null,
+            'Error' => preg_match('/Class "([^"]+)" not found/', $message, $match) === 1 ? $match[1] : null,
+            default => null,
+        };
     }
 
     /** @param  array<string, mixed>  $test */

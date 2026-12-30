@@ -11,6 +11,8 @@ use Sifrious\Molly\Redaction\ModelInput;
 use Sifrious\Molly\RejectedProposal;
 use Sifrious\Molly\Settings\RunSettings;
 use Sifrious\Molly\Verification\PestTestAuthoring;
+use Sifrious\Molly\Verification\ScopedApplicationClasses;
+use Sifrious\Molly\Workspace;
 
 class GenerateChanges
 {
@@ -29,15 +31,20 @@ class GenerateChanges
      * @param  array<string, mixed>|null  $previousAttempt
      * @param  array<string, string|null>  $readOnlyFiles  context the model may read but not change, such as tests/Pest.php
      * @param  array<string, string|null>|null  $livewire  the workspace's Livewire layout, from LivewireLayout::toArray()
+     * @param  list<string>  $implementationPaths  read-only inferred paths, not writable authoring files
      * @param  ?string  $workspace  the folder whose .env names the secrets to mask, besides those of this process
      * @return array{summary: string, files: list<array{path: string, content: string}>}
      */
-    public function handle(string $prompt, array $files, string $testPath, RunSettings $settings, ?array $previousAttempt = null, bool $allowTestEdits = false, ?string $testDigest = null, array $readOnlyFiles = [], ?array $livewire = null, ?string $workspace = null): array
+    public function handle(string $prompt, array $files, string $testPath, RunSettings $settings, ?array $previousAttempt = null, bool $allowTestEdits = false, ?string $testDigest = null, array $readOnlyFiles = [], ?array $livewire = null, ?string $workspace = null, array $implementationPaths = []): array
     {
+        $classes = $allowTestEdits && $workspace !== null
+            ? new ScopedApplicationClasses(new Workspace($workspace), [...array_keys($files), ...$implementationPaths])
+            : null;
         $input = json_encode($this->modelInput->mask([
             'task' => $prompt,
             'allowed_files' => $files,
             'required_test' => $testPath,
+            ...($classes === null || $classes->hints === [] ? [] : ['implementation_classes' => $classes->hints]),
             'protected_test' => ['path' => $testPath, 'digest' => $testDigest, 'writable' => $allowTestEdits],
             ...($readOnlyFiles === [] ? [] : ['read_only_files' => $readOnlyFiles]),
             ...($livewire === null ? [] : ['livewire' => $livewire]),
@@ -47,7 +54,7 @@ class GenerateChanges
             ...($previousAttempt === null ? [] : ['previous_attempt' => $previousAttempt]),
         ], $workspace), JSON_THROW_ON_ERROR);
 
-        $proposal = $this->propose($input, $files, $testPath, $settings, $allowTestEdits);
+        $proposal = $this->propose($input, $files, $testPath, $settings, $allowTestEdits, $classes);
         foreach ($proposal['files'] as $file) {
             $this->modelInput->assertNoMask($file['path'], $file['content'], $files[$file['path']]);
         }
@@ -59,13 +66,14 @@ class GenerateChanges
      * @param  array<string, string|null>  $files
      * @return array{summary: string, files: list<array{path: string, content: string}>}
      */
-    private function propose(string $input, array $files, string $testPath, RunSettings $settings, bool $allowTestEdits): array
+    private function propose(string $input, array $files, string $testPath, RunSettings $settings, bool $allowTestEdits, ?ScopedApplicationClasses $classes): array
     {
         return $this->validateProposal(
             $this->acquireProposal($input, $settings),
             $files,
             $testPath,
             $allowTestEdits,
+            $classes,
         );
     }
 
@@ -93,7 +101,7 @@ class GenerateChanges
      * @param  array<string, string|null>  $files
      * @return array{summary: string, files: list<array{path: string, content: string}>}
      */
-    private function validateProposal(array $result, array $files, string $testPath, bool $allowTestEdits): array
+    private function validateProposal(array $result, array $files, string $testPath, bool $allowTestEdits, ?ScopedApplicationClasses $classes): array
     {
         $validator = Validator::make($result, [
             'summary' => ['required', 'string'],
@@ -115,7 +123,7 @@ class GenerateChanges
                 throw $this->rejected($result, 'GENERATION_INVALID: The model proposed a file outside the allowed paths: '.$file['path'].'.');
             }
             if ($allowTestEdits && $file['path'] === $testPath) {
-                $this->pestTestAuthoring->assertAcceptable($file['content']);
+                $this->pestTestAuthoring->assertAcceptable($file['content'], $classes);
             }
         }
 
