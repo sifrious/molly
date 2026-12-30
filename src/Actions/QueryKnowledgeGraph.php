@@ -7,6 +7,7 @@ use Sifrious\Molly\Knowledge\Graph;
 use Sifrious\Molly\Knowledge\GraphQuery;
 use Sifrious\Molly\Knowledge\LaravelVersion;
 use Sifrious\Molly\Knowledge\TarpitGraph;
+use Sifrious\Molly\Workspace;
 
 final class QueryKnowledgeGraph
 {
@@ -23,6 +24,7 @@ final class QueryKnowledgeGraph
      */
     public function handle(string $concept, ?string $requestedVersion = null, int $depth = 2, int $limit = 20, array $relations = [], string $namespace = 'laravel', ?string $workspace = null): array
     {
+        $root = $workspace === null ? base_path() : (new Workspace($workspace))->path;
         $namespace = $namespace === '' ? 'laravel' : $namespace;
         $version = match ($namespace) {
             'laravel' => $this->versions->current($requestedVersion),
@@ -36,7 +38,7 @@ final class QueryKnowledgeGraph
             'nativephp' => $version === 'mobile-4' ? 'nativephp:nativephp/mobile' : 'nativephp:nativephp/desktop',
             default => null,
         };
-        $freshness = $unit === null ? null : $this->freshness->handle($workspace ?? base_path(), [$unit]);
+        $freshness = $unit === null ? null : $this->freshness->handle($root, [$unit]);
         if ($freshness !== null && in_array('version_changed', $freshness['reasons'], true)) {
             $recorded = $freshness['units'][0];
             throw new RuntimeException(sprintf(

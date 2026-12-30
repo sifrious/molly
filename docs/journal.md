@@ -46,7 +46,7 @@ Molly saves the envelope to `.molly/handoffs/HANDOFF_ID.json` and prints it with
 
 ## Keep them out of Git
 
-Journals and handoff envelopes can contain task descriptions and review text, so read them before sharing. Molly writes them with owner-only permissions, `0700` for directories and `0600` for files, and adds an ignore rule inside `.molly/.gitignore`. It adds the same rule before it saves a task's baseline in `.molly/baselines/`, which is a copy of the files the task may change. When it cannot write the rule, `molly:create` fails and saves no task. Keep `.molly/` ignored in your repository as well. `molly:project-init` adds `.molly/` and `/storage/molly/` to the application's `.gitignore` when they are missing; no other command edits it.
+Journals and handoff envelopes can contain task descriptions and review text, so read them before sharing. Molly writes them with owner-only permissions, `0700` for directories and `0600` for files, and adds an ignore rule inside `.molly/.gitignore`. When `.molly/`, `.molly/journal/` or `.molly/handoffs/` already exists with group or other access, the export removes that access and leaves the owner's bits as they are. It adds the same rule before it saves a task's baseline in `.molly/baselines/`, which is a copy of the files the task may change. When it cannot write the rule, `molly:create` fails and saves no task. Keep `.molly/` ignored in your repository as well. `molly:project-init` adds `.molly/` and `/storage/molly/` to the application's `.gitignore` when they are missing; no other command edits it.
 
 ## Record a decision
 
