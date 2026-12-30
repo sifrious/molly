@@ -309,10 +309,14 @@ def build(args, manifest, leased, base_dir):
                 return obj
             new_receipts = []
             for rec in cp.get("receipts", []):
-                outs = {
-                    k: {"sha256": v["sha256"], "value": v["value"]}
-                    for k, v in sorted(rec.get("outputs", {}).items())
-                }
+                outs = {}
+                for k, v in sorted(rec.get("outputs", {}).items()):
+                    val = v["value"]
+                    sha = v["sha256"]
+                    if isinstance(val, dict) and val.get("task_sha256") == orig_task_sha:
+                        val = dict(val, task_sha256=new_sha)
+                        sha = hashlib.sha256(json.dumps(val, separators=(",", ":"), ensure_ascii=False, sort_keys=True).encode("utf-8")).hexdigest()
+                    outs[k] = {"sha256": sha, "value": val}
                 ordered = {
                     "stage": rec["stage"],
                     "stage_id": rec["stage_id"],
