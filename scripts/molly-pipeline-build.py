@@ -298,7 +298,17 @@ def build(args, manifest, leased, base_dir):
         doc = json.loads(loop)
         cp = doc.get("private_protocol", {}).get("checkpoint")
         if isinstance(cp, dict) and cp.get("task_sha256") == orig_task_sha:
-            cp["task_sha256"] = sha256(task)
+            new_sha = sha256(task)
+            cp["task_sha256"] = new_sha
+            prev = None
+            for rec in cp.get("receipts", []):
+                rec["task_sha256"] = new_sha
+                if prev is None:
+                    rec.pop("prior_receipt_sha256", None)
+                else:
+                    rec["prior_receipt_sha256"] = prev
+                raw_rec = json.dumps(rec, separators=(",", ":"), ensure_ascii=False).encode("utf-8")
+                prev = hashlib.sha256(raw_rec).hexdigest()
             loop = json.dumps(doc).encode()
     environment = dict(os.environ, MOLLY_HOME=str(root / "home"),
                        MOLLY_PROVIDERS="ollama", MOLLY_LOCAL_MODEL_SLOT=str(args.model_slot))
