@@ -154,23 +154,40 @@ class TestAdapter(unittest.TestCase):
                       "attempt": 1, "classification": "retryable", "failure": {"reason": "run_failed"},
                       "remedy": "Resolve the retry marker by preserving the verified add contract."}
             blob = json.dumps(record).encode()
-            (triage / (hashlib.sha256(blob).hexdigest() + ".json")).write_bytes(blob)
+            staged = triage / "staged.tmp"
+            staged.write_bytes(blob)
+            published = triage / (hashlib.sha256(blob).hexdigest() + ".json")
             (triage / "invalid.json").write_text("{}")
             manifest = directory / "manifest.json"
             manifest.write_text(json.dumps(entries))
             Model.hits = Model.concurrent = Model.peak = 0
             Model.prompts = []
-            Model.awaited = attempts / "B-attempt-1" / "home"
+            Model.awaited = attempts / "A-attempt-2" / "home"
             Model.distinct_scopes = False
             with http.server.ThreadingHTTPServer(("127.0.0.1", 0), Model) as server:
                 thread = threading.Thread(target=server.serve_forever, daemon=True)
                 thread.start()
+                driver = subprocess.Popen(
+                    [sys.executable, ADAPTER, "drive", "--database", db, "--manifest", manifest,
+                     "--attempt-dir", attempts, "--worker", "parallel", "--coordinator", BIN,
+                     "--runner", BIN, "--ollama", f"http://127.0.0.1:{server.server_port}",
+                     "--triage-dir", triage, "--watch", "--workers", "2", "--max-jobs", "2"],
+                    stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True,
+                )
                 try:
-                    output = command(sys.executable, ADAPTER, "drive", "--database", db, "--manifest", manifest,
-                        "--attempt-dir", attempts, "--worker", "parallel", "--coordinator", BIN,
-                        "--runner", BIN, "--ollama", f"http://127.0.0.1:{server.server_port}",
-                        "--triage-dir", triage, "--workers", "2", "--max-jobs", "2")
+                    deadline = time.monotonic() + 12
+                    first = attempts / "B-attempt-1" / "home"
+                    while time.monotonic() < deadline and not first.exists() and driver.poll() is None:
+                        time.sleep(0.02)
+                    self.assertTrue(first.exists(), "independent work must start without waiting for triage")
+                    self.assertFalse(Model.awaited.exists(), "retry cannot start before the trusted receipt")
+                    staged.rename(published)
+                    output, error = driver.communicate(timeout=60)
+                    self.assertEqual(driver.returncode, 0, error)
                 finally:
+                    if driver.poll() is None:
+                        driver.terminate()
+                        driver.communicate(timeout=10)
                     server.shutdown()
                     thread.join()
                     Model.awaited = None
