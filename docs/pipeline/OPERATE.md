@@ -31,3 +31,20 @@ Use next_worker to claim immediately within an accepted transition. If a worker 
 - E: One reachable local command, one existing SQLite dependency, no provider abstraction.
 - F: Core is under 400 lines; stage rules use focused helpers and real CLI tests.
 - G: No performance layer. Replay grows with accepted history; measure a real batch first. This is a bounded local pilot, not a proven high-volume scheduler.
+
+## Connect a local builder
+
+The Python standard-library bridge lives at scripts/molly-pipeline-build.py. It uses the existing coordinator and runner binaries, which can be separate builds during rollout. The workflow owns model choice. No checkout, patch, or CI reaches a remote.
+
+    python3 scripts/molly-pipeline-build.py pin --ticket A --repo owner/project \
+        --task "$PRIVATE_TASK_JSON" --workflow "$PRIVATE_WORKFLOW" > "$PRIVATE_MANIFEST"
+    python3 scripts/molly-pipeline-build.py drive --manifest "$PRIVATE_MANIFEST" \
+        --database "$PIPELINE_DB" --attempt-dir "$PRIVATE_ATTEMPTS" \
+        --coordinator "$COORDINATOR_BIN" --runner "$RUNNER_BIN" \
+        --worker builder-1 --ollama http://127.0.0.1:11434 --max-jobs 1
+
+Pin is read-only except for the caller's redirected output. For more jobs, merge the per-ticket manifest maps offline, enqueue all corresponding tickets, and raise max-jobs up to 32. Drive never claims another ticket beyond that limit. Use an already-prepared isolated repo with the exact task revision and tracked protected verification; input task and workflow are trusted local files. State/evidence stay in each attempt directory and the local candidate commit is referenced by pipeline-candidate in its isolated commit-repo. Failed runs publish a typed build_failed fact with no SHA and never enter CI. The next independent lease can be built in the same process. Approval and pushing are external. After process loss, retrying the same lease can resume its runner; a collision with a partially made commit repository needs explicit operator recovery before redispatch.
+
+Adapter regression (needs the built debug binary and compiler/toolchain for the protected fixture, not a live model):
+
+    MOLLY_PIPELINE_TEST_BINARY="$PWD/target/debug/molly-core" python3 scripts/test-molly-pipeline-build.py

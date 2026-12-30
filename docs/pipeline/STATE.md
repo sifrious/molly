@@ -5,9 +5,9 @@
 | field | type | notes |
 |-------|------|-------|
 | sequence | integer | deterministic acceptance ordering, assigned by the persistence boundary |
-| event | tagged event | immutable enrollment, worker claim request, build binding, push confirmation, check observation or retry authorization |
+| event | tagged event | immutable enrollment, worker claim request, build binding or refusal, push confirmation, check observation or retry authorization |
 | next_worker | optional worker ID | external intent to give work to a newly free worker |
-Key: sequence. Source: R1–R11.
+Key: sequence. Source: R1–R14.
 
 ## Derived data (computed, never stored)
 | name | definition | needed by |

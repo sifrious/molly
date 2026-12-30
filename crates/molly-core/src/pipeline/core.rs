@@ -27,6 +27,9 @@ enum Stage {
         sha: String,
         passed: BTreeSet<String>,
     },
+    NeedsBuildRework {
+        reason: BuildFailure,
+    },
     NeedsRework {
         sha: String,
         failed_check: String,
@@ -45,6 +48,16 @@ pub(super) struct Ticket {
     stage: Stage,
 }
 
+#[derive(Clone, Debug, Deserialize, Serialize, PartialEq, Eq)]
+#[serde(rename_all = "snake_case")]
+enum BuildFailure {
+    PacketInvalid,
+    RunFailed,
+    EvidenceInvalid,
+    ScopeRefused,
+    CommitFailed,
+}
+
 #[derive(Clone, Debug, Deserialize, Serialize)]
 #[serde(tag = "event", rename_all = "snake_case", deny_unknown_fields)]
 enum Event {
@@ -60,6 +73,13 @@ enum Event {
         attempt: u32,
         repo: String,
         sha: String,
+    },
+    BuildFailed {
+        ticket: String,
+        worker: String,
+        attempt: u32,
+        repo: String,
+        reason: BuildFailure,
     },
     Pushed {
         ticket: String,
@@ -160,6 +180,7 @@ fn can_claim(tasks: &[Ticket], index: usize) -> bool {
                     Stage::Building { .. }
                         | Stage::AwaitingPush { .. }
                         | Stage::AwaitingCi { .. }
+                        | Stage::NeedsBuildRework { .. }
                         | Stage::NeedsRework { .. }
                         | Stage::ReworkReady
                 )
@@ -308,6 +329,30 @@ fn transition(tasks: &mut Vec<Ticket>, event: &Event) -> Result<bool> {
                 .find(|t| t.spec.ticket == *ticket)
                 .is_some_and(|t| bind(t, worker, *attempt, repo, sha)))
         }
+        Event::BuildFailed {
+            ticket,
+            worker,
+            attempt,
+            repo,
+            reason,
+        } => {
+            if !repo_name(repo) {
+                return Err("invalid build repository".into());
+            }
+            let Some(task) = tasks.iter_mut().find(|t| t.spec.ticket == *ticket) else {
+                return Ok(false);
+            };
+            if task.attempt != *attempt
+                || task.spec.repo != *repo
+                || !matches!(&task.stage, Stage::Building {worker: owner} if owner == worker)
+            {
+                return Ok(false);
+            }
+            task.stage = Stage::NeedsBuildRework {
+                reason: reason.clone(),
+            };
+            Ok(true)
+        }
         Event::Pushed {
             ticket,
             attempt,
@@ -338,7 +383,12 @@ fn transition(tasks: &mut Vec<Ticket>, event: &Event) -> Result<bool> {
             let Some(task) = tasks.iter_mut().find(|t| t.spec.ticket == *ticket) else {
                 return Ok(false);
             };
-            if task.attempt != *attempt || !matches!(task.stage, Stage::NeedsRework { .. }) {
+            if task.attempt != *attempt
+                || !matches!(
+                    task.stage,
+                    Stage::NeedsRework { .. } | Stage::NeedsBuildRework { .. }
+                )
+            {
                 return Ok(false);
             }
             task.stage = Stage::ReworkReady;

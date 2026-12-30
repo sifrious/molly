@@ -18,10 +18,14 @@ Let operators dispatch independent tickets while previous tickets are waiting fo
 | R10 | E | When a confirmed prerequisite is not verified, the system withholds its dependent ticket. |
 | R11 | E | When an exact current push is confirmed, the system makes that ticket await verification. |
 
+| R12 | E | When a prepared ticket is claimed, the builder runs the pinned task and workflow in its own attempt. |
+| R13 | E | When a build cannot provide scope-checked passing evidence, the worker reports a typed failure without claiming a commit. |
+| R14 | E | When a build has passing evidence and an in-scope change, the builder records the exact local commit. |
+
 ## Out of scope
-- Network authentication, receiving or deploying webhooks, starting worker executables.
+- Network authentication, receiving or deploying webhooks, pushing commits.
 - Automatically discovering write scopes, prerequisite cycles, or provider limits.
-- Lease expiry, crash takeover, pre-commit build failure recovery, metrics/feed display and production operation.
+- Lease expiry, crash takeover, unattended pre-commit failure recovery, metrics/feed display and production operation.
 
 ## Assumptions
 - Workers call the entrypoint from an authorized local adapter that supplies trusted events. One worker identifier has one active build; parallel workers have different IDs.
