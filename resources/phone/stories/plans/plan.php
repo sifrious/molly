@@ -28,7 +28,7 @@ return [
         ],
         'review skipped' => [
             'web' => null,
-            'native' => new Plan('plan-1', 'Add a health check', 'skip', true, '2026-09-17', '/srv/status-app', suggestion: ['status' => 'needs_review', 'reason' => 'guide_changed'], old: ['prompt' => 'Return 200 from /health.', 'nickname' => 'health-check', 'paths' => 'routes/web.php', 'test_path' => 'tests/HealthTest.php', 'allow_test_edits' => true]),
+            'native' => new Plan('plan-1', 'Add a health check', 'skip', true, '2026-09-17', '/srv/status-app', suggestion: ['status' => 'needs_review', 'reason' => 'guide_changed'], old: ['prompt' => 'Return 200 from /health.', 'nickname' => 'health-check', 'ticket' => 'MME-123', 'paths' => 'routes/web.php', 'test_path' => 'tests/HealthTest.php', 'allow_test_edits' => true]),
         ],
     ],
 ];

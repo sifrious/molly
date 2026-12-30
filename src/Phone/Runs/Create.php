@@ -26,10 +26,12 @@ final readonly class Create
         ?string $testPath = null,
         ?string $paths = null,
         bool $allowTestEdits = false,
+        ?string $ticket = null,
     ) {
         $this->content = new Stack([
             new Heading('Create task', lede: 'Saving a task does not start execution. Choose a trusted, disposable workspace.'),
             new Field('Nickname, optional', Press::set('nickname'), $nickname, 'Choose a unique name such as hello-endpoint to use in task commands. Use letters, digits, or hyphens, starting with a letter. Molly stores nicknames in lowercase.'),
+            new Field('Linear ticket, optional', Press::set('ticket'), $ticket, 'When this task passes verification, Molly tells the hub that this ticket passed.', placeholder: 'MME-123'),
             new Field('What should Molly work on?', Press::set('prompt'), $prompt, 'Describe one small change, or import a GitHub issue below. The imported issue replaces this prompt.', lines: 6),
             new Field('GitHub issue URL, optional', Press::set('issue_url'), $issueUrl, 'Use https://github.com/OWNER/REPOSITORY/issues/NUMBER. Import reads the issue through your signed-in GitHub CLI.', keyboard: 'url'),
             new Field('Workspace directory', Press::set('workspace'), $workspace),

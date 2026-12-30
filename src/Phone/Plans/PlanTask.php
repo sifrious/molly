@@ -28,6 +28,7 @@ final readonly class PlanTask
             new Line('Choose one small change from the plan. Saving a task does not start a run.'),
             new Field('What should Molly work on?', Press::set('prompt'), $old['prompt'] ?? '', 'Name the behavior and how the required test should verify the result. Limit 1000 UTF-8 bytes.', lines: 4),
             new Field('Task nickname, optional', Press::set('nickname'), $old['nickname'] ?? '', placeholder: 'health-check'),
+            new Field('Linear ticket, optional', Press::set('ticket'), $old['ticket'] ?? '', 'When this task passes verification, Molly tells the hub that this ticket passed.', placeholder: 'MME-123'),
             new Field('Workspace directory', Press::set('workspace'), $old['workspace'] ?? $workspace),
             new Field('Files Molly may change', Press::set('paths'), $old['paths'] ?? '', 'One repository-relative path per line. Do not include the required Pest test.', lines: 3),
             new Field('Required Pest test file', Press::set('test_path'), $old['test_path'] ?? '', 'A PHP file under tests/. The implementation writer cannot change this test unless you opt in below.'),
