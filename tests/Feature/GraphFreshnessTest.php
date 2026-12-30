@@ -5,6 +5,7 @@ use Illuminate\Support\Facades\Artisan;
 use Illuminate\Support\Facades\File;
 use Illuminate\Support\Facades\Process;
 use Illuminate\Support\Str;
+use Sifrious\Molly\Actions\BootstrapProjectKnowledgeGraphs;
 
 beforeEach(function (): void {
     $this->mollyHome = sys_get_temp_dir().'/molly-home-'.Str::uuid();
@@ -155,7 +156,7 @@ it('reports a partial graph bootstrap instead of calling the checkout fresh', fu
         ->and($before['graphs']['status'])->toBe('fresh')
         ->and($before['graphs'])->not->toHaveKey('failed_units');
 
-    $partial = app(\Sifrious\Molly\Actions\BootstrapProjectKnowledgeGraphs::class)->handle($this->project, onlyUnit: 'screens:workspace');
+    $partial = app(BootstrapProjectKnowledgeGraphs::class)->handle($this->project, onlyUnit: 'screens:workspace');
     $digest = hash_file('sha256', $path);
     $stored = json_decode(File::get($path), true, flags: JSON_THROW_ON_ERROR);
     $units = array_column($stored['units'], null, 'id');
