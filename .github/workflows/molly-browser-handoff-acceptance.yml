@@ -1,15 +1,16 @@
-name: Molly browser handoff acceptance
+name: Molly focused ticket acceptance
 on:
   push:
     branches:
       - docs/mme-7382-browser-task-handoff
+      - docs/mme-9832-rc19-compatibility-evidence
 
 permissions:
   contents: read
 
 jobs:
-  browser-handoff:
-    name: Browser task handoff (PHP)
+  focused-acceptance:
+    name: Focused ticket acceptance (PHP)
     runs-on: ubuntu-24.04
     timeout-minutes: 10
     steps:
@@ -23,11 +24,18 @@ jobs:
           extensions: dom, mbstring, pdo_sqlite, sqlite3
           coverage: none
           tools: composer:v2
-      - name: Verify the exact pushed source and browser handoff
+      - name: Verify the exact pushed source and its protected tests
         run: |
           test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
           composer install --no-interaction --prefer-dist --no-progress --no-scripts
-          vendor/bin/pest --colors=never --fail-on-warning --fail-on-risky --fail-on-phpunit-warning \
-            tests/Unit/Acceptance/WebTaskHandoffDocsTest.php \
-            tests/Feature/WebTasksTest.php \
-            tests/Feature/NeedsYouApprovalTest.php
+          case "$GITHUB_REF_NAME" in
+            docs/mme-7382-browser-task-handoff)
+              vendor/bin/pest --colors=never --fail-on-warning --fail-on-risky --fail-on-phpunit-warning \
+                tests/Unit/Acceptance/WebTaskHandoffDocsTest.php \
+                tests/Feature/WebTasksTest.php \
+                tests/Feature/NeedsYouApprovalTest.php ;;
+            docs/mme-9832-rc19-compatibility-evidence)
+              vendor/bin/pest --colors=never --fail-on-warning --fail-on-risky --fail-on-phpunit-warning \
+                tests/Unit/Acceptance/CompatibilityEvidenceDocsTest.php ;;
+            *) exit 2 ;;
+          esac
