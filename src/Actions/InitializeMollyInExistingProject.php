@@ -418,6 +418,12 @@ final class InitializeMollyInExistingProject
                     throw $exception;
                 }
                 $database = DB::connection($exception->getConnectionName())->getDatabaseName();
+                // On a full disk SQLite cannot create its journal and reports "unable to open
+                // database file", which reads like a wrong path, so add the free space.
+                $free = is_dir(dirname($database)) ? @disk_free_space(dirname($database)) : false;
+                if ($free !== false && $free < 1024 * 1024) {
+                    $reason .= '; '.(int) $free.' bytes free on its disk';
+                }
 
                 throw new RuntimeException('DATABASE_UNWRITABLE: Molly could not run migrations in '.$database.' ('.$reason.'). Check free disk space and that the database file and its directory are writable.', 0, $exception);
             }
