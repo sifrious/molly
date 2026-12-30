@@ -13,6 +13,7 @@ on:
       - fix/mme-9797-journal-pr-history
       - fix/mme-9797-project-graph-pr-history
       - docs/mme-9813-c029-sandbox-claim
+      - fix/mme-9533-cached-usage-read
 
 permissions:
   contents: read
@@ -82,5 +83,8 @@ jobs:
               vendor/bin/pest --colors=never --fail-on-warning --fail-on-risky --fail-on-phpunit-warning \
                 tests/Unit/Acceptance/SandboxAcceptanceClaimTest.php tests/Feature/DoctorSandboxTest.php tests/Feature/LifecycleRecordingTest.php \
                 --filter='keeps the no-sandbox acceptance claim linked to real current evidence|keeps the checks of a host without an image.*nothing|passes an image that a trial container ran in|leaves an abandoned task failed and retryable when its retry is refused' ;;
+            fix/mme-9533-cached-usage-read)
+              vendor/bin/pest --colors=never --fail-on-warning --fail-on-risky --fail-on-phpunit-warning \
+                tests/Feature/Usage/ProviderUsageTest.php tests/Feature/AllowedProvidersTest.php ;;
             *) exit 2 ;;
           esac

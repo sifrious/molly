@@ -301,6 +301,56 @@ it('prints the usage page JSON, saves a snapshot, and reads it back with --cache
         ->and(count(file($this->mollyHome.'/usage/history.jsonl')))->toBe(1);
 });
 
+it('refuses cached usage without collecting or writing when the snapshot is :dataset', function (?string $original): void {
+    $settings = new SettingsStore($this->mollyHome);
+    $snapshots = new UsageSnapshotStore($settings);
+    $collector = new class implements UsageCollector
+    {
+        public int $calls = 0;
+
+        public function collect(DateTimeImmutable $now, array $settings): array
+        {
+            $this->calls++;
+
+            return [];
+        }
+
+        public function failure(DateTimeImmutable $now, array $settings): array
+        {
+            $this->calls++;
+
+            return [];
+        }
+    };
+    if ($original !== null) {
+        File::ensureDirectoryExists($snapshots->directory());
+        File::put($snapshots->latestPath(), $original);
+        File::put($snapshots->historyPath(), "{\"fixture\":true}\n");
+    }
+
+    app()->instance(GetProviderUsage::class, new GetProviderUsage($settings, $snapshots, new RoutingAdvisor, app(HardwareProbe::class), [$collector]));
+    $exit = Artisan::call('molly:usage', ['--cached' => true, '--json' => true]);
+    $payload = json_decode(Artisan::output(), true, flags: JSON_THROW_ON_ERROR);
+
+    expect([
+        'exit' => $exit,
+        'status' => $payload['status'] ?? null,
+        'error_code' => explode(':', $payload['error'] ?? '')[0],
+        'providers_present' => array_key_exists('providers', $payload),
+        'collector_calls' => $collector->calls,
+        'latest' => is_file($snapshots->latestPath()) ? File::get($snapshots->latestPath()) : null,
+        'history' => is_file($snapshots->historyPath()) ? File::get($snapshots->historyPath()) : null,
+    ])->toBe([
+        'exit' => 1,
+        'status' => 'error',
+        'error_code' => 'USAGE_SNAPSHOT_UNAVAILABLE',
+        'providers_present' => false,
+        'collector_calls' => 0,
+        'latest' => $original,
+        'history' => $original === null ? null : "{\"fixture\":true}\n",
+    ]);
+})->with(['missing' => [null], 'corrupt' => ["invalid snapshot bytes\n"]]);
+
 it('keeps showing other providers when one collector fails', function (): void {
     $failing = new class implements UsageCollector
     {

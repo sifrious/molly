@@ -57,6 +57,10 @@ final class GetProviderUsage
         $allowMetered = ($usage['allow_metered'] ?? false) === true;
 
         $snapshot = $cached ? $this->snapshots->latest() : null;
+        if ($cached && $snapshot === null) {
+            throw new \RuntimeException('USAGE_SNAPSHOT_UNAVAILABLE: No usable saved usage snapshot. Run molly:usage without --cached to measure usage.');
+        }
+
         if ($snapshot !== null) {
             $records = array_map(function (array $record) use ($now): array {
                 $record['freshness'] = ProviderUsage::freshness(ProviderUsage::parse($record['observed_at'] ?? null), $now);

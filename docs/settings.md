@@ -67,7 +67,7 @@ Then it suggests which provider gets the next task. The policy is local first: a
 | Cursor | Nothing yet; shown as not configured | Not yet supported |
 | Anthropic, OpenAI, and xAI APIs | Only whether `ANTHROPIC_API_KEY`, `OPENAI_API_KEY`, or `XAI_API_KEY` is set. The key itself is never read into a record, and no balance request is sent. | Your own key, in Molly's environment |
 
-Each measurement is saved to `~/.molly/usage/latest.json` and appended to `~/.molly/usage/history.jsonl`. The command output names that file as `usage/latest.json`, relative to `MOLLY_HOME`. `molly:usage --cached` shows the last snapshot without measuring again. Records, snapshots and error notes never hold keys, message text, or absolute local paths.
+Each measurement is saved to `~/.molly/usage/latest.json` and appended to `~/.molly/usage/history.jsonl`. The command output names that file as `usage/latest.json`, relative to `MOLLY_HOME`. `molly:usage --cached` shows the last snapshot without measuring again. If the snapshot is missing or invalid, the command exits with `USAGE_SNAPSHOT_UNAVAILABLE` and does not measure or update history. Records, snapshots and error notes never hold keys, message text, or absolute local paths.
 
 ## Runs remember their settings
 
