@@ -828,10 +828,51 @@ fn flagged_or_ok(document: Value, flags: &[&str]) -> Outcome {
     }
 }
 
-#[cfg(feature = "testing")]
-pub(crate) fn approve_auto_lock_for_tests(home: GateHome) -> Outcome {
-    match parse(&["--by".to_owned(), "Mary".to_owned()]) {
-        Ok(args) => approve_auto_lock_in(&args, home).unwrap_or_else(|outcome| outcome),
-        Err(message) => usage(&message),
+#[cfg(test)]
+mod auto_lock_approval_tests {
+    use std::process::Command;
+
+    use super::*;
+
+    #[test]
+    fn approve_auto_lock_refuses_non_person_invocation() {
+        const CHILD: &str = "MOLLY_TEST_ISOLATED_AUTO_LOCK";
+        if std::env::var_os(CHILD).is_none() {
+            // A separate process makes this a non-person invocation even in a person's terminal.
+            // The refusal marker can only take authority away.
+            let output = Command::new(std::env::current_exe().unwrap())
+            .args([
+                "--exact",
+                "cli::auto_lock_approval_tests::approve_auto_lock_refuses_non_person_invocation",
+                "--nocapture",
+            ])
+            .env(CHILD, "1")
+            .env("MOLLY_GATE_REFUSE", "1")
+            .output()
+            .unwrap();
+            assert!(
+                output.status.success(),
+                "stdout: {}\nstderr: {}",
+                String::from_utf8_lossy(&output.stdout),
+                String::from_utf8_lossy(&output.stderr)
+            );
+            return;
+        }
+
+        let root = std::env::temp_dir().join(format!(
+            "molly-gate-isolated-auto-lock-{}",
+            std::process::id()
+        ));
+        let _ = std::fs::remove_dir_all(&root);
+        let gate = root.join("gate");
+        let out = approve_auto_lock_in(
+            &parse(&["--by".to_owned(), "Mary".to_owned()]).unwrap(),
+            GateHome::at(&gate),
+        )
+        .unwrap_or_else(|outcome| outcome);
+        let wrote = gate.exists();
+        let _ = std::fs::remove_dir_all(&root);
+        assert_eq!(out.code, EXIT_NOT_A_PERSON, "stderr: {}", out.stderr);
+        assert!(!wrote, "a refused approval must not write the gate home");
     }
 }

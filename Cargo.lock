@@ -573,7 +573,6 @@ name = "molly-gate"
 version = "0.1.0"
 dependencies = [
  "jsonschema",
- "molly-gate",
  "molly-phpjson",
  "molly-redaction",
  "molly-verify",
