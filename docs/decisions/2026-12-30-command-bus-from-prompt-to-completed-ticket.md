@@ -44,6 +44,11 @@ An audit the same day found that the private local orchestrator called `molly-co
 - **Models.** In the UI the user can set any step or group agent to any available model, per node: local Ollama models, Claude, Gemini, or other configured providers. Model choice is part of the node's config and goes through the same container or config seam, so swapping models needs no code change.
 - **Decoupling.** Agents never call or message each other directly. All routing goes through the bus, and the ledger records every agent dispatch.
 
+## Step 3 retrieval and the decisions graph
+
+- **Step 3 (`statement`) retrieval.** It uses mostly deterministic retrieval through Molly's shared retrieval contract, the three-graph RAG, which can be extended to more graphs. It gets version-appropriate docs, pinned to the project's lockfile versions; design patterns; and architecture decisions. It uses all registered graphs to find reusable structures, following the existing rule that step 3 uses all RAG graphs. Every plan claim cites the retrieved item ids. Free-form model search is a fallback only, and when it is used, the ledger records that. The evidence pack described in [the knowledge graph](../knowledge-graph.md) already reads the framework docs pinned to `composer.lock`, the application graph, the work graph and every registered graph, and lists recorded decisions among the reusable candidates.
+- **Decisions feed the graph.** Decisions and insights from `follow_up`, and accepted ADRs, are written into a decisions graph namespace, registered like any other graph. Later step 3 retrieval reads it. The write is a command on the bus and is recorded in the ledger.
+
 ## UI: views and reusable panels
 
 The canvas, inspector and forms are shared by Burdgen's Loop route editor and Molly's local UI.
@@ -97,6 +102,8 @@ Parent: MME-10161.
 | MME-10166 | Runners and clients may only submit intake and read the ledger |
 | MME-10167 | Completion guard |
 | MME-10168 | Step agents and group agents, with typed `group_context` |
+| MME-10177 | Step 3 (`statement`) retrieval through the shared retrieval contract |
+| MME-10178 | Decisions and insights feed a decisions graph |
 | MME-10169 | View: workflow library |
 | MME-10170 | View: graph editor |
 | MME-10171 | View: step editor |
