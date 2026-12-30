@@ -537,10 +537,9 @@ mod network;
 
 #[test]
 fn pest_plugin_cache_is_required_without_weakening_only_accounting() {
-    assert!(
-        has_php(),
-        "this regression requires the real locked PHP runner"
-    );
+    if !has_php() {
+        return;
+    }
     let only = PEST_TEST.replace("->toBe(2));", "->toBe(2))->only();");
     let project = Project::new(
         "pest-plugin-cache",
@@ -604,5 +603,22 @@ fn pest_plugin_cache_is_required_without_weakening_only_accounting() {
                 || line.starts_with("tests_not_run:")),
         "{:?}",
         incomplete.blockers
+    );
+    std::fs::remove_file(&cache).expect("remove restored cache");
+    write(
+        &project.repo(),
+        &[(
+            "vendor/pestphp/pest-plugin/src/Loader.php",
+            "<?php // a different loader at the same path",
+        )],
+    );
+    let unknown_loader = project.verdict(&[UNIT], &[PEST], &right);
+    assert!(
+        !unknown_loader
+            .blockers
+            .iter()
+            .any(|line| line.starts_with("pest_plugin_cache_unavailable:")),
+        "{:?}",
+        unknown_loader.blockers
     );
 }

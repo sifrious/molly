@@ -88,7 +88,7 @@ fn missing_pest_plugin_cache(base: &Path) -> bool {
     const ENVIRONMENT: &str = "Pest\\Plugins\\Environment";
     const ONLY: &str = "Pest\\Plugins\\Only";
 
-    let read_json = |file: &Path| -> Option<Value> {
+    let read_small_regular = |file: &Path| -> Option<Vec<u8>> {
         use std::io::Read as _;
 
         const LIMIT: u64 = 1_048_576;
@@ -105,8 +105,10 @@ fn missing_pest_plugin_cache(base: &Path) -> bool {
         if bytes.len() as u64 > LIMIT {
             return None;
         }
-        serde_json::from_slice(&bytes).ok()
+        Some(bytes)
     };
+    let read_json =
+        |file: &Path| -> Option<Value> { serde_json::from_slice(&read_small_regular(file)?).ok() };
     let has_hooks = |plugins: &Value| {
         plugins.as_array().is_some_and(|entries| {
             entries.iter().all(Value::is_string)
@@ -117,7 +119,11 @@ fn missing_pest_plugin_cache(base: &Path) -> bool {
     };
 
     let vendor = base.join("vendor");
-    if !vendor.join("pestphp/pest-plugin/src/Loader.php").is_file() {
+    // pestphp/pest-plugin v4.0.0, 9d4b93d7f73d3f9c3189bb22c220fef271cdf568.
+    // Unknown loader bytes go through normal protected discovery, not this diagnostic.
+    const CACHE_LOADER: &str = "d9b9703703f40dec751c269b4f7456f2dfe85f373f50cd618db9f616e27c7492";
+    let loader = vendor.join("pestphp/pest-plugin/src/Loader.php");
+    if !read_small_regular(&loader).is_some_and(|bytes| crate::sha256_hex(&bytes) == CACHE_LOADER) {
         return false;
     }
     let Some(metadata) = read_json(&vendor.join("pestphp/pest/composer.json")) else {
