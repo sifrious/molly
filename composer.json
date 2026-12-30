@@ -30,6 +30,9 @@
         "pestphp/pest": "^4.7",
         "pestphp/pest-plugin-laravel": "^4.1"
     },
+    "conflict": {
+        "symfony/translation": ">=6.4 <6.4.3 || >=7.0 <7.0.3"
+    },
     "autoload": {
         "psr-4": {
             "Sifrious\\Molly\\": "src/"
