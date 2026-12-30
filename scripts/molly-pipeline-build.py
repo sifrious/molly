@@ -292,7 +292,14 @@ def build(args, manifest, leased, base_dir):
         require(valid_sb,
                 "packet_invalid", "private rework allows at most one valid review send-back retry")
     root.mkdir(mode=0o700, exist_ok=True)
+    orig_task_sha = sha256(task)
     task = retry_packet(args.triage_dir, leased, task, repo, root)
+    if loop is not None and leased.get("retry_evidence") is not None:
+        doc = json.loads(loop)
+        cp = doc.get("private_protocol", {}).get("checkpoint")
+        if isinstance(cp, dict) and cp.get("task_sha256") == orig_task_sha:
+            cp["task_sha256"] = sha256(task)
+            loop = json.dumps(doc).encode()
     environment = dict(os.environ, MOLLY_HOME=str(root / "home"),
                        MOLLY_PROVIDERS="ollama", MOLLY_LOCAL_MODEL_SLOT=str(args.model_slot))
     (root / "home").mkdir(mode=0o700, exist_ok=True)
@@ -319,7 +326,7 @@ def build(args, manifest, leased, base_dir):
 
 
 def submit_triage(args, accepted):
-    if args.triage_dir is None or args.packet_policy == "private":
+    if args.triage_dir is None or getattr(args, "packet_policy", "ordinary") == "private":
         return
     paths = sorted(args.triage_dir.glob("*.json"))
     require(len(paths) <= 256, "packet_invalid", "archive old private triage receipts before continuing")
