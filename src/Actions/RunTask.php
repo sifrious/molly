@@ -18,6 +18,7 @@ use Sifrious\Molly\RunStopped;
 use Sifrious\Molly\Settings\AllowedProviders;
 use Sifrious\Molly\Settings\RunSettings;
 use Sifrious\Molly\Verification\FalseGreenVerifier;
+use Sifrious\Molly\Verification\ScopedApplicationClasses;
 use Sifrious\Molly\Workspace;
 use Sifrious\Molly\Workspace\BindWorkspaceReference;
 use Sifrious\Molly\Workspace\Directory;
@@ -91,7 +92,7 @@ class RunTask
                 ],
             ]);
 
-            return $this->execute($run, $files, $before, $testPath, $progress, $shouldStop, $workspaceLease, $previousAttempt, $allowTestEdits, $testDigest, $taskId, $heartbeat, $prepared, $settings);
+            return $this->execute($run, $files, $before, $testPath, $progress, $shouldStop, $workspaceLease, $previousAttempt, $allowTestEdits, $testDigest, $taskId, $heartbeat, $prepared, $settings, ScopedApplicationClasses::storyPaths($taskRow?->source['scope']['files'] ?? null));
         });
     }
 
@@ -133,7 +134,7 @@ class RunTask
     }
 
     /** @param array<string, ?string> $before */
-    private function execute(Run $run, Workspace $workspace, array $before, string $testPath, ?Closure $progress, ?Closure $shouldStop, string $workspaceLease, ?array $previousAttempt, bool $allowTestEdits, ?string $testDigest, ?string $taskId, ?Closure $heartbeat, ?Closure $prepared, RunSettings $settings): Run
+    private function execute(Run $run, Workspace $workspace, array $before, string $testPath, ?Closure $progress, ?Closure $shouldStop, string $workspaceLease, ?array $previousAttempt, bool $allowTestEdits, ?string $testDigest, ?string $taskId, ?Closure $heartbeat, ?Closure $prepared, RunSettings $settings, array $implementationPaths): Run
     {
         $report = $run->report;
         $evidence = storage_path('molly/'.$run->id);
@@ -158,7 +159,7 @@ class RunTask
             $stage = $allowTestEdits ? 'test_authoring' : ($previousAttempt === null ? 'generation' : 'repair');
             $report['inference_expected'] = [$stage];
             try {
-                $proposal = InferenceTrace::within($evidence.'/inference', $stage, fn (): array => $this->generate->handle($run->prompt, $before, $testPath, $settings, $previousAttempt, $allowTestEdits, $testDigest, $allowTestEdits ? $this->pestConfiguration($workspace, $before) : [], LivewireLayout::forWorkspace($workspace->path)->toArray(), $workspace->path));
+                $proposal = InferenceTrace::within($evidence.'/inference', $stage, fn (): array => $this->generate->handle($run->prompt, $before, $testPath, $settings, $previousAttempt, $allowTestEdits, $testDigest, $allowTestEdits ? $this->pestConfiguration($workspace, $before) : [], LivewireLayout::forWorkspace($workspace->path)->toArray(), $workspace->path, $implementationPaths));
             } finally {
                 $report['model_identity'] = $this->modelIdentity->handle(intdiv(hrtime(true) - $generationStarted, 1_000_000), $settings);
                 $run->update(['report' => $report]);
@@ -214,7 +215,7 @@ class RunTask
                 $report['review'] = InferenceTrace::within($evidence.'/inference', 'review', fn (): array => $this->review->handle($run->prompt, $before, $after, $settings, $workspace->path, $structure));
             }
             if ($allowTestEdits) {
-                $report['authored_test'] = $this->checkAuthoredTest(is_array($report['verification'] ?? null) ? $report['verification'] : [], $workspace->path, $testPath);
+                $report['authored_test'] = $this->checkAuthoredTest(is_array($report['verification'] ?? null) ? $report['verification'] : [], $workspace->path, $testPath, [...array_keys($before), ...$implementationPaths]);
             }
             $run->update(['report' => $report]);
 
@@ -401,10 +402,10 @@ class RunTask
      * @param  array<string, mixed>  $verification
      * @return array<string, mixed>
      */
-    private function checkAuthoredTest(array $verification, string $workspace, string $testPath): array
+    private function checkAuthoredTest(array $verification, string $workspace, string $testPath, array $paths): array
     {
         return [
-            ...$this->redBaseline->classify($verification, $workspace, $testPath),
+            ...$this->redBaseline->classify($verification, $workspace, $testPath, $paths),
             'test_path' => $testPath,
             'tests' => $verification['tests'] ?? 0,
             'failures' => $verification['failures'] ?? 0,

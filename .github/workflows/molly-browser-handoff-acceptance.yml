@@ -5,6 +5,7 @@ on:
       - docs/mme-7382-browser-task-handoff
       - docs/mme-9832-rc19-compatibility-evidence
       - fix/mme-9804-authored-test-classification
+      - fix/mme-9823-authored-class-scope
 
 permissions:
   contents: read
@@ -41,5 +42,10 @@ jobs:
             fix/mme-9804-authored-test-classification)
               vendor/bin/pest --colors=never --fail-on-warning --fail-on-risky --fail-on-phpunit-warning \
                 tests/Feature/AuthoredTestCheckTest.php ;;
+            fix/mme-9823-authored-class-scope)
+              vendor/bin/pest --colors=never --fail-on-warning --fail-on-risky --fail-on-phpunit-warning \
+                tests/Feature/AiActionsTest.php tests/Feature/AuthoredTestCheckTest.php \
+                tests/Feature/StoryFlowTest.php tests/Feature/LockEnvironmentFailureTest.php \
+                tests/Feature/LockProtectedTestTest.php tests/Unit/Seams/DeclarationSpanTest.php ;;
             *) exit 2 ;;
           esac

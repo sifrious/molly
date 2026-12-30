@@ -200,3 +200,36 @@ it('names an invalid molly.timeout instead of the generic provider message', fun
     'negative' => [-5, '-5'],
     'text' => ['soon', '"soon"'],
 ]);
+
+it('refuses a scoped Livewire test only when its component cannot exist within the task', function (string $component, bool $exists, bool $refuse): void {
+    Http::preventStrayRequests();
+    $workspace = sys_get_temp_dir().'/molly-author-'.bin2hex(random_bytes(6));
+    mkdir($workspace.'/app/Livewire', 0700, true);
+    $path = 'tests/Feature/HelloCounterTest.php';
+    $content = '<?php'.PHP_EOL
+        .'use App\\Livewire\\'.$component.';'.PHP_EOL
+        .'it("renders the counter", fn () => Livewire::test('.$component.'::class));';
+    if ($exists) {
+        file_put_contents($workspace.'/app/Livewire/'.$component.'.php', '<?php namespace App\\Livewire; class '.$component.' {}');
+    }
+    try {
+        $proposal = ['summary' => 'Cover the counter.', 'files' => [['path' => $path, 'content' => $content]]];
+        ChangeWriter::fake([$proposal])->preventStrayPrompts();
+        $author = fn () => app(GenerateChanges::class)->handle(
+            'Author counter acceptance.', [$path => null, 'app/Livewire/HelloCounter.php' => null], $path,
+            runSettings(), allowTestEdits: true, workspace: $workspace,
+        );
+
+        if ($refuse) {
+            expect($author)->toThrow(RuntimeException::class, 'TEST_AUTHORING_INVALID');
+        } else {
+            expect($author())->toBe($proposal);
+        }
+    } finally {
+        \Illuminate\Support\Facades\File::deleteDirectory($workspace);
+    }
+})->with([
+    'out-of-scope missing Counter' => ['Counter', false, true],
+    'new scoped HelloCounter' => ['HelloCounter', false, false],
+    'existing unscoped Counter' => ['Counter', true, false],
+]);

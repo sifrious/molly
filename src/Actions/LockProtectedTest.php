@@ -49,7 +49,7 @@ class LockProtectedTest
             throw new RuntimeException('PROTECTED_TEST_MISSING: Create the required Pest test before locking it.');
         }
         // Run the test as it is now. A test that cannot run is not locked; it goes back for a rewrite.
-        $check = $this->redBaseline->check($task);
+        $check = $this->redBaseline->check($task, $implementationPaths);
         if (($check['test_broken'] ?? false) === true) {
             throw new AuthoredTestBroken($task, $check, $this->attempts->authoringNextStep($task, $check));
         }

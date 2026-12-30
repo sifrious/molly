@@ -13,9 +13,13 @@ class PestTestAuthoring
     /**
      * @throws RuntimeException
      */
-    public function assertAcceptable(string $content): void
+    public function assertAcceptable(string $content, ?ScopedApplicationClasses $classes = null): void
     {
         $issues = $this->issues($content);
+        $missing = $classes?->unsupportedReferences($content) ?? [];
+        if ($missing !== []) {
+            $issues[] = 'These application classes do not exist and are outside the implementation scope: '.implode(', ', $missing).'. Use an existing or planned application class.';
+        }
         if ($issues === []) {
             return;
         }
