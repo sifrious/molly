@@ -21,15 +21,19 @@ Let operators dispatch independent tickets while previous tickets are waiting fo
 | R12 | E | When a prepared ticket is claimed, the builder runs the pinned task and workflow in its own attempt. |
 | R13 | E | When a build cannot provide scope-checked passing evidence, the worker reports a typed failure without claiming a commit. |
 | R14 | E | When a build has passing evidence and an in-scope change, the builder records the exact local commit. |
+| R15 | E | A trusted retryable triage decision for the current failed attempt makes it eligible immediately, without releasing reservations. |
+| R16 | E | A retry uses new bounded triage evidence without widening scope, changing protected checks, or exceeding three automatic attempts. |
+| R17 | E | Multiple worker slots can prepare and verify while one heavyweight local model request is active per configured model slot. |
+| R18 | E | An exact current CI batch with all required checks records one atomic result. |
 
 ## Out of scope
 - Network authentication, receiving or deploying webhooks, pushing commits.
 - Automatically discovering write scopes, prerequisite cycles, or provider limits.
-- Lease expiry, crash takeover, unattended pre-commit failure recovery, metrics/feed display and production operation.
+- Lease expiry, crash takeover, automatic translation of unknown failure evidence, metrics/feed display and production operation.
 
 ## Assumptions
 - Workers call the entrypoint from an authorized local adapter that supplies trusted events. One worker identifier has one active build; parallel workers have different IDs.
-- Check names and repository identities are normalized and authenticated by caller; named expected checks are fixed at enrollment. A failed check requires explicit retry.
+- Check names and repository identities are normalized and authenticated by caller; named expected checks are fixed at enrollment. A failed check stays reserved until explicit retry or a trusted current retryable triage receipt.
 - Reservations cover only declared repository paths; renamed paths require both names in the scope. Enrollment order breaks scheduling ties.
 
 ## Vocabulary

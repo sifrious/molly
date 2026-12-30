@@ -1,6 +1,8 @@
 #!/usr/bin/env python3
 """Trusted private-packet adapter for molly-core pipeline; never pushes."""
 import argparse
+from concurrent.futures import ThreadPoolExecutor
+import fcntl
 import hashlib
 import ipaddress
 import json
@@ -9,10 +11,13 @@ from pathlib import Path
 import re
 import subprocess
 import sys
+import threading
+import time
 from urllib.parse import urlsplit
 
 NAME = re.compile(r"[A-Za-z0-9_.-]{1,128}\Z")
 SHA = re.compile(r"[0-9a-f]{40}\Z")
+DIGEST = re.compile(r"[0-9a-f]{64}\Z")
 
 
 class Refusal(Exception):
@@ -127,6 +132,62 @@ def make_commit(root, repository, revision, expected, diff, ticket):
     return sha
 
 
+def triage_receipt(path):
+    require(not path.is_symlink() and path.is_file() and path.stat().st_size <= 4096,
+            "packet_invalid", "triage must be a regular local receipt of at most 4 KiB")
+    with path.open("rb") as handle:
+        data = handle.read(4097)
+    digest = hashlib.sha256(data).hexdigest()
+    receipt = json.loads(data)
+    require(len(data) <= 4096 and path.name == digest + ".json"
+            and isinstance(receipt, dict) and set(receipt) ==
+            {"schema", "ticket", "attempt", "repo", "classification", "failure", "remedy"}
+            and receipt["schema"] == "molly.pipeline-triage.v1"
+            and receipt["classification"] == "retryable" and isinstance(receipt["remedy"], str)
+            and 1 <= len(receipt["remedy"].strip()) <= 1200
+            and all(ch.isprintable() or ch == "\n" for ch in receipt["remedy"]),
+            "packet_invalid", "triage receipt digest, schema or bounded remedy is invalid")
+    failure = receipt["failure"]
+    require(isinstance(receipt["ticket"], str) and NAME.fullmatch(receipt["ticket"])
+            and isinstance(receipt["repo"], str) and re.fullmatch(r"[a-z0-9_.-]+/[a-z0-9_.-]+", receipt["repo"])
+            and type(receipt["attempt"]) is int and 1 <= receipt["attempt"] < 3
+            and isinstance(failure, dict) and (failure == {"reason": "run_failed"}
+                 or set(failure) == {"sha", "check"} and isinstance(failure["sha"], str)
+                 and SHA.fullmatch(failure["sha"]) and isinstance(failure["check"], str)
+                 and 1 <= len(failure["check"]) <= 128 and failure["check"].isprintable()),
+            "packet_invalid", "triage does not name a retryable failed step")
+    return receipt, digest
+
+
+def retry_packet(path, leased, original, repo, root):
+    digest = leased.get("retry_evidence")
+    require(digest is None or isinstance(digest, str) and DIGEST.fullmatch(digest),
+            "packet_invalid", "invalid retry evidence digest")
+    if digest is None:
+        return original
+    require(path is not None, "packet_invalid", "retry needs its private triage receipt directory")
+    receipt, _ = triage_receipt(path / (digest + ".json"))
+    spec = leased["spec"]
+    require(receipt["ticket"] == spec["ticket"] and receipt["repo"] == spec["repo"]
+            and receipt["attempt"] == leased["attempt"] - 1,
+            "packet_invalid", "retry receipt is not for this exact prior attempt")
+    source = root / "pinned-repo"
+    if not source.is_symlink():
+        source.symlink_to(repo, target_is_directory=True)
+    require(source.resolve(strict=True) == repo, "packet_invalid", "retry repository does not match pinned root")
+    retry = json.loads(original.read_bytes())
+    retry["repo"] = source.name
+    retry["description"] += f"\n\nLocal triage for previous attempt ({digest}): {receipt['remedy']}"
+    encoded = json.dumps(retry).encode()
+    derived = root / "retry-task.json"
+    if not derived.exists():
+        with derived.open("xb") as file:
+            file.write(encoded)
+    require(not derived.is_symlink() and derived.read_bytes() == encoded,
+            "packet_invalid", "resumed retry task does not match its fixed receipt")
+    return derived
+
+
 def build(args, manifest, leased, base_dir):
     spec, attempt = leased["spec"], leased["attempt"]
     ticket = spec["ticket"]
@@ -135,7 +196,9 @@ def build(args, manifest, leased, base_dir):
     root = base_dir / f"{ticket}-attempt-{attempt}"
     root.mkdir(mode=0o700, exist_ok=True)
     task, workflow, repo, revision = frozen_packet(manifest, leased)
-    environment = dict(os.environ, MOLLY_HOME=str(root / "home"))
+    task = retry_packet(args.triage_dir, leased, task, repo, root)
+    environment = dict(os.environ, MOLLY_HOME=str(root / "home"),
+                       MOLLY_PROVIDERS="ollama", MOLLY_LOCAL_MODEL_SLOT=str(args.model_slot))
     (root / "home").mkdir(mode=0o700, exist_ok=True)
     evidence = root / "evidence"
     try:
@@ -156,27 +219,101 @@ def build(args, manifest, leased, base_dir):
         raise Refusal("commit_failed", "could not create isolated local commit") from error
 
 
+def submit_triage(args, accepted):
+    if args.triage_dir is None:
+        return
+    paths = sorted(args.triage_dir.glob("*.json"))
+    require(len(paths) <= 256, "packet_invalid", "archive old private triage receipts before continuing")
+    for path in paths:
+        if path.name in accepted:
+            continue
+        try:
+            receipt, digest = triage_receipt(path)
+        except (Refusal, OSError, ValueError, KeyError, TypeError):
+            accepted.add(path.name)
+            print("pipeline: skipped an invalid private triage receipt", file=sys.stderr, flush=True)
+            continue
+        event = {key: receipt[key] for key in ("ticket", "attempt", "repo", "classification", "failure")}
+        event.update(event="triaged_retry", evidence_sha256=digest)
+        if create_entry(args.coordinator, args.database, event)["changed"]:
+            accepted.add(path.name)
+
+
 def drive(args, manifest):
     args.ollama = loopback(args.ollama)
+    require(NAME.fullmatch(args.worker) and args.worker not in (".", "..") and len(args.worker) <= 120,
+            "packet_invalid", "worker is not a safe pool identity")
+    args.database = str(Path(args.database).resolve())
+    args.triage_dir = (Path(args.triage_dir).resolve(strict=True) if args.triage_dir else None)
+    args.model_slot = Path(args.model_slot or args.database + ".model.sqlite").resolve()
+    require(args.model_slot != Path(args.database), "packet_invalid", "use a separate database for the model slot")
     base_dir = Path(args.attempt_dir).resolve()
     base_dir.mkdir(mode=0o700, parents=True, exist_ok=True)
-    result = create_entry(args.coordinator, args.database, {"event": "claim", "worker": args.worker})
-    for index in range(args.max_jobs):
-        leased = result["claim"]
-        if leased is None:
-            break
-        spec = leased["spec"]
-        event = {"ticket": spec["ticket"], "repo": spec["repo"], "attempt": leased["attempt"], "worker": args.worker}
+    if args.workers > 1:
+        require(json.loads(command([args.runner, "pipeline-capabilities"]).stdout)["local_model_slot"],
+                "packet_invalid", "parallel builds require a runner that supports the model slot")
+    budget = args.max_jobs
+    scheduler = threading.Lock()
+    stop = threading.Event()
+    accepted = set()
+
+    def next_claim(worker, event=None):
+        nonlocal budget
+        with scheduler:
+            if event is None:
+                if budget == 0 or stop.is_set():
+                    return None
+                submit_triage(args, accepted)
+                event = {"event": "claim", "worker": worker}
+                result = create_entry(args.coordinator, args.database, event)
+            else:
+                result = create_entry(args.coordinator, args.database, event)
+                require(result["changed"], "packet_invalid", "coordinator refused current build completion")
+                print(json.dumps(event), flush=True)
+                return None
+            if result["claim"] is not None:
+                budget -= 1
+            return result["claim"]
+
+    def lane(worker):
+        lock_file = Path(args.database).with_name(Path(args.database).name + "." + worker + ".lock")
+        with os.fdopen(os.open(lock_file, os.O_CREAT | os.O_RDWR | os.O_NOFOLLOW, 0o600), "rb") as slot:
+            try:
+                fcntl.flock(slot, fcntl.LOCK_EX | fcntl.LOCK_NB)
+            except BlockingIOError as error:
+                raise Refusal("lease_busy", "this worker identity is already active") from error
+            while not stop.is_set():
+                leased = next_claim(worker)
+                if leased is None:
+                    if not args.watch or budget == 0:
+                        return
+                    stop.wait(0.25)
+                    continue
+                spec = leased["spec"]
+                event = {"ticket": spec["ticket"], "repo": spec["repo"], "attempt": leased["attempt"], "worker": worker}
+                try:
+                    event.update(event="built", sha=build(args, manifest, leased, base_dir))
+                except Refusal as error:
+                    event.update(event="build_failed", reason=error.reason)
+                except (OSError, ValueError, KeyError, subprocess.CalledProcessError):
+                    event.update(event="build_failed", reason="packet_invalid")
+                next_claim(worker, event)
+
+    def worker(name):
         try:
-            event.update(event="built", sha=build(args, manifest, leased, base_dir))
-        except Refusal as error:
-            event.update(event="build_failed", reason=error.reason)
-        except (OSError, ValueError, KeyError, subprocess.CalledProcessError):
-            event.update(event="build_failed", reason="packet_invalid")
-        next_worker = args.worker if index + 1 < args.max_jobs else None
-        result = create_entry(args.coordinator, args.database, event, next_worker)
-        require(result["changed"], "packet_invalid", "coordinator refused current build completion")
-        print(json.dumps(event), flush=True)
+            lane(name)
+        except BaseException:
+            stop.set()
+            raise
+
+    with ThreadPoolExecutor(max_workers=args.workers) as pool:
+        futures = [pool.submit(worker, args.worker if index == 0 else f"{args.worker}-{index + 1}")
+                   for index in range(args.workers)]
+        try:
+            for future in futures:
+                future.result()
+        finally:
+            stop.set()
 
 
 def main():
@@ -189,6 +326,10 @@ def main():
     for option in ("manifest", "database", "attempt-dir", "coordinator", "runner", "worker", "ollama"):
         run.add_argument("--" + option, required=True)
     run.add_argument("--max-jobs", type=int, default=1)
+    run.add_argument("--workers", type=int, default=1)
+    run.add_argument("--watch", action="store_true", help="keep idle slots available for new work or triage")
+    run.add_argument("--triage-dir", help="private directory of hash-named retryable review receipts")
+    run.add_argument("--model-slot", help="shared local SQLite slot for heavyweight requests")
     args = parser.parse_args()
     try:
         if args.operation == "pin":
@@ -196,7 +337,8 @@ def main():
             _, _, _, pins = packet(task, workflow)
             print(json.dumps({args.ticket: {"repo": args.repo, "task": str(task), "workflow": str(workflow), "pins": pins}}))
         else:
-            require(1 <= args.max_jobs <= 32, "packet_invalid", "max-jobs must be 1–32")
+            require(1 <= args.max_jobs <= 32 and 1 <= args.workers <= 8,
+                    "packet_invalid", "max-jobs must be 1–32; workers must be 1–8")
             drive(args, json.loads(Path(args.manifest).read_bytes()))
     except (Refusal, OSError, ValueError, KeyError, subprocess.CalledProcessError) as error:
         print(f"pipeline: {error if isinstance(error, Refusal) else type(error).__name__}", file=sys.stderr)

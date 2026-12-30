@@ -228,6 +228,7 @@ fn run(args: &[&str]) -> Result<(String, u8), Failure> {
         ["settings", rest @ ..] => settings_cli::settings(rest).map_err(Failure::Usage),
         ["settings-set", rest @ ..] => settings_cli::settings_set(rest).map_err(Failure::Usage),
         ["journal", rest @ ..] => task_journal::run(rest).map_err(Failure::Usage),
+        ["pipeline-capabilities"] => Ok((r#"{"local_model_slot":true,"triaged_retry":true,"ci_batch":true}"#.to_owned(), 0)),
         ["pipeline", database] => pipeline::run(database).map_err(Failure::Usage),
         ["workspace", rest @ ..] => workspace::run(rest).map_err(Failure::Usage),
         ["render", rest @ ..] => term_render::cli::run(rest).map_err(Failure::Usage),

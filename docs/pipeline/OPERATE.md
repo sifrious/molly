@@ -18,7 +18,7 @@ Start the returned work immediately. The same operation persists A as waiting to
     printf '{"event":{"event":"ci","ticket":"A","attempt":1,"repo":"owner/project","sha":"%s","check":"tests","success":true}}\n' "$sha" | molly-core pipeline "$PIPELINE_DB"
     printf '{"event":{"event":"ci","ticket":"A","attempt":1,"repo":"owner/project","sha":"%s","check":"lint","success":true}}\n' "$sha" | molly-core pipeline "$PIPELINE_DB"
 
-Feed CI only from a trusted GitHub transport verifying repository, pushed ref/head SHA, trusted check producer/workflow, freshness and terminal completion. The coordinator checks exact attempt, repository, commit and required check name but does not authenticate GitHub. False means an authoritative terminal failure, not pending, neutral or unknown. Explicit retry advances only that failed ticket and keeps its reservations.
+Feed CI only from a trusted GitHub transport verifying repository, pushed ref/head SHA, trusted check producer/workflow, freshness and terminal completion. The coordinator checks exact attempt, repository, commit and required check name but does not authenticate GitHub. False means an authoritative terminal failure, not pending, neutral or unknown. A trusted adapter can send one atomic `ci_batch` for the complete required check map instead of sending each check separately. Both require the exact current attempt, repository and commit. A failed batch records the first failed check in check-name order. Explicit and triaged retry keep the failed ticket’s reservations.
 
 Use next_worker to claim immediately within an accepted transition. If a worker lost its claim response, the same identity can request its persisted lease again; changed:false distinguishes recovery from a new claim. Do not start two active processes with the same worker identity. Automatic abandoned-worker takeover, remote reconciliation, and production adapter wiring are separate work.
 
@@ -29,7 +29,7 @@ Use next_worker to claim immediately within an accepted transition. If a worker 
 - C: Shell branches only for I/O, pre-acceptance limits, invalid replay and persistence of returned changes. Its SQLite transaction stops two executables from claiming the same ticket; no daemon.
 - D: Local build, pushed commit and CI are explicit data dependencies.
 - E: One reachable local command, one existing SQLite dependency, no provider abstraction.
-- F: Core is under 400 lines; stage rules use focused helpers and real CLI tests.
+- F: Pure stage transitions use focused helpers and real CLI tests. The worker does not duplicate their decisions.
 - G: No performance layer. Replay grows with accepted history; measure a real batch first. This is a bounded local pilot, not a proven high-volume scheduler.
 
 ## Connect a local builder
@@ -48,3 +48,54 @@ Pin is read-only except for the caller's redirected output. For more jobs, merge
 Adapter regression (needs the built debug binary and compiler/toolchain for the protected fixture, not a live model):
 
     MOLLY_PIPELINE_TEST_BINARY="$PWD/target/debug/molly-core" python3 scripts/test-molly-pipeline-build.py
+
+## Run multiple worker slots
+
+Use the same reviewed binary for the coordinator and runner, and add
+`--workers 2 --watch --max-jobs 32 --triage-dir /path/to/private-receipts`
+to `drive`. Each worker identity has one active process and one SQLite claim.
+Eligible scopes prepare and verify independently. Workers do not wait for
+another ticket's push or CI. `--watch` leaves idle slots available until the
+attempt budget for this command is used or the operator stops it; without it
+idle slots exit. Each dispatch attempt counts towards `--max-jobs`.
+
+Builders force the Ollama-only provider allowlist. Their model slot is separate
+from the coordinator database, and held only while a generation or warm-up
+request is in flight. Use the same `--model-slot /path/to/ollama-slot.sqlite`
+for different local pools that share the inference service. Other tools that
+do not participate in this slot are not serialized by Molly. The slots share
+no credentials and do not constrain third-party client or server processes.
+
+## Retry after triage
+
+A trusted triage producer writes a receipt to the watched private directory
+only after classifying an exact terminal failure and preparing corrected
+guidance. Store each JSON file under the lowercase SHA-256 of its exact bytes
+plus `.json`, using an atomic rename. Up to 256 receipts fit in one inbox.
+Example for one local run failure:
+
+    {
+      "schema":"molly.pipeline-triage.v1",
+      "ticket":"A",
+      "attempt":1,
+      "repo":"owner/project",
+      "classification":"retryable",
+      "failure":{"reason":"run_failed"},
+      "remedy":"Describe what the next attempt should correct without changing scope or its protected verification."
+    }
+
+For remote CI, bind the receipt to the exact checked commit and rejected
+required check: `"failure":{"sha":"<40-hex commit>","check":"tests"}`.
+The authenticated CI receiver must classify and summarize that failure; the
+builder does not fetch or trust raw remote text. A receipt by itself is not
+authority to change the protected test or publish.
+
+A running builder picks up the receipt without waiting for another approval,
+records it against the exact failed attempt, and then gives the next local
+worker the retry. The new model attempt receives the bounded remedy and its
+digest, but retains the original pinned source revision, write scope,
+workflow, and protected verification. Replays, stale reports and repeated
+digest values cannot grant another retry; automatically triaged work has
+three total attempts per ticket. Unsafe scope/evidence, invalid packets,
+and absent or invalid triage do not retry automatically. Workers do not
+take over an abandoned slot under another worker identity.

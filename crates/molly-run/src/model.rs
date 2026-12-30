@@ -322,6 +322,8 @@ fn ollama(
     bounded_tokens: Option<u16>,
 ) -> Result<Value, String> {
     check_local_model_url(url).map_err(|error| error.to_string())?;
+    let _slot = molly_provider::local_model_slot()
+        .map_err(|_| "local model slot is unavailable".to_owned())?;
     let agent = ureq::AgentBuilder::new().redirects(0).build();
     let response = agent
         .post(&format!("{url}/api/generate"))
