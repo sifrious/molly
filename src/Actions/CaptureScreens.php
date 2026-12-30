@@ -203,6 +203,8 @@ final class CaptureScreens
             }
             $position += 100;
         }
+        // Stop before the first browser starts. The runner checks again as it starts each server.
+        array_map(TargetApp::requireFreePort(...), array_column($jobs, 'port'));
         [$captures, $chromium] = $this->run($jobs, $plan, $inventory['routes'], $directory, (bool) ($options['repeat'] ?? false), max(1, (int) ($options['workers'] ?? 4)), $progress);
 
         return [$states, $captures, $chromium];
