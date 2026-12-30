@@ -158,11 +158,11 @@ Jev is off unless `MOLLY_JEV_ENABLED=true`. When it is off, Molly makes no class
 | `molly.jev.timeout` | `30` | Seconds per request, from 1 to 120. |
 | `molly.jev.instructions` | the task-advice question | The question asked for failed-task advice. |
 
-The credential belongs to Laravel AI: `ai.providers.typesafe.key`, from `TYPESAFE_API_KEY`. Molly has no TypeSafe client of its own.
+The credential belongs to Laravel AI: `ai.providers.typesafe.key`, from `TYPESAFE_API_KEY`. Molly has no TypeSafe client of its own. To use a custom base URL for Jev, set `ai.providers.typesafe.url` in your application config. The bundled Laravel AI config does not map a URL environment variable for this provider. Molly's `TYPESAFE_BASE_URL` entry for Ask provider discovery does not set the Jev SDK URL.
 
 ### Laravel AI version
 
-Molly requires `laravel/ai ^1.0` and locks `v1.6.0` for its own tests. Laravel AI v1.0.0 (tag commit `101c7ea33cd8569d82570f753fbf38e48b7d3d95`, released 2026-09-23) contains commit `f0a5d4f3c5bddda7c8975eb79e92d62811197484` from Laravel AI pull request #1049, the classification API that Molly previously pinned by commit. No development branch or inline alias is needed.
+Molly declares `laravel/ai ^1.0`. In a Molly checkout, run `composer show --locked laravel/ai` to see the version recorded in its lockfile. Your consuming application resolves its own version. Laravel AI v1.0.0 (tag commit `101c7ea33cd8569d82570f753fbf38e48b7d3d95`, released 2026-09-23) contains commit `f0a5d4f3c5bddda7c8975eb79e92d62811197484` from Laravel AI pull request #1049, the classification API that Molly previously pinned by commit. No development branch or inline alias is needed.
 
 If your application still pins the old commit or a `0.11.99` alias, replace it with the stable constraint:
 
@@ -172,9 +172,9 @@ php artisan config:clear
 php artisan molly:doctor
 ```
 
-If you published `config/ai.php` under 0.11, merge the `typesafe` provider from `vendor/laravel/ai/config/ai.php` into your file and keep your other providers. A published file replaces the package's provider list, so the gate reports `jev_unconfigured` until the `typesafe` entry exists. The key comes from `TYPESAFE_API_KEY`; Molly never stores a second credential.
+If you published `config/ai.php` under 0.11, merge the `typesafe` provider from `vendor/laravel/ai/config/ai.php` into your file and keep your other providers. A published file replaces the package's provider list, so the gate reports `jev_unconfigured` until the `typesafe` entry exists. The key comes from `TYPESAFE_API_KEY`; Molly never stores a second credential. If a published Molly config still has the old `typesafe.enabled` setting, replace it with `MOLLY_JEV_ENABLED` rather than keeping two switches.
 
-Every dependency lane is run by hand on the release machine. The lowest-dependency lane resolves `laravel/ai` 1.3.0, the lowest version Composer loads with its default advisory policy, and every lane runs the classification tests without skipping them. See [AI ownership](ai-ownership.md) for the boundary between Laravel AI and Molly's own policy.
+See [Compatibility](../compatibility.md) for recorded release evidence. For an enabled example, follow [Jev in the loop](../tutorials.md#jev-in-the-loop). Run `php artisan molly:doctor` after changing the configuration to check whether Jev is ready. See [AI ownership](ai-ownership.md) for the boundary between Laravel AI and Molly's own policy.
 
 ### Jev states
 
