@@ -410,7 +410,7 @@ fn prepush_review_hold_is_private_durable_and_cannot_retry_or_release() {
     ] {
         let mut stale = packet.clone();
         stale[key] = wrong;
-        let _ = save(&stale);
+        save(&stale);
         let result = hold(&root.0);
         if result.status.success() {
             assert_eq!(good(result)["changed"], false);
