@@ -176,6 +176,9 @@ Each rejected subcase lists every code that applies.
 | `TIMED_OUT` | `timed_out` is true, or `duration_s` exceeds the manifest `timeout_s`. |
 | `EXIT_CODE_MISMATCH` | `exit_code` differs from the manifest subcase's `expected_exit_code` (default 0), or the record claims a different expected exit. |
 | `PROTECTED_DIGEST_CHANGED` | `protected_digest_observed` differs from `protected_digest_expected`. |
+| `MALFORMED_CLAIMS` | The `claims.json` evidence of M01.5 is not JSON with schema `molly.acceptance-claims/1`, has no claims, or has a claim with no `id` or a repeated `id`. |
+| `UNMAPPED_CLAIM` | A claim in `claims.json` has no entry in `tests` with a `file` and a `name`, and no entry in `subcases`. The detail names the claim. |
+| `STALE_CLAIM` | A claim in `claims.json` lists a subcase the manifest does not have. |
 
 Gate-level errors reject the whole run:
 
@@ -207,11 +210,12 @@ On a machine that is not a Mac, both permissions are `unsupported`. That is a pr
 
 - A record with `counts: null` skips the test-count checks unless the manifest marks the subcase `test_bearing: true`, in which case counts are required.
 - `lock_sha256` and `intervention` are recorded and reported but not compared against anything.
+- The gate checks that each claim in the M01.5 `claims.json` names a test or a manifest subcase. It holds no source tree, so it cannot check that a named test exists. `tests/Unit/Acceptance/LaunchClaimsTest.php` checks the test names in `docs/acceptance/claims.json` against the test files.
 - The gate takes each junit file's `os_family` and `php` from `test_runs`. The junit format does not record them, so the gate cannot compare them with the run itself.
 
 ## Tests
 
-`tests/Acceptance/AcceptanceGateTest.php` builds a complete, passing evidence set for every subcase in the frozen manifest, then breaks one thing per test and checks that the gate rejects it with the expected code. Each negative control restores the evidence and checks that the gate accepts it again. `tests/Acceptance/CandidateBuildTest.php` builds a throwaway repository twice, once under a different umask, and compares the sha256 values. `tests/Acceptance/HelpMatrixTest.php` runs `bin/molly-help-matrix` against a stub artisan file for each exit code, and against this package's own commands.
+`tests/Acceptance/AcceptanceGateTest.php` builds a complete, passing evidence set for every subcase in the frozen manifest, then breaks one thing per test and checks that the gate rejects it with the expected code. Each negative control restores the evidence and checks that the gate accepts it again. The M01.5 controls add an unmapped claim, a claim mapped to a subcase the manifest does not have, and malformed claims evidence. `tests/Acceptance/CandidateBuildTest.php` builds a throwaway repository twice, once under a different umask, and compares the sha256 values. `tests/Acceptance/HelpMatrixTest.php` runs `bin/molly-help-matrix` against a stub artisan file for each exit code, and against this package's own commands.
 
 ```bash
 vendor/bin/pest tests/Acceptance

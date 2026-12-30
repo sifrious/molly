@@ -14,6 +14,7 @@
 
 const OUTCOMES = ['PASS', 'FAIL', 'BLOCKED', 'UNVERIFIED'];
 const EVIDENCE_SCHEMA = 'molly.acceptance-evidence/1';
+const CLAIMS_SCHEMA = 'molly.acceptance-claims/1';
 const REPORT_SCHEMA = 'molly.acceptance-gate-report/1';
 const TIMESTAMP = '/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(\.\d+)?(Z|[+-]\d{2}:\d{2})$/';
 
@@ -183,6 +184,54 @@ function expectedEvidence(array $subcase): array
     $names = array_map('trim', explode(',', (string) ($subcase['evidence'] ?? '')));
 
     return array_values(array_filter($names, fn (string $name) => $name !== ''));
+}
+
+/**
+ * Check a launch claim inventory. Every claim needs an id and must map to a test (file and
+ * name) or to a subcase the manifest has. The gate holds no source tree, so it cannot check
+ * that a named test exists.
+ *
+ * @param  list<string>  $subcaseIds  Every subcase id in the manifest.
+ * @return list<array{code: string, detail: string}>
+ */
+function checkClaims(string $path, string $label, array $subcaseIds): array
+{
+    $inventory = json_decode((string) file_get_contents($path), true);
+    if (! is_array($inventory) || ($inventory['schema'] ?? null) !== CLAIMS_SCHEMA) {
+        return [['code' => 'MALFORMED_CLAIMS', 'detail' => "{$label} must be a JSON object with schema ".CLAIMS_SCHEMA]];
+    }
+    $claims = $inventory['claims'] ?? null;
+    if (! is_array($claims) || ! array_is_list($claims) || $claims === []) {
+        return [['code' => 'MALFORMED_CLAIMS', 'detail' => "{$label} claims must be a non-empty list"]];
+    }
+    $reasons = [];
+    $seen = [];
+    foreach ($claims as $i => $claim) {
+        $id = is_array($claim) ? ($claim['id'] ?? null) : null;
+        if (! is_string($id) || $id === '') {
+            $reasons[] = ['code' => 'MALFORMED_CLAIMS', 'detail' => "{$label} claims[{$i}] has no id"];
+
+            continue;
+        }
+        if (isset($seen[$id])) {
+            $reasons[] = ['code' => 'MALFORMED_CLAIMS', 'detail' => "{$label} lists {$id} more than once"];
+        }
+        $seen[$id] = true;
+        $tests = array_filter((array) ($claim['tests'] ?? []), fn ($test) => is_array($test)
+            && is_string($test['file'] ?? null) && $test['file'] !== ''
+            && is_string($test['name'] ?? null) && $test['name'] !== '');
+        $subcases = (array) ($claim['subcases'] ?? []);
+        if ($tests === [] && $subcases === []) {
+            $reasons[] = ['code' => 'UNMAPPED_CLAIM', 'detail' => "{$id} maps to no test and no manifest subcase"];
+        }
+        foreach ($subcases as $subcase) {
+            if (! in_array($subcase, $subcaseIds, true)) {
+                $reasons[] = ['code' => 'STALE_CLAIM', 'detail' => sprintf('%s maps to %s, which is not in the manifest', $id, json_encode($subcase))];
+            }
+        }
+    }
+
+    return $reasons;
 }
 
 /**
@@ -379,6 +428,17 @@ function checkRecord(array $record, array $subcase, array $manifest, array $cand
         if ($found === []) {
             $reject('FILE_MISSING', "manifest evidence {$target} is not listed in the record");
         }
+    }
+
+    // Launch claims. Where the manifest names claims.json as evidence, every claim in it
+    // must map to a test or to a manifest subcase.
+    $claimsPath = $root.'/'.$id.'/claims.json';
+    if (in_array('claims.json', expectedEvidence($subcase), true) && in_array($id.'/claims.json', $listed, true) && is_file($claimsPath)) {
+        $subcaseIds = [];
+        foreach ($manifest['criteria'] ?? [] as $criterion) {
+            array_push($subcaseIds, ...array_column($criterion['subcases'] ?? [], 'id'));
+        }
+        array_push($reasons, ...checkClaims($claimsPath, $id.'/claims.json', $subcaseIds));
     }
 
     // Skipped tests. Every skipped junit test case must be one a key in skip_reasons names,

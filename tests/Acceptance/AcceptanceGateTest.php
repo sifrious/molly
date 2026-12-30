@@ -74,9 +74,12 @@ function gateFixture(): array
                 $path = $subcase['id'].'/'.(str_ends_with($name, '/') ? $name.'evidence.txt' : $name);
                 is_dir(dirname($root.'/evidence/'.$path)) || mkdir(dirname($root.'/evidence/'.$path), 0755, true);
                 // The gate reads every listed .xml file as junit, so junit evidence holds three passing tests.
-                file_put_contents($root.'/evidence/'.$path, str_ends_with($name, '.xml')
-                    ? gateJunit(array_map(fn (int $n) => ['tests/Feature/ExampleTest.php', "it passes check {$n} for {$subcase['id']}", false], [1, 2, 3]))
-                    : "evidence for {$subcase['id']}\n");
+                // The gate also reads claims.json, so that evidence holds two mapped launch claims.
+                file_put_contents($root.'/evidence/'.$path, match (true) {
+                    str_ends_with($name, '.xml') => gateJunit(array_map(fn (int $n) => ['tests/Feature/ExampleTest.php', "it passes check {$n} for {$subcase['id']}", false], [1, 2, 3])),
+                    $name === 'claims.json' => json_encode(gateClaims())."\n",
+                    default => "evidence for {$subcase['id']}\n",
+                });
                 $files[] = ['path' => $path, 'sha256' => hash_file('sha256', $root.'/evidence/'.$path)];
             }
             $records[] = [
@@ -105,6 +108,31 @@ function gateFixture(): array
         'candidate' => $root.'/candidate/candidate.json',
         'evidence' => $root.'/evidence',
     ];
+}
+
+/**
+ * A launch claim inventory where one claim maps to a Pest test and one to a manifest subcase.
+ *
+ * @return array<string, mixed>
+ */
+function gateClaims(): array
+{
+    return [
+        'schema' => 'molly.acceptance-claims/1',
+        'claims' => [
+            ['id' => 'C001', 'text' => 'A task completes only when its Pest test passes', 'tests' => [['file' => 'tests/Feature/ExampleTest.php', 'name' => 'passes check 1']], 'subcases' => []],
+            ['id' => 'C002', 'text' => 'The candidate installs on Laravel 13', 'tests' => [], 'subcases' => ['M02.1']],
+        ],
+    ];
+}
+
+/** Change the claims.json evidence of M01.5 and list its new sha256 in the record. */
+function gateEditClaims(array $fixture, Closure $edit): void
+{
+    $path = $fixture['evidence'].'/M01.5/claims.json';
+    $claims = $edit(json_decode(file_get_contents($path), true));
+    file_put_contents($path, is_string($claims) ? $claims : json_encode($claims)."\n");
+    gateRehash($fixture, 'M01.5');
 }
 
 /** @return array{exit: int, report: array, output: string} */
@@ -631,6 +659,64 @@ it('rejects a listed XML file the gate cannot parse for skipped tests', function
         file_put_contents($f['evidence'].'/M10.3/junit-macos.xml', '<testsuites><testsuite>');
         gateRehash($f, 'M10.3');
     }, 'M10.3', 'MALFORMED_RECORD', 'M10', fn (array $f) => gateDeclaredSkips($f));
+});
+
+test('M01.5 rejects a launch claim that maps to no test and no subcase', function () {
+    gateControl(fn (array $f) => gateEditClaims($f, function (array $claims) {
+        $claims['claims'][] = ['id' => 'C003', 'text' => 'Molly runs on Windows', 'tests' => [], 'subcases' => []];
+
+        return $claims;
+    }), 'M01.5', 'UNMAPPED_CLAIM', 'M01');
+});
+
+test('M01.5 names each unmapped launch claim in the rejection', function () {
+    $fixture = gateFixture();
+    try {
+        gateEditClaims($fixture, function (array $claims) {
+            $claims['claims'][] = ['id' => 'C003', 'text' => 'Molly runs on Windows', 'tests' => [], 'subcases' => []];
+            $claims['claims'][] = ['id' => 'C004', 'text' => 'Molly opens pull requests', 'tests' => [['file' => 'tests/Feature/ExampleTest.php', 'name' => '']]];
+
+            return $claims;
+        });
+        $result = gateRun($fixture);
+        $row = array_column($result['report']['criteria']['M01']['subcases'], null, 'id')['M01.5'];
+
+        expect($result['exit'])->toBe(1, $result['output'])
+            ->and($row['reasons'])->toBe([
+                ['code' => 'UNMAPPED_CLAIM', 'detail' => 'C003 maps to no test and no manifest subcase'],
+                ['code' => 'UNMAPPED_CLAIM', 'detail' => 'C004 maps to no test and no manifest subcase'],
+            ]);
+    } finally {
+        gateRemoveTree($fixture['root']);
+    }
+});
+
+test('M01.5 rejects a launch claim mapped to a subcase the manifest does not have', function () {
+    gateControl(fn (array $f) => gateEditClaims($f, function (array $claims) {
+        $claims['claims'][1]['subcases'] = ['M02.1', 'M15.1'];
+
+        return $claims;
+    }), 'M01.5', 'STALE_CLAIM', 'M01');
+});
+
+test('M01.5 rejects claims evidence with no claims', function () {
+    gateControl(fn (array $f) => gateEditClaims($f, fn (array $claims) => ['claims' => []] + $claims), 'M01.5', 'MALFORMED_CLAIMS', 'M01');
+});
+
+test('M01.5 rejects claims evidence under another schema', function () {
+    gateControl(fn (array $f) => gateEditClaims($f, fn (array $claims) => ['schema' => 'molly.acceptance-claims/0'] + $claims), 'M01.5', 'MALFORMED_CLAIMS', 'M01');
+});
+
+test('M01.5 rejects claims evidence that is not JSON', function () {
+    gateControl(fn (array $f) => gateEditClaims($f, fn (array $claims) => "every claim is mapped\n"), 'M01.5', 'MALFORMED_CLAIMS', 'M01');
+});
+
+test('M01.5 rejects two launch claims that share an id', function () {
+    gateControl(fn (array $f) => gateEditClaims($f, function (array $claims) {
+        $claims['claims'][1]['id'] = 'C001';
+
+        return $claims;
+    }), 'M01.5', 'MALFORMED_CLAIMS', 'M01');
 });
 
 it('rejects a candidate artifact that does not match candidate.json', function () {
