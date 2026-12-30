@@ -786,22 +786,30 @@ fn run_task(args: &[&str]) -> Result<(String, u8), Failure> {
     };
     // The knowledge store of this run: pinned by --knowledge or MOLLY_KNOWLEDGE_STORE, else the one
     // `molly-core knowledge` writes beside the state root, else the one in MOLLY_HOME.
-    let pinned_store = optional("--knowledge").map(absolute).transpose()?;
-    let environment_store = std::env::var_os("MOLLY_KNOWLEDGE_STORE")
-        .filter(|value| !value.is_empty())
-        .map(std::path::PathBuf::from);
-    let home_dir = std::env::var_os("MOLLY_HOME")
-        .filter(|value| !value.is_empty())
-        .map(std::path::PathBuf::from);
-    let store = molly_run::resolve_store(
-        pinned_store.as_deref(),
-        environment_store.as_deref(),
-        &absolute(&workspace_store(Some(state_arg)).to_string_lossy())?,
-        home_dir.as_deref(),
-        optional("--workspace-id"),
-    )
-    .map_err(|error| Failure::Read(error.to_string()))?;
-    let summary = match molly_run::run_resolved(&options, &store, &wiring) {
+    let result = if loop_gate
+        .as_ref()
+        .is_some_and(molly_run::loop_gate::LoopGate::has_private_protocol)
+    {
+        molly_run::run_wired(&options, None, &wiring)
+    } else {
+        let pinned_store = optional("--knowledge").map(absolute).transpose()?;
+        let environment_store = std::env::var_os("MOLLY_KNOWLEDGE_STORE")
+            .filter(|value| !value.is_empty())
+            .map(std::path::PathBuf::from);
+        let home_dir = std::env::var_os("MOLLY_HOME")
+            .filter(|value| !value.is_empty())
+            .map(std::path::PathBuf::from);
+        let store = molly_run::resolve_store(
+            pinned_store.as_deref(),
+            environment_store.as_deref(),
+            &absolute(&workspace_store(Some(state_arg)).to_string_lossy())?,
+            home_dir.as_deref(),
+            optional("--workspace-id"),
+        )
+        .map_err(|error| Failure::Read(error.to_string()))?;
+        molly_run::run_resolved(&options, &store, &wiring)
+    };
+    let summary = match result {
         Ok(summary) => summary,
         // Another live process holds this run, or this one lost its lease: exit 4.
         Err(molly_run::RunError::Lease(error)) => {

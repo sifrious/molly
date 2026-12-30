@@ -166,6 +166,37 @@ impl LoopGate {
         Ok(())
     }
 
+    /// Whether this loop selects a private checkpoint, which supersedes ordinary retrieval.
+    #[must_use]
+    pub fn has_private_protocol(&self) -> bool {
+        self.private_protocol.is_some()
+    }
+
+    pub(crate) fn private_writer_context(
+        &self,
+        task: &Task,
+        bytes: &[u8],
+    ) -> Result<Option<crate::private_step3::WriterContext>, RunError> {
+        let Some(gate) = &self.private_protocol else {
+            return Ok(None);
+        };
+        let refuse = |code: &str| RunError::Loop(Box::new(self.private_document(code)));
+        if let Some(code) = self.private_refusal(task, bytes) {
+            return Err(refuse(code));
+        }
+        let base = task
+            .revision
+            .as_deref()
+            .ok_or_else(|| refuse("private_protocol_requires_revision"))?;
+        let output = gate
+            .checkpoint
+            .output(3, "grounded_context", bytes, base)
+            .map_err(refuse)?;
+        crate::private_step3::WriterContext::from_verified_output(output, bytes, base, &task.id)
+            .map(Some)
+            .map_err(|code| refuse(&code))
+    }
+
     fn private_refusal(&self, task: &Task, bytes: &[u8]) -> Option<&'static str> {
         let gate = self.private_protocol.as_ref()?;
         if gate.run_stage <= 3 {

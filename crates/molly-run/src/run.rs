@@ -130,6 +130,22 @@ fn run_with(
     let options = &setup::absolute(options)?;
     check_local_model_url(&options.ollama_url)?;
     let mut inputs = setup::read_inputs(options)?;
+    let validated_context = wiring
+        .loop_gate
+        .map(|gate| gate.private_writer_context(&inputs.task, &inputs.task_file))
+        .transpose()?
+        .flatten();
+    if private_context.is_some()
+        && private_context.map(crate::private_step3::WriterContext::digest)
+            != validated_context
+                .as_ref()
+                .map(crate::private_step3::WriterContext::digest)
+    {
+        return Err(RunError::Task(
+            "private_step3_context_not_bound_to_protocol".into(),
+        ));
+    }
+    let private_context = validated_context.as_ref();
     if let Some(context) = private_context {
         context.bind(&mut inputs.task, &inputs.task_file)?;
     }
@@ -140,6 +156,11 @@ fn run_with(
         .map(|dispatch| dispatch.id.clone());
     // An ordinary run decides about its store before anything is made: a new run whose workflow
     // asks for graph retrieval without a store is refused here.
+    let knowledge = if private_context.is_some() {
+        Knowledge::Given(None)
+    } else {
+        knowledge
+    };
     let (config, knowledge_record) = match knowledge {
         Knowledge::Given(config) => (config.cloned(), None),
         Knowledge::Resolved(resolution) => {
