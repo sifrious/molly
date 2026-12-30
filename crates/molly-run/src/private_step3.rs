@@ -170,9 +170,31 @@ impl WriterContext {
         mut self,
         output: &Value,
         grounded: &Value,
+        plan: &Value,
         task: &Task,
     ) -> Result<Self, &'static str> {
         let invalid = "private_step4_red_invalid";
+        if plan["authorized_test_files"]
+            .as_array()
+            .is_none_or(|files| !files.contains(&output["path"]))
+            || plan["environment"].as_array().is_none_or(Vec::is_empty)
+            || plan["trace"]["signature"]
+                .as_str()
+                .is_none_or(str::is_empty)
+            || plan["cases"].as_array().is_none_or(|cases| {
+                !cases.iter().any(|case| {
+                    case["test_path"] == output["path"]
+                        && case["test_name"] == output["observed_failing_case"]
+                        && case["command"] == output["command"]
+                        && case["expected_failure"] == output["expected_failing_assertion"]
+                        && case["evidence_ids"]
+                            .as_array()
+                            .is_some_and(|ids| !ids.is_empty())
+                })
+            })
+        {
+            return Err("private_step4_red_does_not_match_plan");
+        }
         if output["stage"] != 4
             || output["status"] != "failed_as_expected"
             || output["task_sha256"] != self.task_sha256

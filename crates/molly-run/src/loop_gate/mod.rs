@@ -200,8 +200,12 @@ impl LoopGate {
             .checkpoint
             .output(4, "grounded_red", bytes, base)
             .map_err(refuse)?;
+        let test_plan = gate
+            .checkpoint
+            .output(3, "failing_test_plan", bytes, base)
+            .map_err(refuse)?;
         let context = context
-            .with_grounded_red(red, output, task)
+            .with_grounded_red(red, output, test_plan, task)
             .map_err(refuse)?;
         let (path, sha256, command) = context
             .red_test()
