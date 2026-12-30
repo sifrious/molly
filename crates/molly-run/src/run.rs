@@ -76,7 +76,7 @@ pub fn run_wired(
     knowledge: Option<&ThreeGraphConfig>,
     wiring: &Wiring<'_>,
 ) -> Result<Summary, RunError> {
-    run_with(options, Knowledge::Given(knowledge), wiring)
+    run_with(options, Knowledge::Given(knowledge), wiring, None)
 }
 
 /// Run an ordinary request: [`run_wired`] with the knowledge store that `molly-core run` resolved
@@ -99,7 +99,16 @@ pub fn run_resolved(
     store: &StoreResolution,
     wiring: &Wiring<'_>,
 ) -> Result<Summary, RunError> {
-    run_with(options, Knowledge::Resolved(store), wiring)
+    run_with(options, Knowledge::Resolved(store), wiring, None)
+}
+
+/// Start the bounded writer only after the caller's ordered private gate sealed Step 3.
+pub fn run_private_writer(
+    options: &Options,
+    wiring: &Wiring<'_>,
+    context: &crate::private_step3::WriterContext,
+) -> Result<Summary, RunError> {
+    run_with(options, Knowledge::Given(None), wiring, Some(context))
 }
 
 /// What a run knows about its knowledge store.
@@ -115,11 +124,31 @@ fn run_with(
     options: &Options,
     knowledge: Knowledge<'_>,
     wiring: &Wiring<'_>,
+    private_context: Option<&crate::private_step3::WriterContext>,
 ) -> Result<Summary, RunError> {
     let started = Instant::now();
     let options = &setup::absolute(options)?;
     check_local_model_url(&options.ollama_url)?;
-    let inputs = setup::read_inputs(options)?;
+    let mut inputs = setup::read_inputs(options)?;
+    let validated_context = wiring
+        .loop_gate
+        .map(|gate| gate.private_writer_context(&inputs.task, &inputs.task_file))
+        .transpose()?
+        .flatten();
+    if private_context.is_some()
+        && private_context.map(crate::private_step3::WriterContext::digest)
+            != validated_context
+                .as_ref()
+                .map(crate::private_step3::WriterContext::digest)
+    {
+        return Err(RunError::Task(
+            "private_step3_context_not_bound_to_protocol".into(),
+        ));
+    }
+    let private_context = validated_context.as_ref();
+    if let Some(context) = private_context {
+        context.bind(&mut inputs.task, &inputs.task_file)?;
+    }
     let workflow_id = inputs
         .task
         .workflow
@@ -127,6 +156,11 @@ fn run_with(
         .map(|dispatch| dispatch.id.clone());
     // An ordinary run decides about its store before anything is made: a new run whose workflow
     // asks for graph retrieval without a store is refused here.
+    let knowledge = if private_context.is_some() {
+        Knowledge::Given(None)
+    } else {
+        knowledge
+    };
     let (config, knowledge_record) = match knowledge {
         Knowledge::Given(config) => (config.cloned(), None),
         Knowledge::Resolved(resolution) => {
@@ -144,6 +178,15 @@ fn run_with(
         }
     };
     let found = find(options, &inputs.task.id, inputs.task.workflow.as_ref())?;
+    if let Some(started) = view::started(&found.entries) {
+        let frozen = started["private_writer_context_sha256"].as_str();
+        if frozen != private_context.map(crate::private_step3::WriterContext::digest) {
+            return Err(RunError::Task(
+                "private_step3_context_changed_on_resume".into(),
+            ));
+        }
+    }
+
     // A resumed ordinary run keeps the retrieval it started with: a run that began without a
     // store, or before Molly recorded one, does not switch to graph evidence halfway.
     let config = match view::started(&found.entries) {
@@ -158,6 +201,8 @@ fn run_with(
     };
     if let Some(gate) = wiring.loop_gate {
         gate.same_run(&found.entries, &inputs)?;
+    } else {
+        crate::loop_gate::LoopGate::require_bound_input(&found.entries)?;
     }
     if let Some(conclusion) = view::conclusion(&found.entries) {
         return replay(
@@ -179,6 +224,18 @@ fn run_with(
     let (lease, previous) = Lease::acquire(&found.dir, &found.run_id, options.lease_ttl_ms)?;
     let mut journal = Journal::open(&found.dir, &found.run_id, &lease)?;
     journal.append(setup::leased(&lease, &previous))?;
+    // Recheck the journal under the lease rather than trusting the pre-lease read.
+    let private_check = match wiring.loop_gate {
+        Some(gate) => gate
+            .same_run(journal.entries(), &inputs)
+            .and_then(|()| gate.bind_private_start(&mut journal)),
+        None => crate::loop_gate::LoopGate::require_bound_input(journal.entries()),
+    };
+    if let Err(error) = private_check {
+        let _ = lease.release();
+        return Err(error);
+    }
+
     let prepared = setup::prepare_with_knowledge(
         options,
         config.as_ref(),
@@ -210,6 +267,9 @@ fn run_with(
             return Err(error);
         }
     }
+    preflight::resolve_private_php_database(&mut plan, &workspace.trusted, || {
+        workspace.red(options)
+    });
     let atomic = crate::atomic::applies(&plan);
     let dispatched = plan.inputs.task.workflow.is_some();
     let mut waiting = false;
@@ -333,11 +393,21 @@ fn run_with(
                 // A routed request goes to the provider that its route chose. Any other goes to
                 // the local Ollama, whose version says how to read its prompt counters.
                 let routed = matches!(command, Command::ModelRequest { tier: Some(_), .. });
-                let request = if routed {
+                let bounded_tokens = plan
+                    .inputs
+                    .task
+                    .bounded_edit
+                    .as_ref()
+                    .filter(|_| !routed)
+                    .map(crate::BoundedEdit::output_tokens);
+                let mut request = if routed {
                     model::request(&prompt)
                 } else {
                     model::local_request(&options.ollama_url, &prompt)
                 };
+                if let Some(cap) = bounded_tokens {
+                    request["requested_generation"] = model::bounded_generation_request(cap);
+                }
                 journal.append(entry::request_intent(&command, request))?;
                 // A dispatch brackets the request: an open one is a model effect nobody can rule out.
                 let request_id = dispatched.then(|| workflow::request_id(&command, plan.epoch));
@@ -349,11 +419,23 @@ fn run_with(
                     String::from_utf8_lossy(&redactor.text(prompt.as_bytes())).into_owned();
                 record_prompt(&found.dir, &command, &prompt);
                 post(options, &plan, &mut journal, &lease)?;
-                let reply = if routed {
+                let mut reply = if routed {
                     steps::ask(&plan, wiring, journal.entries(), &command, &prompt)?
                 } else {
-                    model::ask(&options.ollama_url, &plan.inputs.workflow, &prompt)
+                    model::ask(
+                        &options.ollama_url,
+                        &plan.inputs.workflow,
+                        &prompt,
+                        bounded_tokens,
+                    )
                 };
+                if plan.inputs.task.bounded_edit.is_some() && !reply["error"].is_string() {
+                    let response = reply["response"].as_str().unwrap_or_default();
+                    reply["bounded_edit_valid"] = json!(
+                        crate::bounded_edit::expand(&plan.inputs.task, &plan.pack, response)
+                            .is_ok()
+                    );
+                }
                 record_model_reply(&found.dir, &command, &reply);
                 journal.append(entry::result(&command, &reply))?;
                 if let Some(id) = &request_id {

@@ -47,7 +47,7 @@ fn an_answer_is_kept_with_its_tokens_and_its_time() {
         200,
         json!({"response": "hi", "prompt_eval_count": 7, "eval_count": 3, "total_duration": 9, "context": [1]}),
     );
-    let reply = ask(&url, &testing::workflow("", ""), "the prompt");
+    let reply = ask(&url, &testing::workflow("", ""), "the prompt", None);
     assert_eq!(
         fields(&reply),
         [
@@ -85,7 +85,7 @@ fn an_answer_is_kept_with_its_tokens_and_its_time() {
 #[test]
 fn an_answer_without_counts_keeps_them_as_null() {
     let (url, _sent) = testing::model(200, json!({"response": "hi"}));
-    let reply = ask(&url, &testing::workflow("", ""), "p");
+    let reply = ask(&url, &testing::workflow("", ""), "p", None);
     assert_eq!(untimed(reply), unreported("hi"));
 }
 
@@ -108,7 +108,7 @@ fn evaluated_and_cached_prompt_tokens_are_kept_apart() {
             "done_reason": "stop",
         }),
     );
-    let reply = untimed(ask(&url, &testing::workflow("", ""), "p"));
+    let reply = untimed(ask(&url, &testing::workflow("", ""), "p", None));
     assert_eq!(reply["prompt_tokens_evaluated"], 12);
     assert_eq!(
         reply["prompt_tokens"], 12,
@@ -130,7 +130,7 @@ fn a_counter_that_is_not_a_whole_number_is_unknown() {
             200,
             json!({"response": "hi", "prompt_eval_count": odd, "eval_count": odd, "prompt_eval_cached_count": odd}),
         );
-        let reply = untimed(ask(&url, &testing::workflow("", ""), "p"));
+        let reply = untimed(ask(&url, &testing::workflow("", ""), "p", None));
         assert_eq!(reply, unreported("hi"), "{odd}");
     }
 }
@@ -142,7 +142,7 @@ fn a_truncated_answer_keeps_its_counts_and_says_why_it_stopped() {
         200,
         json!({"response": "fn trunc", "prompt_eval_count": 40, "eval_count": 2, "done_reason": "length"}),
     );
-    let reply = untimed(ask(&url, &testing::workflow("", ""), "p"));
+    let reply = untimed(ask(&url, &testing::workflow("", ""), "p", None));
     assert_eq!(reply["done_reason"], "length");
     assert_eq!(reply["prompt_tokens_evaluated"], 40);
     assert_eq!(reply["completion_tokens"], 2);
@@ -177,7 +177,7 @@ fn a_reply_cut_off_in_its_json_is_an_error_without_counts() {
         let _ = stream.write_all(head.as_bytes());
         let _ = stream.write_all(cut.as_bytes());
     });
-    let reply = ask(&url, &testing::workflow("", ""), "p");
+    let reply = ask(&url, &testing::workflow("", ""), "p", None);
     assert_eq!(fields(&reply), ["error", "request_ms"]);
 }
 
@@ -237,7 +237,7 @@ fn an_error_is_redacted_before_anything_can_store_it() {
     let secret = format!("sk-{}", "a1".repeat(15));
     let named = testing::workflow(MODEL, &format!("modèle-{secret}"));
     let (url, _sent) = testing::model(404, json!({"error": "no such model"}));
-    let reply = ask(&url, &named, "p");
+    let reply = ask(&url, &named, "p", None);
     assert_eq!(fields(&reply), ["error", "request_ms"]);
     let error = reply["error"].as_str().expect("error");
     assert!(!error.contains(&secret), "{error}");
@@ -270,8 +270,8 @@ fn an_error_has_no_value_of_a_variable_with_a_secret_name() {
     let broken = format!("{}/?key={secret}", testing::model(500, json!({})).0);
     for entry in [
         warm(&missing(), &named),
-        ask(&missing(), &named, "p"),
-        ask(&broken, &testing::workflow("", ""), "p"),
+        ask(&missing(), &named, "p", None),
+        ask(&broken, &testing::workflow("", ""), "p", None),
     ] {
         let error = entry["error"].as_str().expect("error");
         assert!(!error.contains(&secret), "{error}");
@@ -322,12 +322,17 @@ fn a_model_that_is_not_there_is_an_error_and_not_a_panic() {
     let workflow = testing::workflow("", "");
     let entry = warm(url, &workflow);
     assert_eq!(fields(&entry), ["phase", "request_ms", "error", "request"]);
-    assert!(ask(url, &workflow, "p")["error"].is_string());
+    assert!(ask(url, &workflow, "p", None)["error"].is_string());
 }
 
 #[test]
 fn nothing_is_sent_to_another_machine() {
-    let reply = ask("http://10.0.0.5:11434", &testing::workflow("", ""), "p");
+    let reply = ask(
+        "http://10.0.0.5:11434",
+        &testing::workflow("", ""),
+        "p",
+        None,
+    );
     let error = reply["error"].as_str().expect("error");
     assert!(error.contains("local_only"), "{error}");
 }
@@ -382,11 +387,11 @@ fn a_refused_endpoint_is_not_repeated() {
 
 #[test]
 fn keep_alive_is_sent_only_when_the_workflow_sets_it() {
-    let plain = generate_body("m", "p", None, false);
+    let plain = generate_body("m", "p", None, false, None);
     assert!(plain.get("keep_alive").is_none());
     assert_eq!(plain["options"], json!({"temperature": 0}));
 
-    let pinned = generate_body("m", "p", Some(-1), false);
+    let pinned = generate_body("m", "p", Some(-1), false, None);
     assert_eq!(pinned["keep_alive"], json!(-1));
 }
 
@@ -406,7 +411,7 @@ fn a_404_names_the_missing_model_and_the_pull_command() {
 
 #[test]
 fn a_warmup_request_asks_for_one_token_and_keeps_the_model_loaded() {
-    let warm = generate_body("m", "", Some(-1), true);
+    let warm = generate_body("m", "", Some(-1), true, None);
     assert_eq!(warm["prompt"], json!(""));
     assert_eq!(warm["options"]["num_predict"], json!(1));
     assert_eq!(warm["keep_alive"], json!(-1));
@@ -531,4 +536,39 @@ fn a_test_can_set_the_ollama_version() {
     let request = local_request(url, "p");
     assert_eq!(request["ollama_version"], json!(expected));
     assert_eq!(request["prompt_bytes"], 1, "the measurements are kept");
+}
+
+#[test]
+fn bounded_transport_requests_the_cap_and_no_thinking_without_changing_legacy() {
+    let (url, sent) = testing::model(200, json!({"response": "{}"}));
+    let workflow = testing::workflow("", "");
+    let reply = ask(&url, &workflow, "p", Some(512));
+    assert_eq!(reply["response"], "{}");
+    let bounded = sent.recv().expect("bounded request");
+    let (url, sent) = testing::model(200, json!({"response": "{}"}));
+    let reply = ask(&url, &workflow, "p", None);
+    assert_eq!(reply["response"], "{}");
+    let legacy = sent.recv().expect("legacy request");
+    assert_eq!(
+        legacy,
+        json!({"model":workflow.model(), "prompt":"p", "stream":false, "keep_alive":-1, "options":{"temperature":0}})
+    );
+    assert_eq!(
+        bounded,
+        json!({"model":workflow.model(), "prompt":"p", "stream":false, "keep_alive":-1, "think":false, "format":bounded_generation_request(512)["format"], "options":{"temperature":0, "num_predict":512}})
+    );
+    let (url, sent) = testing::model(200, json!({"response": "{}"}));
+    let _ = ask(&url, &workflow, "p", Some(1024));
+    let overridden = sent.recv().expect("bounded override");
+    assert_eq!(overridden["options"]["num_predict"], 1024);
+    let format = &overridden["format"];
+    assert_eq!(
+        format["properties"]["schema_version"]["enum"],
+        json!(["molly.tier_zero.v1"])
+    );
+    assert_eq!(format["properties"]["edits"]["minItems"], 1);
+    assert_eq!(format["properties"]["edits"]["maxItems"], 1);
+    let edit = &format["properties"]["edits"]["items"];
+    assert_eq!(edit["required"], json!(["path", "find", "replace"]));
+    assert_eq!(edit["additionalProperties"], false);
 }

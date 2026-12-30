@@ -156,6 +156,9 @@ impl Ollama {
     }
 
     fn post(&self, body: &Value, timeout: Duration) -> Result<HttpResponse, TransportError> {
+        let _slot = crate::local_model_slot().map_err(|_| {
+            TransportError::Unreachable("local model slot is unavailable".to_owned())
+        })?;
         self.http
             .post_json(&format!("{}/api/generate", self.url), &[], body, timeout)
     }

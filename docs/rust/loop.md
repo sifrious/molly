@@ -142,6 +142,9 @@ The exit code is 0 for an answer, 1 for a refused document and 2 for a usage err
 
 ## Start a run from the loop
 
+For task-bound custom profiles, protected test evidence, and the release handoff,
+see [Private workflows and evidence handoffs](private-workflows.md).
+
 `molly-core run --loop <file>` asks the facilitator before it does anything else. The file is the `{run, texts}` document that `next` reads. No one has to be at the keyboard: the run starts, or it exits 7 and prints why it did not.
 
 ```bash
@@ -277,3 +280,31 @@ The JSON Schemas are in `resources/contracts/molly-loop/`: change, triage, desk-
 - The signal is kept word for word and is not redacted. Keep secrets out of it, or mask them before you log a record.
 - The caller keeps the budget. The facilitator notices when a step hands over the same record twice, and does not count rounds with different records. Send `stopped` with `out_of_budget` to end them.
 - A run whose change was released waits in `monitor` only as long as the caller waits to hand over the record. The crate schedules no crawl.
+
+### Private ordered checkpoints
+
+A local caller can add `private_protocol` to its existing `run --loop` document. Keep that
+document and its evidence off Git. The generic schema does not ship a private profile. Set
+`private_protocol.run_stage` to the writer stage and `private_protocol.checkpoint` to a
+`molly.private-protocol/1` value. The checkpoint names the versioned local profile, Git base
+and exact task-file SHA-256. Each stage declares its required output names. Prior completed
+receipts form an uninterrupted prefix (starting at 1); each binds its profile, task, base,
+the previous receipt digest and one digested JSON value per required output. Use
+`PrivateProtocol::record_next` to build records and `require_next` before executing a stage.
+
+The writer cannot start before stage 3's evidence has been recorded, and cannot jump past
+any later unrecorded prerequisite. Legacy loop decisions, locked-test checks and write
+authorization still apply. The existing run journal binds only the checkpoint digest;
+resuming under the same run ID with no checkpoint or a different one is refused. Preserve
+the original file for that run; append later-stage results to a separate continuation
+checkpoint. The exit-7 `private_protocol_not_ready` response contains a refusal code, never
+profile text or evidence. A valid checkpoint checks stored claims and identity; it does not
+by itself certify how an external stage produced its output.
+
+The private test plan may declare the `seatbelt-offline-sqlite/1` bootstrap profile for
+one exact protected PHPUnit file. This is not an arbitrary environment override. Molly
+checks the pinned configuration and bootstrap files, keeps the network sandbox, and
+asks the independent verifier to reproduce the exact expected assertion before inference.
+Only a contained local PostgreSQL reachability finding can be replaced, after the actual
+run reports Seatbelt denial and the frozen in-memory SQLite fallback. An unsafe database
+host, mismatched lock or other preflight blocker is not waived.

@@ -15,6 +15,7 @@ mod git_checkout;
 mod knowledge_cli;
 mod knowledge_revision;
 mod knowledge_status;
+mod pipeline;
 mod runs;
 mod seams_cli;
 mod settings_cli;
@@ -47,7 +48,7 @@ const USAGE: &str = "Usage:
                     [--state <dir>] [--origin <dir>]
   molly-core run --task <task.json> --workflow <workflow.yaml> --evidence <dir> [--ollama <url>]
                  [--run-id <id>] [--state <dir>] [--lease-ttl-ms <ms>] [--consent <consent.json>]
-                 [--knowledge <sqlite>] [--workspace-id <id>] [--loop <loop.json>]
+                 [--knowledge <sqlite>] [--workspace-id <id>] [--loop <loop.json>] [--private-preflight true]
                  [--tracker linear --tracker-issue <KEY> [--tracker-url <url>] [--tracker-token-env <VAR>]]
                                                    Same --run-id resumes a killed run or replays a finished one.
                                                    The knowledge store is --knowledge, else MOLLY_KNOWLEDGE_STORE
@@ -67,7 +68,7 @@ const USAGE: &str = "Usage:
   molly-core state quarantine <folder> [--state <dir>]
                                                    Move a folder of the state root to <state>/.quarantine/, so no
                                                    run reads it. Refuses anything not directly in the state root.
-  molly-core serve [--state <dir>] [--evidence <dir>] [--port <n, default 8790>] [--addr <loopback ip>]
+  molly-core serve [--state <dir>] [--evidence <dir>] [--port <n, default 8790>] [--addr <loopback ip>] [--private-status <file>]
                                                    Local Control Room web UI and loopback JSON API (loopback only).
   molly-core loop <command> < input.json           The loop's records: change, start, add, check, next, triage, digest,
                                                    flags and open. Reads one JSON document, prints one, and starts no
@@ -107,6 +108,7 @@ const USAGE: &str = "Usage:
                                                    effective values. MOLLY_AGENT and MOLLY_LOCAL_MODEL fill the agent and model.
   molly-core settings-set --patch <json> [--json]
                                                    Like molly:settings-set: merge a JSON object into MOLLY_HOME/settings.json.
+  molly-core pipeline <sqlite>                    Apply one trusted local handoff command from stdin.
   molly-core journal [task] [--project] [--workspace <dir>] [--database <sqlite>] [--json]
                                                    Like molly:journal: write the task journal, or with --project the project
                                                    journal and glossary, under <workspace>/.molly. Reads the database read-only.
@@ -226,6 +228,8 @@ fn run(args: &[&str]) -> Result<(String, u8), Failure> {
         ["settings", rest @ ..] => settings_cli::settings(rest).map_err(Failure::Usage),
         ["settings-set", rest @ ..] => settings_cli::settings_set(rest).map_err(Failure::Usage),
         ["journal", rest @ ..] => task_journal::run(rest).map_err(Failure::Usage),
+        ["pipeline-capabilities"] => Ok((r#"{"local_model_slot":true,"triaged_retry":true,"ci_batch":true}"#.to_owned(), 0)),
+        ["pipeline", database] => pipeline::run(database).map_err(Failure::Usage),
         ["workspace", rest @ ..] => workspace::run(rest).map_err(Failure::Usage),
         ["render", rest @ ..] => term_render::cli::run(rest).map_err(Failure::Usage),
         ["demo", rest @ ..] => demo::run(rest).map_err(Failure::Usage),
@@ -665,6 +669,7 @@ fn run_task(args: &[&str]) -> Result<(String, u8), Failure> {
             "--handoff",
             "--routing",
             "--loop",
+            "--private-preflight",
             "--knowledge",
             "--workspace-id",
         ],
@@ -727,6 +732,22 @@ fn run_task(args: &[&str]) -> Result<(String, u8), Failure> {
             return Ok((document.to_string(), molly_run::loop_gate::REFUSED_EXIT));
         }
     }
+    if let Some(value) = optional("--private-preflight") {
+        if value != "true"
+            || !loop_gate
+                .as_ref()
+                .is_some_and(molly_run::loop_gate::LoopGate::has_private_protocol)
+        {
+            return Err(Failure::Usage(
+                "--private-preflight true requires --loop with a private protocol.".into(),
+            ));
+        }
+        return Ok((serde_json::json!({
+            "status": "private_protocol_ready",
+            "model_requests": 0,
+            "scope": "private sequence, writer input, and loop test locks; no execution preflight"
+        }).to_string(), 0));
+    }
     // The human gate (R5): a run from a hand-off starts only when the hand-off's task is the task
     // file and its test lock is a person's decision in the decisions log. A refusal is the
     // `gate_refusal` document of run-result.v1 and exit 6, before any model call.
@@ -783,22 +804,30 @@ fn run_task(args: &[&str]) -> Result<(String, u8), Failure> {
     };
     // The knowledge store of this run: pinned by --knowledge or MOLLY_KNOWLEDGE_STORE, else the one
     // `molly-core knowledge` writes beside the state root, else the one in MOLLY_HOME.
-    let pinned_store = optional("--knowledge").map(absolute).transpose()?;
-    let environment_store = std::env::var_os("MOLLY_KNOWLEDGE_STORE")
-        .filter(|value| !value.is_empty())
-        .map(std::path::PathBuf::from);
-    let home_dir = std::env::var_os("MOLLY_HOME")
-        .filter(|value| !value.is_empty())
-        .map(std::path::PathBuf::from);
-    let store = molly_run::resolve_store(
-        pinned_store.as_deref(),
-        environment_store.as_deref(),
-        &absolute(&workspace_store(Some(state_arg)).to_string_lossy())?,
-        home_dir.as_deref(),
-        optional("--workspace-id"),
-    )
-    .map_err(|error| Failure::Read(error.to_string()))?;
-    let summary = match molly_run::run_resolved(&options, &store, &wiring) {
+    let result = if loop_gate
+        .as_ref()
+        .is_some_and(molly_run::loop_gate::LoopGate::has_private_protocol)
+    {
+        molly_run::run_wired(&options, None, &wiring)
+    } else {
+        let pinned_store = optional("--knowledge").map(absolute).transpose()?;
+        let environment_store = std::env::var_os("MOLLY_KNOWLEDGE_STORE")
+            .filter(|value| !value.is_empty())
+            .map(std::path::PathBuf::from);
+        let home_dir = std::env::var_os("MOLLY_HOME")
+            .filter(|value| !value.is_empty())
+            .map(std::path::PathBuf::from);
+        let store = molly_run::resolve_store(
+            pinned_store.as_deref(),
+            environment_store.as_deref(),
+            &absolute(&workspace_store(Some(state_arg)).to_string_lossy())?,
+            home_dir.as_deref(),
+            optional("--workspace-id"),
+        )
+        .map_err(|error| Failure::Read(error.to_string()))?;
+        molly_run::run_resolved(&options, &store, &wiring)
+    };
+    let summary = match result {
         Ok(summary) => summary,
         // Another live process holds this run, or this one lost its lease: exit 4.
         Err(molly_run::RunError::Lease(error)) => {
@@ -913,6 +942,7 @@ fn serve(args: &[&str]) -> Result<(String, u8), Failure> {
             "--knowledge",
             "--workspace",
             "--ollama",
+            "--private-status",
         ],
     )?;
     let sources = dashboard_sources(&pairs);
@@ -923,6 +953,7 @@ fn serve(args: &[&str]) -> Result<(String, u8), Failure> {
             .map(|(_, value)| *value)
     };
     let mut config = dashboard::ServeConfig::from_sources(sources);
+    config.private_status = optional("--private-status").map(Into::into);
     if let Some(k) = optional("--knowledge") {
         config.knowledge = k.into();
     }

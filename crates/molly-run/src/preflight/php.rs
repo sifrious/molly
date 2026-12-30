@@ -446,3 +446,102 @@ fn read(trusted: &Path, file: &str) -> String {
 
 #[cfg(test)]
 mod tests;
+
+/// Accept a local PostgreSQL default only for the explicit frozen offline-bootstrap
+/// contract and a fresh independently confirmed, exact one-file RED under Seatbelt.
+/// This is not a relaxation of the network or filesystem sandbox or of host safety.
+pub(crate) fn private_offline_proof(
+    trusted: &Path,
+    task: &Task,
+    run_red: impl FnOnce() -> serde_json::Value,
+) -> bool {
+    use molly_verify::sha256_hex;
+    let Some(context) = task
+        .bounded_edit
+        .as_ref()
+        .and_then(|edit| edit.writer_context.as_ref())
+    else {
+        return false;
+    };
+    let Some((profile, expected, argv)) = context.offline_phpunit_intake() else {
+        return false;
+    };
+    if profile["profile"] != "seatbelt-offline-sqlite/1"
+        || task.verification.len() != 1
+        || task.verification[0].cmd != argv
+        || argv.len() != 2
+        || argv[0] != "vendor/bin/phpunit"
+        || expected["path"] != argv[1]
+        || !argv[1].starts_with("tests/Unit/")
+        || !argv[1].ends_with(".php")
+        || argv[1]
+            .split('/')
+            .any(|part| part.is_empty() || part == "." || part == "..")
+    {
+        return false;
+    }
+    let files = [
+        ("phpunit.xml", "bootstrap=\"tests/bootstrap.php\""),
+        (
+            "tests/bootstrap.php",
+            "SeatbeltOfflineProfile::applyWhenLoopbackIsDenied()",
+        ),
+        (
+            "tests/Support/SeatbeltOfflineProfile.php",
+            "'DB_DATABASE' => ':memory:'",
+        ),
+    ];
+    let Some(hashes) = profile["files_sha256"].as_object() else {
+        return false;
+    };
+    if hashes.len() != files.len()
+        || !files.iter().all(|(path, marker)| {
+            let bytes = std::fs::read(trusted.join(path)).ok();
+            bytes.is_some_and(|bytes| {
+                hashes.get(*path).and_then(serde_json::Value::as_str)
+                    == Some(sha256_hex(&bytes).as_str())
+                    && String::from_utf8_lossy(&bytes).contains(marker)
+            })
+        })
+    {
+        return false;
+    }
+    matches_private_offline_red(&run_red(), expected, argv)
+}
+
+fn matches_private_offline_red(
+    actual: &serde_json::Value,
+    expected: &serde_json::Value,
+    argv: &[String],
+) -> bool {
+    let Some(commands) = actual["commands"].as_array() else {
+        return false;
+    };
+    let Some(signature) = expected["expected_failing_assertion"].as_str() else {
+        return false;
+    };
+    let Some(path) = expected["path"].as_str() else {
+        return false;
+    };
+    actual["isolation"]["mode"] == "macos-seatbelt"
+        && actual["isolation"]["network"] == "enforced"
+        && actual["isolation"]["self_test"] == "passed"
+        && actual["red"]["meaningful"] == true
+        && actual["protected_sha256"][path] == expected["test_sha256"]
+        && actual["red"]["failing_tests"]
+            .as_array()
+            .is_some_and(|failing| {
+                failing.as_slice() == [expected["observed_failing_case"].clone()]
+            })
+        && commands.len() == 1
+        && commands[0]["cmd"] == serde_json::json!(argv)
+        && commands[0]["exit_code"] == 1
+        && !signature.is_empty()
+        && commands[0]["stdout_tail"]
+            .as_str()
+            .is_some_and(|stdout| stdout.contains(signature))
+        && commands[0]["stderr_tail"].as_str().is_some_and(|stderr| {
+            stderr
+                .contains("Loopback connect denied (EPERM, Seatbelt): running on in-memory SQLite")
+        })
+}

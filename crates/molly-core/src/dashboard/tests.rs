@@ -454,6 +454,7 @@ fn ui_surfaces_and_interactive_apis_work_end_to_end() {
         knowledge: knowledge.clone(),
         workspace: ws.clone(),
         ollama_url: format!("http://{mock_addr}"),
+        private_status: None,
     };
 
     let call = |method: &str, path: &str, body: Option<Value>| -> Answer {
@@ -716,6 +717,7 @@ fn dashboard_security_regressions_source_ask_and_indexing() {
         knowledge: knowledge.clone(),
         workspace: ws.clone(),
         ollama_url: format!("http://{mock_addr}"),
+        private_status: None,
     };
 
     let call = |method: &str, path: &str, body: Option<Value>| -> Answer {
@@ -1814,6 +1816,7 @@ mod graph_explorer {
             knowledge: path.clone(),
             workspace: base.clone(),
             ollama_url: "http://127.0.0.1:1".to_owned(),
+            private_status: None,
         };
         let call = |method: &str, route: &str, body: Option<Value>| -> Answer {
             let bytes = body

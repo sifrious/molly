@@ -2609,6 +2609,33 @@ pub fn retrieve_application_evidence(
     limit: i64,
     relations: &[&str],
 ) -> Result<ApplicationRetrievalResult, StoreError> {
+    store.with_consistent_read(|pinned| {
+        retrieve_application_evidence_once(
+            pinned,
+            workspace_id,
+            expected_revision,
+            concept,
+            depth,
+            limit,
+            relations,
+            &mut None,
+        )
+    })
+}
+
+/// The caller must hold a single consistent SQLite read across all uses of this
+/// local proof. Only a validated manifest+snapshot pair can seed the proof.
+#[allow(clippy::too_many_arguments)]
+pub(crate) fn retrieve_application_evidence_once(
+    store: &KnowledgeStore,
+    workspace_id: &str,
+    expected_revision: &str,
+    concept: &str,
+    depth: i64,
+    limit: i64,
+    relations: &[&str],
+    validated: &mut Option<(String, String)>,
+) -> Result<ApplicationRetrievalResult, StoreError> {
     if workspace_id.trim().is_empty() {
         return Ok(ApplicationRetrievalResult {
             status: SourceStatus::Unauthorized,
@@ -2676,47 +2703,52 @@ pub fn retrieve_application_evidence(
         });
     }
 
-    let live_snapshot = match store.load_snapshot(&graph_namespace, APP_SCOPE_VERSION) {
-        Ok(snapshot) => snapshot,
-        Err(err) => {
+    let identity = (graph_namespace.clone(), manifest.manifest_sha256.clone());
+    if validated.as_ref() != Some(&identity) {
+        let live_snapshot = match store.load_snapshot(&graph_namespace, APP_SCOPE_VERSION) {
+            Ok(snapshot) => snapshot,
+            Err(err) => {
+                return Ok(invalid_retrieval(
+                    workspace_id,
+                    expected_revision,
+                    Some(&manifest),
+                    format!(
+                        "Stored application snapshot for workspace '{workspace_id}' could not be validated: {}",
+                        err.message
+                    ),
+                ));
+            }
+        };
+        let Some(live_snapshot) = live_snapshot else {
+            return Ok(ApplicationRetrievalResult {
+                status: SourceStatus::Missing,
+                workspace_id: workspace_id.to_string(),
+                expected_revision: expected_revision.to_string(),
+                indexed_revision: Some(manifest.revision.clone()),
+                manifest_sha256: Some(manifest.manifest_sha256.clone()),
+                items: Vec::new(),
+                unresolved_edges: Vec::new(),
+                truncated: false,
+                reason: format!(
+                    "Application manifest for workspace '{workspace_id}' has no stored snapshot; source is missing."
+                ),
+            });
+        };
+
+        let live_digest = live_snapshot.snapshot_digest();
+        if live_digest != manifest.snapshot_sha256 {
             return Ok(invalid_retrieval(
                 workspace_id,
                 expected_revision,
                 Some(&manifest),
                 format!(
-                    "Stored application snapshot for workspace '{workspace_id}' could not be validated: {}",
-                    err.message
+                    "Stored application snapshot digest '{live_digest}' does not match manifest snapshot_sha256 '{}' for workspace '{workspace_id}'.",
+                    manifest.snapshot_sha256
                 ),
             ));
         }
-    };
-    let Some(live_snapshot) = live_snapshot else {
-        return Ok(ApplicationRetrievalResult {
-            status: SourceStatus::Missing,
-            workspace_id: workspace_id.to_string(),
-            expected_revision: expected_revision.to_string(),
-            indexed_revision: Some(manifest.revision.clone()),
-            manifest_sha256: Some(manifest.manifest_sha256.clone()),
-            items: Vec::new(),
-            unresolved_edges: Vec::new(),
-            truncated: false,
-            reason: format!(
-                "Application manifest for workspace '{workspace_id}' has no stored snapshot; source is missing."
-            ),
-        });
-    };
 
-    let live_digest = live_snapshot.snapshot_digest();
-    if live_digest != manifest.snapshot_sha256 {
-        return Ok(invalid_retrieval(
-            workspace_id,
-            expected_revision,
-            Some(&manifest),
-            format!(
-                "Stored application snapshot digest '{live_digest}' does not match manifest snapshot_sha256 '{}' for workspace '{workspace_id}'.",
-                manifest.snapshot_sha256
-            ),
-        ));
+        *validated = Some(identity);
     }
 
     let query = GraphQuery::new(
