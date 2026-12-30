@@ -1,6 +1,8 @@
 <?php
 
 use Laravel\Ai\Classification;
+use Laravel\Ai\Exceptions\ProviderConnectionException;
+use Laravel\Ai\Exceptions\ProviderOverloadedException;
 use Laravel\Ai\Prompts\ClassificationPrompt;
 use Laravel\Ai\Responses\Data\ChoiceAnswer;
 use Sifrious\Molly\Actions\AnswerPlan;
@@ -95,11 +97,19 @@ it('rejects incomplete or oversized evidence before classification', function (a
 it('falls back when confidence is below the configured threshold', function (): void {
     fakeJevChoice('next_action', 'continue', ['continue', 'retry', 'stop', 'needs_review'], 0.79);
 
-    expect(app(EvaluateWithTypeSafe::class)->handle(jevEvidence()))->toMatchArray([
+    expect(app(EvaluateWithTypeSafe::class)->handle(jevEvidence()))->toBe([
         'status' => 'needs_review',
         'next_action' => 'needs_review',
         'confidence' => 0.79,
+        'answers' => ['next_action' => [
+            'type' => 'choice',
+            'choice' => 'continue',
+            'confidence' => 0.79,
+            'probabilities' => ['continue' => 1.0, 'retry' => 0.0, 'stop' => 0.0, 'needs_review' => 0.0],
+        ]],
         'reason' => 'low_confidence',
+        'provider' => 'typesafe',
+        'model' => config('molly.jev.model'),
     ]);
 });
 
@@ -109,17 +119,34 @@ it('accepts confidence exactly at the threshold', function (): void {
     expect(app(EvaluateWithTypeSafe::class)->handle(jevEvidence())['next_action'])->toBe('retry');
 });
 
-it('turns provider failures into a bounded review decision', function (): void {
-    Classification::fake(function (): array {
-        throw new RuntimeException('provider unavailable');
+it('turns provider failures into a bounded review decision', function (string $exception): void {
+    $bodyMarker = 'synthetic provider body for this test';
+    $failure = $exception::forProvider('typesafe', previous: new RuntimeException($bodyMarker));
+    $fakeCalls = 0;
+
+    Classification::fake(function () use ($failure, &$fakeCalls): never {
+        $fakeCalls++;
+
+        throw $failure;
     });
 
-    expect(app(EvaluateWithTypeSafe::class)->handle(jevEvidence()))->toMatchArray([
-        'status' => 'needs_review',
-        'next_action' => 'needs_review',
-        'reason' => 'provider_error',
-    ]);
-});
+    $result = app(EvaluateWithTypeSafe::class)->handle(jevEvidence());
+
+    expect($fakeCalls)->toBe(1)
+        ->and($result)->toBe([
+            'status' => 'needs_review',
+            'next_action' => 'needs_review',
+            'confidence' => null,
+            'answers' => [],
+            'reason' => 'provider_error',
+            'provider' => 'typesafe',
+            'model' => config('molly.jev.model'),
+        ])
+        ->and(json_encode($result, JSON_THROW_ON_ERROR))->not->toContain($bodyMarker, $failure->getMessage());
+})->with([
+    'connection failure' => ProviderConnectionException::class,
+    'provider overload' => ProviderOverloadedException::class,
+]);
 
 it('saves a cited planning focus without changing plan answers', function (string $focus): void {
     $plan = app(CreatePlan::class)->handle('Show the pending tasks.');
