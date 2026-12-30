@@ -26,7 +26,7 @@ Stop queue workers before you update Molly, and start them again after `php arti
 | `migration_missing` | Run `php artisan migrate`. Without the newest column Molly cannot save the end of a run. A run then fails at its last step, and the next one can fail before it starts, with a database error that names the column, such as `no such column: ended_at`. |
 | `database_unavailable` | Fix the application's database connection. |
 | `database_unwritable` | Doctor inserted a row inside a transaction, and the database refused it. Free disk space, or make the database file and its directory writable. Doctor rolls the row back. |
-| `pest_missing` | Install Pest in the workspace. See [Compatibility](compatibility.md). |
+| `pest_missing` | Doctor found no `vendor/bin/pest` in the workspace and names the path it checked. Install Pest in the workspace. See [Compatibility](compatibility.md). |
 | `git_missing` | Install Git or add it to `PATH`. Without Git, `molly:setup`, `molly:project-init`, `molly:project-new`, `molly:create`, `molly:demo`, `molly:run`, and `molly:review-commit` fail with `GIT_MISSING` before they write anything. `molly:status` reports `git_missing` in its readiness checks and still exits `0`. Doctor's `Git repository` check then has the status `unknown` and the code `git_missing`, because Molly cannot read a repository without Git. |
 | `EXTENSION_MISSING` | Enable the PHP extension the message names (`dom`, `pdo`, or `pdo_sqlite`) in the `php.ini` the message names, and confirm with `php -m`. `molly:setup` and `molly:project-init` check Git first and the extensions second, and fail with exit code `1` before they write anything. |
 | `NETWORK_UNAVAILABLE` | Composer exited with code `100` because it could not reach a package repository. Check the network connection, DNS, and proxy settings, then run `molly:project-init` again. Molly puts `composer.json` and `composer.lock` back as they were, writes no `.molly/` directory or `config/molly.php`, and does not register the project. A `composer require` you run yourself exits `100` with the same Composer message. |
@@ -43,7 +43,7 @@ Stop queue workers before you update Molly, and start them again after `php arti
 | `parallel_process_groups_unavailable` | Install POSIX support, or set `parallel_checks` to `false`. |
 | `model_not_configured` | Run `molly:setup --agent=ollama --model=NAME`. |
 | `model_not_local` | Choose an installed local model, not a hosted model name. |
-| `ollama_unreachable` | Start Ollama (`ollama serve`) or fix `OLLAMA_URL`. Unreachable is not the same as a missing model. |
+| `ollama_unreachable` | Start Ollama (`ollama serve`) or fix `OLLAMA_URL`. When no `ollama` executable is on `PATH`, the message says so and lists the `PATH` doctor searched; install Ollama or add it to `PATH` first. Unreachable is not the same as a missing model. |
 | `model_missing` | Ollama is up, but the model is not installed. Run `molly:install-model NAME` for an approved model, pull another model yourself, or fix `MOLLY_LOCAL_MODEL`. |
 | `model_exceeds_memory` | The model's size plus `molly.memory.headroom_gb` is more than the available memory `molly:preflight` measures, and Ollama does not hold the model yet. Choose a smaller installed model with `molly:setup`, or free memory. See [Memory](reference/configuration.md#memory). |
 | `memory_headroom_invalid` | Set `molly.memory.headroom_gb` to a number of gigabytes, 0 or more. |

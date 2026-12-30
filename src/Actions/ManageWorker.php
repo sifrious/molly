@@ -400,7 +400,9 @@ class ManageWorker
         $binary = (string) (config('molly.worker.php_binary') ?: PHP_BINARY);
         $path = str_contains($binary, '/') ? $binary : (new ExecutableFinder)->find($binary);
         if ($path === null || ! is_file($path) || ! is_executable($path)) {
-            throw new RuntimeException('WORKER_PHP_MISSING: molly.worker.php_binary is '.$binary.', which is not an executable file.');
+            throw new RuntimeException('WORKER_PHP_MISSING: molly.worker.php_binary is '.$binary.', '.($path === null
+                ? 'and no '.$binary.' was found on PATH ('.(getenv('PATH') ?: 'empty').'). Add it to PATH or set MOLLY_WORKER_PHP_BINARY to the full path of a PHP executable.'
+                : 'which is not an executable file.'));
         }
 
         return $path;
