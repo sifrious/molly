@@ -117,4 +117,37 @@ three total attempts per ticket. Unsafe scope/evidence, invalid packets,
 and absent or invalid triage do not retry automatically. Workers do not
 take over an abandoned slot under another worker identity.
 
+## Retry after a review send-back
+
+A reviewer who holds a candidate before push can send the candidate back with
+notes. Write the notes file to the same private receipt directory, named by the
+lowercase SHA-256 of its exact bytes plus `.json`:
+
+    {
+      "schema":"molly.pipeline-review-send-back.v1",
+      "ticket":"A",
+      "repo":"owner/project",
+      "attempt":1,
+      "sha":"<40-hex held commit>",
+      "verifier_sha256":"<64-hex>",
+      "diff_sha256":"<64-hex>",
+      "review_sha256":"<64-hex>",
+      "notes":"Describe what the next attempt must correct."
+    }
+
+`corrective_requirement` may replace `notes`. The file holds at most 8 KiB and
+the text at most 4000 characters. Then record the send-back with
+`molly-core pipeline-review-send-back <private-root>`, using that file's digest
+as `notes_sha256` (see [Sending a held candidate back](../rust/pipeline-github-actions.md#sending-a-held-candidate-back)).
+The builder never submits a notes file as triage.
+
+The next claim of the ticket carries the digest in `retry_evidence`.
+`scripts/molly-pipeline-build.py` writes `retry-task.json` in the new attempt
+directory: the original `description` followed by the reviewer notes, with the
+original `protected`, `required_tests`, `verification`, `authorized_files`, and
+`revision`. The builder does not write to the held attempt directory, the
+original `task.json`, or either receipt. Send-back retries run on ordinary
+lanes with `--triage-dir`; a private lane still refuses rework until a new
+sealed task and loop packet exists.
+
 For the opt-in merge receipt and verification/follow-up window, see [Post-merge maintenance](MAINTENANCE.md).

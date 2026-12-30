@@ -60,13 +60,16 @@ pub fn run(database: &str) -> std::result::Result<(String, u8), String> {
         if request.is_private_review_hold() {
             return Err("private review hold is not admitted through pipeline stdin".into());
         }
+        if request.is_private_review_send_back() {
+            return Err("private review send-back is not admitted through pipeline stdin".into());
+        }
         let outcome = apply(&mut open(database)?, &request, |_| Ok(()))?;
         Ok((format!("{}\n", serde_json::to_string(&outcome)?), 0))
     })()
     .map_err(|e| e.to_string())
 }
 
-/// Record a rejection only. No review or retry consent can originate here.
+/// Record a rejection only. This command cannot release or retry the held candidate.
 pub fn review_hold(root: &str) -> std::result::Result<(String, u8), String> {
     #[cfg(any(target_os = "macos", target_os = "linux"))]
     {
@@ -76,5 +79,19 @@ pub fn review_hold(root: &str) -> std::result::Result<(String, u8), String> {
     {
         let _ = root;
         Err("private review hold is not supported on this platform".to_owned())
+    }
+}
+
+/// Send the exact held candidate back for one fresh attempt with reviewer notes.
+/// The hold event and its receipt stay as recorded.
+pub fn run_private_review_send_back(root: &str) -> std::result::Result<(String, u8), String> {
+    #[cfg(any(target_os = "macos", target_os = "linux"))]
+    {
+        private_review::run_send_back(root).map_err(|e| e.to_string())
+    }
+    #[cfg(not(any(target_os = "macos", target_os = "linux")))]
+    {
+        let _ = root;
+        Err("private review send-back is not supported on this platform".to_owned())
     }
 }

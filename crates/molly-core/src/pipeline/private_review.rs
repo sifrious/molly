@@ -1,7 +1,8 @@
-//! Owner-workspace intake for rejection only. Same-UID processes are inside this
-//! boundary: neither a human approval nor a sandbox for privileged Git/SQLite.
+//! Owner-workspace intake for a pre-push rejection and for sending a held candidate
+//! back for one fresh attempt. Same-UID processes are inside this boundary: neither
+//! a human approval nor a sandbox for privileged Git/SQLite.
 use super::apply;
-use super::core::{Request, Result, ReviewHoldReceipt};
+use super::core::{Request, Result, ReviewHoldReceipt, ReviewSendBackReceipt};
 use rusqlite::{Connection, FileControl, OpenFlags};
 use std::fs::{self, File, Metadata, OpenOptions};
 use std::io::{ErrorKind, Read};
@@ -83,6 +84,30 @@ fn verify_identity(root: &Path, dir: &File, database: &Path, db: &File, owner: u
 }
 
 pub(super) fn run(root: &str) -> Result<(String, u8)> {
+    intake(root, "review-hold.json", |bytes| {
+        let receipt: ReviewHoldReceipt = serde_json::from_slice(bytes)?;
+        if receipt.schema != "molly.pipeline-review-hold.v1" {
+            return Err("unsupported private review receipt version".into());
+        }
+        Ok(Request::private_review_hold(receipt))
+    })
+}
+
+pub(super) fn run_send_back(root: &str) -> Result<(String, u8)> {
+    intake(root, "review-send-back.json", |bytes| {
+        let receipt: ReviewSendBackReceipt = serde_json::from_slice(bytes)?;
+        if receipt.schema != "molly.pipeline-review-send-back.v1" {
+            return Err("unsupported private review receipt version".into());
+        }
+        Ok(Request::private_review_send_back(receipt))
+    })
+}
+
+fn intake(
+    root: &str,
+    receipt_name: &str,
+    parse: impl FnOnce(&[u8]) -> Result<Request>,
+) -> Result<(String, u8)> {
     // A trailing slash or dot component can cause lstat to follow the
     // user-supplied root link rather than inspect it.
     let root_name = root.trim_end_matches('/');
@@ -103,18 +128,15 @@ pub(super) fn run(root: &str) -> Result<(String, u8)> {
     }
 
     // The receipt conveys owner-workspace assertions about digests. It does not
-    // independently verify the artifact bytes or authorize any action.
+    // independently verify the artifact bytes or authorize a push.
     let mut bytes = Vec::new();
-    checked_file(&root.join("review-hold.json"), owner)?
+    checked_file(&root.join(receipt_name), owner)?
         .take(MAX_RECEIPT + 1)
         .read_to_end(&mut bytes)?;
     if bytes.len() as u64 > MAX_RECEIPT {
         return Err("private review receipt too large".into());
     }
-    let receipt: ReviewHoldReceipt = serde_json::from_slice(&bytes)?;
-    if receipt.schema != "molly.pipeline-review-hold.v1" {
-        return Err("unsupported private review receipt version".into());
-    }
+    let request = parse(&bytes)?;
 
     let database = root.join("pipeline.sqlite");
     let db = checked_file(&database, owner)?;
@@ -133,7 +155,7 @@ pub(super) fn run(root: &str) -> Result<(String, u8)> {
         }
         Ok(())
     };
-    let outcome = apply(&mut conn, &Request::private_review_hold(receipt), guard)?;
+    let outcome = apply(&mut conn, &request, guard)?;
     Ok((format!("{}\n", serde_json::to_string(&outcome)?), 0))
 }
 

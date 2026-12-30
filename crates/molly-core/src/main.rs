@@ -110,6 +110,8 @@ const USAGE: &str = "Usage:
                                                    Like molly:settings-set: merge a JSON object into MOLLY_HOME/settings.json.
   molly-core pipeline <sqlite>                    Apply one trusted local handoff command from stdin.
   molly-core pipeline-review-hold <private-root>  Record an OS-owner pre-push rejection; cannot authorize retries.
+  molly-core pipeline-review-send-back <private-root>
+                                                   Send the exact held candidate back for one fresh attempt with reviewer notes.
   molly-core journal [task] [--project] [--workspace <dir>] [--database <sqlite>] [--json]
                                                    Like molly:journal: write the task journal, or with --project the project
                                                    journal and glossary, under <workspace>/.molly. Reads the database read-only.
@@ -229,9 +231,12 @@ fn run(args: &[&str]) -> Result<(String, u8), Failure> {
         ["settings", rest @ ..] => settings_cli::settings(rest).map_err(Failure::Usage),
         ["settings-set", rest @ ..] => settings_cli::settings_set(rest).map_err(Failure::Usage),
         ["journal", rest @ ..] => task_journal::run(rest).map_err(Failure::Usage),
-        ["pipeline-capabilities"] => Ok((r#"{"local_model_slot":true,"local_model_slots":true,"triaged_retry":true,"ci_batch":true}"#.to_owned(), 0)),
+        ["pipeline-capabilities"] => Ok((r#"{"local_model_slot":true,"local_model_slots":true,"triaged_retry":true,"ci_batch":true,"review_send_back":true}"#.to_owned(), 0)),
         ["pipeline", database] => pipeline::run(database).map_err(Failure::Usage),
         ["pipeline-review-hold", root] => pipeline::review_hold(root).map_err(Failure::Usage),
+        ["pipeline-review-send-back", root] => {
+            pipeline::run_private_review_send_back(root).map_err(Failure::Usage)
+        }
         ["workspace", rest @ ..] => workspace::run(rest).map_err(Failure::Usage),
         ["render", rest @ ..] => term_render::cli::run(rest).map_err(Failure::Usage),
         ["demo", rest @ ..] => demo::run(rest).map_err(Failure::Usage),

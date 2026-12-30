@@ -54,7 +54,30 @@ be symlinks.
 The hold appends an event without changing the previous build evidence. The
 held candidate retains its write reservation; the coordinator will not accept
 a push, CI completion, or retry for it. The ordinary pipeline stdin does not
-admit this operation, and there is no resume or override operation in this
-version. Do not publish the database or receipt. This control does not prevent
-a privileged operation outside the coordinator, such as a direct Git push or
-an owner editing the SQLite database.
+admit this operation, and there is no override operation in this version. Do
+not publish the database or receipt. This control does not prevent a privileged
+operation outside the coordinator, such as a direct Git push or an owner
+editing the SQLite database.
+
+## Sending a held candidate back
+
+`molly-core pipeline-review-send-back <private-root>` gives a held candidate
+one fresh attempt with reviewer notes. The command reads
+`review-send-back.json` from the same private directory, under the same
+ownership, mode, single-link, and symlink checks as `review-hold.json`. The
+receipt's schema is `molly.pipeline-review-send-back.v1`. Besides `schema`, the
+receipt holds the seven fields of the hold receipt and `notes_sha256`, the
+lowercase SHA-256 of the reviewer notes file.
+
+The coordinator accepts the receipt only when `ticket`, `repo`, `attempt`,
+`sha`, and the three evidence digests equal the current held candidate, the
+attempt is below the limit of three, and the ticket has not used that notes
+digest before. The ticket then moves to `rework_ready` with `retry_evidence`
+set to `notes_sha256`, and keeps its write reservation. Any other receipt
+prints `changed: false` and appends nothing. A third held attempt cannot be
+sent back.
+
+The send-back appends one event. The earlier `review_hold` event, the
+`review-hold.json` receipt, and the held attempt directory stay as recorded.
+The ordinary pipeline stdin does not admit this operation.
+`molly-core pipeline-capabilities` reports `"review_send_back":true`.

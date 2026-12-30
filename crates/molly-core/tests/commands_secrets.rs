@@ -97,6 +97,7 @@ fn forms(command: &str, run: &Run, environment: &[(&str, String)]) -> Vec<String
             );
             let body: Value = serde_json::from_slice(&output.stdout).expect("capabilities JSON");
             assert_eq!(body["ci_batch"], true);
+            assert_eq!(body["review_send_back"], true);
             vec![String::from_utf8_lossy(&[output.stdout, output.stderr].concat()).into_owned()]
         }
         "pipeline" => {
@@ -122,22 +123,21 @@ fn forms(command: &str, run: &Run, environment: &[(&str, String)]) -> Vec<String
             assert!(body["claim"].is_null());
             vec![String::from_utf8_lossy(&[output.stdout, output.stderr].concat()).into_owned()]
         }
-        "pipeline-review-hold" => {
+        // Both read a fixed receipt from an owner-only workspace and never a run journal.
+        // A missing workspace is refused, and the refusal is what gets checked here.
+        "pipeline-review-hold" | "pipeline-review-send-back" => {
             let output = Command::new(env!("CARGO_BIN_EXE_molly-core"))
                 .arg(command)
                 .arg(run.root.join("no-private-review-workspace"))
                 .envs(environment.iter().cloned())
                 .stdin(Stdio::null())
                 .output()
-                .expect("private review hold command");
+                .expect("private review command");
             assert!(
                 !output.status.success(),
-                "pipeline-review-hold accepted a missing workspace"
+                "{command} accepted a missing workspace"
             );
-            assert!(
-                output.stdout.is_empty(),
-                "pipeline-review-hold printed an outcome"
-            );
+            assert!(output.stdout.is_empty(), "{command} printed an outcome");
             vec![String::from_utf8_lossy(&output.stderr).into_owned()]
         }
         "run" => vec![
