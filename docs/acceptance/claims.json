@@ -16,7 +16,7 @@
  "counts": {
   "test": 39,
   "both": 31,
-  "subcase": 18,
+  "subcase": 17,
   "unmapped": 23
  },
  "unmapped": [
@@ -276,11 +276,11 @@
   },
   {
    "id": "C006",
-   "text": "Molly needs PHP 8.3 or later; PHP 8.3, 8.4, and 8.5 are supported",
+   "text": "Composer requires PHP ^8.3; PHP 8.3 was not tested in RC19",
    "sources": [
     {
      "file": "README.md",
-     "line": 12
+     "line": 11
     },
     {
      "file": "docs/getting-started.md",
@@ -302,15 +302,15 @@
     "M01.6"
    ],
    "mapping": "subcase",
-   "note": "Evidence is the CI matrix in .github/workflows/tests.yml, not a test in tests/."
+   "note": "Evidence is the manual RC19 record in docs/compatibility.md from one macOS (Apple silicon) host, not a GitHub Actions run and not a test in tests/. The package suite passed on PHP 8.4.23 only."
   },
   {
    "id": "C007",
-   "text": "Molly supports Laravel 12 and 13",
+   "text": "Composer allows Laravel 12 and 13; installing the package is recorded separately from passing its suite",
    "sources": [
     {
      "file": "README.md",
-     "line": 12
+     "line": 11
     },
     {
      "file": "docs/getting-started.md",
@@ -333,7 +333,7 @@
     "M01.6"
    ],
    "mapping": "subcase",
-   "note": "Evidence is the fresh-install CI job in .github/workflows/tests.yml."
+   "note": "Evidence is the manual RC19 record in docs/compatibility.md from one macOS (Apple silicon) host, not a GitHub Actions run and not a test in tests/. Fresh installs passed on Laravel 12.77.0 and 13.46.0; the Laravel 12 package-suite lanes did not pass."
   },
   {
    "id": "C008",
@@ -362,7 +362,7 @@
    "sources": [
     {
      "file": "README.md",
-     "line": 12
+     "line": 11
     },
     {
      "file": "docs/getting-started.md",
@@ -389,7 +389,7 @@
    "sources": [
     {
      "file": "README.md",
-     "line": 12
+     "line": 11
     },
     {
      "file": "docs/getting-started.md",
@@ -1154,11 +1154,11 @@
   },
   {
    "id": "C033",
-   "text": "The Landlock sandbox tests run on Linux and skip on macOS",
+   "text": "The seven host sandbox tests skipped on macOS, and native Linux lanes were not run for RC19",
    "sources": [
     {
      "file": "docs/compatibility.md",
-     "line": 23
+     "line": 25
     }
    ],
    "category": "platform",
@@ -1172,7 +1172,7 @@
     "M10.3"
    ],
    "mapping": "both",
-   "note": "Skip comes from the SandboxIsolationTest beforeEach markTestSkipped when the sandbox is unavailable; M10.3 checks skips are declared."
+   "note": "Skip comes from the SandboxIsolationTest beforeEach markTestSkipped when the sandbox is unavailable; M10.3 checks skips are declared. No Linux run backs RC19, so the Landlock tests have no release evidence."
   },
   {
    "id": "C034",
@@ -2719,7 +2719,7 @@
     },
     {
      "file": "docs/bloom.md",
-     "line": 105
+     "line": 107
     }
    ],
    "category": "platform",
@@ -3218,7 +3218,7 @@
    "sources": [
     {
      "file": "docs/bloom.md",
-     "line": 119
+     "line": 137
     }
    ],
    "category": "platform",
@@ -3252,11 +3252,11 @@
   },
   {
    "id": "C108",
-   "text": "Release tests run the package suite on PHP 8.3, 8.4, and 8.5 with locked dependencies plus the lowest and highest dependency sets",
+   "text": "For RC19, one of ten macOS package-suite lanes passed: PHP 8.4.23 with the locked dependencies; PHP 8.5.12, Laravel 12, and the lowest and highest dependency sets are not verified",
    "sources": [
     {
      "file": "docs/compatibility.md",
-     "line": 20
+     "line": 23
     }
    ],
    "category": "platform",
@@ -3265,19 +3265,15 @@
     "M10.1"
    ],
    "mapping": "subcase",
-   "note": "Evidence is .github/workflows/tests.yml."
+   "note": "Evidence is the manual RC19 record in docs/compatibility.md from one macOS (Apple silicon) host, not a GitHub Actions run and not a test in tests/."
   },
   {
    "id": "C109",
-   "text": "The fresh-application job installs Molly into new Laravel 12 and 13 apps, publishes config, migrates, creates and reads a task, indexes Laravel knowledge, confirms --no-dev leaves Molly out, and does not run a model",
+   "text": "For RC19, fresh Laravel 12.77.0 and 13.46.0 applications on PHP 8.4.23 and 8.5.12 passed the recorded install check (16/16) on macOS; the check does not prove the package suite passes there, and no model was run",
    "sources": [
     {
      "file": "docs/compatibility.md",
-     "line": 21
-    },
-    {
-     "file": "docs/compatibility.md",
-     "line": 25
+     "line": 24
     }
    ],
    "category": "platform",
@@ -3286,24 +3282,7 @@
     "M10.2"
    ],
    "mapping": "subcase",
-   "note": "Evidence is .github/workflows/tests.yml."
-  },
-  {
-   "id": "C110",
-   "text": "The Jev job runs the package suite against the accepted Laravel AI classification commit with the live-capability tests required",
-   "sources": [
-    {
-     "file": "docs/compatibility.md",
-     "line": 22
-    }
-   ],
-   "category": "platform",
-   "tests": [],
-   "subcases": [
-    "M07.4"
-   ],
-   "mapping": "subcase",
-   "note": "Unit/ClassificationAdapterTest 'requires the stable Laravel AI Jev capabilities' checks capability detection, not the CI job."
+   "note": "Evidence is the manual RC19 record in docs/compatibility.md from one macOS (Apple silicon) host, not a GitHub Actions run and not a test in tests/."
   },
   {
    "id": "C111",
