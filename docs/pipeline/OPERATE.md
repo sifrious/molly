@@ -46,7 +46,7 @@ The Python standard-library bridge lives at scripts/molly-pipeline-build.py. It 
         --coordinator "$COORDINATOR_BIN" --runner "$RUNNER_BIN" \
         --worker builder-1 --ollama http://127.0.0.1:11434 --max-jobs 1
 
-Pin is read-only except for the caller's redirected output. For more jobs, merge the per-ticket manifest maps offline, enqueue all corresponding tickets, and raise max-jobs up to 32. Drive never claims another ticket beyond that limit. Use an already-prepared isolated repo with the exact task revision and tracked protected verification; input task and workflow are trusted local files. State/evidence stay in each attempt directory and the local candidate commit is referenced by pipeline-candidate in its isolated commit-repo. Failed runs publish a typed build_failed fact with no SHA and never enter CI. The next independent lease can be built in the same process. Approval and pushing are external. After process loss, retrying the same lease can resume its runner; a collision with a partially made commit repository needs explicit operator recovery before redispatch.
+Pin is read-only except for the caller's redirected output. For more jobs, merge the per-ticket manifest maps offline, enqueue all corresponding tickets, and raise max-jobs up to 256. Drive never claims another ticket beyond that limit. Use an already-prepared isolated repo with the exact task revision and tracked protected verification; input task and workflow are trusted local files. State/evidence stay in each attempt directory and the local candidate commit is referenced by pipeline-candidate in its isolated commit-repo. Failed runs publish a typed build_failed fact with no SHA and never enter CI. The next independent lease can be built in the same process. Approval and pushing are external. After process loss, retrying the same lease can resume its runner; a collision with a partially made commit repository needs explicit operator recovery before redispatch.
 
 Adapter regression (needs the built debug binary and compiler/toolchain for the protected fixture, not a live model):
 
@@ -74,7 +74,12 @@ idle slots exit. Each dispatch attempt counts towards `--max-jobs`.
 Builders force the Ollama-only provider allowlist. Their model slot is separate
 from the coordinator database, and held only while a generation or warm-up
 request is in flight. Use the same `--model-slot /path/to/ollama-slot.sqlite`
-for different local pools that share the inference service. Other tools that
+for different local pools that share the inference service. One request holds
+the slot at a time by default. Add `--model-slots N`, from 2 to 8, to let N
+requests run at once: the runner then locks any free file among
+`<model-slot>.slot-0` to `<model-slot>.slot-(N-1)`, and every pool that shares
+the service must pass the same value. `drive` refuses a value above 1 when
+`pipeline-capabilities` does not report `local_model_slots`. Other tools that
 do not participate in this slot are not serialized by Molly. The slots share
 no credentials and do not constrain third-party client or server processes.
 

@@ -285,7 +285,8 @@ def build(args, manifest, leased, base_dir):
     root.mkdir(mode=0o700, exist_ok=True)
     task = retry_packet(args.triage_dir, leased, task, repo, root)
     environment = dict(os.environ, MOLLY_HOME=str(root / "home"),
-                       MOLLY_PROVIDERS="ollama", MOLLY_LOCAL_MODEL_SLOT=str(args.model_slot))
+                       MOLLY_PROVIDERS="ollama", MOLLY_LOCAL_MODEL_SLOT=str(args.model_slot),
+                       MOLLY_LOCAL_MODEL_SLOTS=str(args.model_slots))
     (root / "home").mkdir(mode=0o700, exist_ok=True)
     evidence = root / "evidence"
     argv = [args.runner, "run", "--task", str(task), "--workflow", str(workflow),
@@ -345,9 +346,12 @@ def drive(args, manifest):
     require(args.model_slot != Path(args.database), "packet_invalid", "use a separate database for the model slot")
     base_dir = Path(args.attempt_dir).resolve()
     base_dir.mkdir(mode=0o700, parents=True, exist_ok=True)
-    if args.workers > 1:
-        require(json.loads(command([args.runner, "pipeline-capabilities"]).stdout)["local_model_slot"],
+    if args.workers > 1 or args.model_slots > 1:
+        capabilities = json.loads(command([args.runner, "pipeline-capabilities"]).stdout)
+        require(args.workers == 1 or capabilities["local_model_slot"],
                 "packet_invalid", "parallel builds require a runner that supports the model slot")
+        require(args.model_slots == 1 or capabilities.get("local_model_slots") is True,
+                "packet_invalid", "model-slots above 1 requires a runner that supports several model slots")
     budget = args.max_jobs
     scheduler = threading.Lock()
     stop = threading.Event()
@@ -428,6 +432,8 @@ def main():
     run.add_argument("--watch", action="store_true", help="keep idle slots available for new work or triage")
     run.add_argument("--triage-dir", help="private directory of hash-named retryable review receipts")
     run.add_argument("--model-slot", help="shared local SQLite slot for heavyweight requests")
+    run.add_argument("--model-slots", type=int, default=1,
+                     help="heavyweight requests that may run at once on the shared slot (1-8)")
     args = parser.parse_args()
     try:
         if args.operation == "pin":
@@ -440,8 +446,8 @@ def main():
                 entry["loop"] = str(loop)
             print(json.dumps({args.ticket: entry}))
         else:
-            require(1 <= args.max_jobs <= 32 and 1 <= args.workers <= 8,
-                    "packet_invalid", "max-jobs must be 1–32; workers must be 1–8")
+            require(1 <= args.max_jobs <= 256 and 1 <= args.workers <= 8 and 1 <= args.model_slots <= 8,
+                    "packet_invalid", "max-jobs must be 1–256; workers and model-slots must be 1–8")
             drive(args, json.loads(Path(args.manifest).read_bytes()))
     except (Refusal, OSError, ValueError, KeyError, subprocess.CalledProcessError) as error:
         print(f"pipeline: {error if isinstance(error, Refusal) else type(error).__name__}", file=sys.stderr)

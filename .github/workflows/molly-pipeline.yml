@@ -3,6 +3,10 @@ on:
   push:
     branches:
       - 'molly-ci/**'
+      - 'claude/**'
+  pull_request:
+    branches:
+      - main
 
 permissions:
   contents: read
@@ -38,20 +42,19 @@ jobs:
           composer install --no-interaction --prefer-dist --no-progress --no-scripts
           test -x vendor/bin/pest
           php vendor/bin/pest --version
-      - name: Test Molly core and CLI with macOS verifier isolation
+      - name: Test full Rust workspace with macOS verifier isolation
         env:
           MOLLY_ENV_FILE: /dev/null
         run: |
           test -x /usr/bin/sandbox-exec
           rustup show active-toolchain
-          cargo test --locked -p molly-core
-          cargo test --locked --lib -p molly-run -p molly-knowledge -p molly-provider
+          cargo test --locked --workspace
 
   php:
     name: Molly PHP unit
     if: ${{ !startsWith(github.ref, 'refs/heads/molly-ci/docs/') }}
     runs-on: ubuntu-24.04
-    timeout-minutes: 15
+    timeout-minutes: 25
     steps:
       - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
         with:
@@ -62,11 +65,28 @@ jobs:
           extensions: dom, mbstring, pdo_sqlite, sqlite3
           coverage: none
           tools: composer:v2
-      - name: Test locked PHP package
+      - name: Test locked PHP package (Unit + Feature)
         run: |
           composer install --no-interaction --prefer-dist --no-progress --no-scripts
           composer validate --strict --no-interaction
-          vendor/bin/pest --colors=never --fail-on-warning --fail-on-risky --fail-on-phpunit-warning tests/Unit
+          flags=(--colors=never --fail-on-warning --fail-on-risky --fail-on-phpunit-warning)
+          status=0
+          run_pest() {
+            vendor/bin/pest "$@" || status=1
+          }
+          # Each group runs in its own PHP process, and SecretRedactionTest runs alone,
+          # so memory held by earlier tests cannot end the process in the middle of the suite.
+          run_pest "${flags[@]}" tests/Unit
+          for dir in tests/*/; do
+            case "$dir" in
+              tests/Unit/|tests/Feature/|tests/Fixtures/|tests/Gates/|tests/Support/|tests/js/) continue ;;
+            esac
+            run_pest "${flags[@]}" "$dir"
+          done
+          run_pest "${flags[@]}" tests/ArchitectureTest.php
+          run_pest "${flags[@]}" tests/Feature --exclude-filter SecretRedactionTest
+          run_pest "${flags[@]}" tests/Feature/SecretRedactionTest.php
+          exit "$status"
 
   docs:
     name: Molly docs only
