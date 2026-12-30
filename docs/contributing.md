@@ -175,7 +175,7 @@ These used to run on GitHub Actions. A push does not run them. Run them on the m
 - Local UI mutation, which needs Xdebug: `vendor/bin/pest tests/Feature/LocalUiBoundaryTest.php --mutate --class='Sifrious\Molly\Http\LocalUi' --min=100 --no-cache --colors=never`
 - HOL Guard plugin scan (minimum score 80, fail on high). This repository has no local scanner for that check.
 
-Dependabot still opens Composer update pull requests. It no longer opens GitHub Actions bumps, because the workflows are gone. Those pull requests are not tested on GitHub.
+Dependabot opens Composer update pull requests. It is not configured to open GitHub Actions bumps. GitHub Actions checks pull requests to main in [.github/workflows/molly-pipeline.yml](../.github/workflows/molly-pipeline.yml).
 
 ## What the tests fake
 

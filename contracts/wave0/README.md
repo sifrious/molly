@@ -64,7 +64,7 @@ If a contract is wrong, missing a field, or cannot be built as written, the wave
 | 4 | `classify` | Merry | none | New (M1) |
 | 5 | `confirm-mapping` | A person | `detect` (web-port) | Existing key |
 | 6 | `prove-the-gap` | Merry | `test`, `seeder`, `v4-fails` (web-port); `reproduce` (mobile) | Existing keys |
-| 7 | `lock-the-test` | A person | none; recorded on `v4-fails` evidence | New (R5's gate) |
+| 7 | `lock-the-test` | A person, or molly-gate under the person's recorded one-time approval for automatic step-4 locking; the loop may never edit a locked test | none; recorded on `v4-fails` evidence | New (R5's gate) |
 | 8 | `tarpit-baseline` | Molly | none | New (R4) |
 | 9 | `route` | Molly | none | New (R2) |
 | 10 | `generate` | Molly | `v4-code` (web-port); `fix` (mobile); `build` (design) | Existing keys |
