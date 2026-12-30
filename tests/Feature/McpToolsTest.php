@@ -6,6 +6,8 @@ use Illuminate\Support\Facades\Process;
 use Illuminate\Support\Facades\Queue;
 use Illuminate\Support\Str;
 use Illuminate\Testing\Fluent\AssertableJson;
+use Laravel\Ai\Classification;
+use Laravel\Ai\Responses\Data\ChoiceAnswer;
 use Sifrious\Molly\Actions\ApproveTask;
 use Sifrious\Molly\Actions\CreateTask;
 use Sifrious\Molly\Actions\IndexLaravelKnowledge;
@@ -277,13 +279,40 @@ it('returns application scope errors without saving an unsafe task', function ()
     expect(Task::count())->toBe(0);
 });
 
-it('persists a Jev fallback suggestion without answering the plan', function () {
-    config()->set('molly.jev.enabled', false);
+it('keeps MCP plan suggestions local while Jev is off', function (): void {
+    config([
+        'molly.jev.enabled' => false,
+        'molly.providers' => 'typesafe',
+        'ai.providers.typesafe.key' => 'test-key',
+    ]);
+    Http::preventStrayRequests();
+    $probabilities = array_fill_keys(['outcome', 'state', 'laravel', 'boundaries', 'verification'], 0.0);
+    $probabilities['state'] = 1.0;
+    Classification::fake([['focus' => new ChoiceAnswer('state', $probabilities, 0.9)]]);
+
     MollyServer::tool(MollyPlan::class, ['operation' => 'create', 'description' => 'Plan a mobile report.'])->assertOk();
     $plan = Plan::sole();
-    MollyServer::tool(MollyPlan::class, ['operation' => 'suggest', 'id' => $plan->id])->assertOk()
-        ->assertStructuredContent(fn (AssertableJson $json) => $json->where('completed', false)->where('next_step.id', 'outcome')->has('plan.suggestion.status')->has('sources')->etc());
-    expect($plan->fresh()->suggestion)->not->toBeNull()->and($plan->fresh()->answers)->toBe([]);
+    $response = MollyServer::tool(MollyPlan::class, ['operation' => 'suggest', 'id' => $plan->id]);
+    Classification::assertNothingClassified();
+
+    $response->assertOk()
+        ->assertStructuredContent(fn (AssertableJson $json) => $json
+            ->where('completed', false)
+            ->where('next_step.id', 'outcome')
+            ->where('plan.suggestion.status', 'disabled')
+            ->where('plan.suggestion.reason', 'jev_disabled')
+            ->where('plan.suggestion.focus', null)
+            ->where('plan.suggestion.confidence', null)
+            ->has('sources')
+            ->etc());
+    expect($plan->fresh()->suggestion)->toMatchArray([
+        'status' => 'disabled',
+        'reason' => 'jev_disabled',
+        'focus' => null,
+        'confidence' => null,
+    ])->and($plan->fresh()->answers)->toBe([])
+        ->and(Task::count())->toBe(0)
+        ->and(Run::count())->toBe(0);
 });
 
 it('returns the persisted Jev choice confidence and citations', function () {
