@@ -98,6 +98,12 @@ Molly checks the placement when it queues the task, and again when the attempt s
 
 A refused start leaves the task as it was, frees the Orb it placed or named, and appends a `start_refused` event with the code to the task's `.molly/lifecycle.jsonl`. A start that fails with `WORKSPACE_BUSY` because another process holds the task leaves the Orb as it is. That process may be starting the attempt the Orb is reserved for.
 
+A refused `molly:queue` adds no job and reserves no Orb, so the task stays as it was and gets no run. The command exits with code 1 and prints the code and the reason on stderr. With `--json`, stdout holds the error document, and `task` is the name or ID as you typed it:
+
+```json
+{"status":"error","task":"second","error":"ORB_WORKTREE_OCCUPIED: Task first is running in /path/to/orbs/shared. No two active runs write to the same worktree."}
+```
+
 ### One task per Orb
 
 Placing a task reserves the Orb for the task's next attempt. One conditional database update takes the reservation, so two tasks cannot both hold one Orb. The claim that begins the attempt checks in its own transaction that the reservation is still there. The workspace lock in each worktree's `.molly/` directory still refuses a second run in the same worktree with `WORKSPACE_BUSY`.
