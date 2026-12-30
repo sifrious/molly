@@ -13,7 +13,9 @@ With --root <directory>, it checks that directory instead of this repository, wh
 lets tests/Feature/DocsCheckTest.php prove that a broken link fails the check.
 
 With --release, it also fails while any alpha requirement in OPEN is unresolved.
-bin/molly-release-gates runs it that way.
+
+Filament and Flux Pro are optional. This check fails if the QuickStart docs instruct
+users to install either as a required dependency.
 """
 import re
 import sys
@@ -47,6 +49,10 @@ REQUIRED = {
 # recorded release-scope decision moves it out of the alpha.
 OPEN: dict[str, str] = {}
 
+# Filament and Flux Pro are optional. The QuickStart must not require them.
+OPTIONAL_UI_PACKAGES = ('filament', 'flux pro')
+QUICKSTART_DOCS = ('README.md', 'docs/getting-started.md')
+
 
 def slug(text: str) -> str:
     text = re.sub(r'`([^`]*)`', r'\1', text)
@@ -66,6 +72,19 @@ def headings(path: Path) -> set[str]:
         ids.add(base if count == 0 else f'{base}-{count}')
         seen[base] = count + 1
     return ids
+
+
+def optional_ui_errors(root: Path) -> list[str]:
+    errors = []
+    for relative in QUICKSTART_DOCS:
+        path = root / relative
+        if not path.exists():
+            continue
+        text = path.read_text().lower()
+        for package in OPTIONAL_UI_PACKAGES:
+            if re.search(rf'composer require[^\n]*{re.escape(package)}', text):
+                errors.append(f'{relative}: {package} must not be a required install')
+    return errors
 
 
 def main() -> int:
@@ -98,6 +117,7 @@ def main() -> int:
                 ids = cache.setdefault(target, headings(target))
                 if unquote(parts.fragment) not in ids:
                     errors.append(f'{path.relative_to(root)}: missing heading: {link}')
+    errors.extend(optional_ui_errors(root))
     for requirement, location in REQUIRED.items():
         page, _, anchor = location.partition('#')
         target = root / page
