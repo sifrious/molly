@@ -20,6 +20,7 @@ use Throwable;
  * Safe behaviour:
  * - Refuses a workspace that is not a Git repository with at least one commit, before any write
  * - Refuses a PHP without the dom, pdo, or pdo_sqlite extension, before any write
+ * - Reports NETWORK_UNAVAILABLE when Composer exits 100, restores composer.json and composer.lock, and registers nothing
  * - Creates `.molly/` and project metadata when missing
  * - Appends `.molly/` to `.gitignore` only when absent
  * - Publishes `config/molly.php` only when the destination file does not exist
@@ -35,6 +36,9 @@ final class InitializeMollyInExistingProject
 
     /** Public VCS source used until sifrious/molly is listed on Packagist. */
     public const REPOSITORY_URL = 'https://github.com/sifrious/molly';
+
+    /** Composer exits with this code when a download fails for lack of a network or DNS. */
+    private const COMPOSER_NETWORK_EXIT_CODE = 100;
 
     public function __construct(
         private ProjectRegistry $registry,
@@ -308,8 +312,13 @@ final class InitializeMollyInExistingProject
                 return;
             }
             $error = $result->errorOutput().$result->output();
+            $offline = $result->exitCode() === self::COMPOSER_NETWORK_EXIT_CODE;
         } catch (Throwable $exception) {
             $error = $exception->getMessage();
+            $offline = false;
+        }
+        if ($offline) {
+            throw $this->networkUnavailable($error);
         }
 
         throw new RuntimeException('MOLLY_RELEASE_UNAVAILABLE: Composer could not resolve sifrious/molly:'.self::RELEASE_CONSTRAINT
@@ -346,9 +355,21 @@ final class InitializeMollyInExistingProject
     private function composer(string $root, array $arguments): void
     {
         $result = Process::path($root)->timeout(600)->run(['composer', ...$arguments]);
+        if ($result->exitCode() === self::COMPOSER_NETWORK_EXIT_CODE) {
+            throw $this->networkUnavailable($result->errorOutput().$result->output());
+        }
         if (! $result->successful()) {
             throw new RuntimeException('COMPOSER_REQUIRE_FAILED: '.$this->processError($result->errorOutput().$result->output()));
         }
+    }
+
+    /** Composer could not download from a repository, so tags and credentials are not the cause. */
+    private function networkUnavailable(string $output): RuntimeException
+    {
+        return new RuntimeException('NETWORK_UNAVAILABLE: Composer exited with code '.self::COMPOSER_NETWORK_EXIT_CODE
+            .' because it could not reach a package repository, so sifrious/molly is not installed. No Molly setup was performed. '
+            .'Check the network connection, DNS, and proxy settings, then run the command again. '
+            .$this->processError($output));
     }
 
     private function hasMollyRepository(string $root): bool
