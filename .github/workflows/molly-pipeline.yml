@@ -50,7 +50,8 @@ jobs:
           # paths, logs, provider prompts, or the raw verification bundle.
           for file in sorted(Path("/tmp").glob("molly-jt-*/evidence/*/verify/attempt-*/verdict.json"))[:20]:
               verdict = json.loads(file.read_text())
-              stage = verdict.get("failed_check")
+              checks = verdict.get("checks", [])
+              stage = checks[-1].get("check") if checks else None
               outcome = verdict.get("outcome")
               blockers = verdict.get("blockers")
               known = {"isolation_unavailable", "test_not_run", "not_run", "command_missing",
@@ -59,7 +60,7 @@ jobs:
                               if isinstance(item, str) and item.split(":", 1)[0] in known})
               print({
                   "outcome": outcome if outcome in ("PASS", "FAIL", "NOT_RUN", "REFUSED") else "unknown",
-                  "stage": stage if stage in ("path_dirs", "protected_tests", "isolation", "commands") else "other",
+                  "stage": stage if stage in ("fresh_workspace", "path_dirs", "protected_tests", "isolation", "commands", "verification") else "other",
                   "blocker_codes": codes,
               })
           PY
