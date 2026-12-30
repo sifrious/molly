@@ -11,6 +11,7 @@ use Sifrious\Molly\Projects\ProjectRegistry;
 use Sifrious\Molly\Workspace\Directory;
 use Sifrious\Molly\Workspace\GitBinary;
 use Sifrious\Molly\Workspace\ObserveCheckout;
+use Sifrious\Molly\Workspace\PhpExtensions;
 use Throwable;
 
 /**
@@ -18,6 +19,7 @@ use Throwable;
  *
  * Safe behaviour:
  * - Refuses a workspace that is not a Git repository with at least one commit, before any write
+ * - Refuses a PHP without the dom, pdo, or pdo_sqlite extension, before any write
  * - Creates `.molly/` and project metadata when missing
  * - Appends `.molly/` to `.gitignore` only when absent
  * - Publishes `config/molly.php` only when the destination file does not exist
@@ -38,6 +40,7 @@ final class InitializeMollyInExistingProject
         private ProjectRegistry $registry,
         private BootstrapProjectKnowledgeGraphs $bootstrapGraphs,
         private ObserveCheckout $observe = new ObserveCheckout,
+        private PhpExtensions $extensions = new PhpExtensions,
     ) {}
 
     /**
@@ -61,6 +64,8 @@ final class InitializeMollyInExistingProject
 
         $root = $this->assertLaravelRoot($path);
         GitBinary::require();
+        // Migrations and the graph store need pdo_sqlite, so name a missing extension before any write.
+        $this->extensions->require();
         // The project identity is bound to a commit, so refuse before writing anything, like molly:create.
         $this->observe->requireCommit($root);
         // Every run writes its evidence under storage/molly, so refuse a read-only storage before
