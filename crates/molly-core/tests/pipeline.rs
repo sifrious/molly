@@ -149,3 +149,78 @@ fn r8_two_real_processes_cannot_claim_the_same_ticket() {
     );
     let _ = std::fs::remove_dir_all(root);
 }
+
+#[test]
+fn triaged_retry_binds_failure_and_fresh_evidence_without_releasing_reservations() {
+    let root = molly_verify::scratch_dir("pipeline-triaged");
+    std::fs::create_dir_all(&root).unwrap();
+    let db = root.join("pipeline.sqlite");
+    for event in [
+        enter("A", "src/one", &[]),
+        enter("B", "src/one/file", &[]),
+        enter("C", "src/two", &[]),
+    ] {
+        assert_eq!(run(&db, event, None)["changed"], true);
+    }
+    run(&db, claim("left"), None);
+    assert_eq!(
+        run(&db, claim("right"), None)["claim"]["spec"]["ticket"],
+        "C"
+    );
+    let failed = |attempt| json!({"event":"build_failed","ticket":"A","attempt":attempt,"repo":REPO,"worker":"left","reason":"run_failed"});
+    let triage = |attempt, digest: String| {
+        json!({
+            "event":"triaged_retry","ticket":"A","attempt":attempt,"repo":REPO,"classification":"retryable",
+            "failure":{"reason":"run_failed"},"evidence_sha256":digest
+        })
+    };
+    assert_eq!(run(&db, triage(1, "a".repeat(64)), None)["changed"], false);
+    run(&db, failed(1), None);
+    assert!(run(&db, claim("spare"), None)["claim"].is_null());
+    assert_eq!(run(&db, triage(2, "a".repeat(64)), None)["changed"], false);
+    let retried = run(&db, triage(1, "a".repeat(64)), Some("left"));
+    assert_eq!(retried["claim"]["attempt"], 2);
+    assert_eq!(retried["claim"]["retry_evidence"], "a".repeat(64));
+    assert_eq!(run(&db, triage(1, "b".repeat(64)), None)["changed"], false);
+    run(&db, failed(2), None);
+    assert_eq!(run(&db, triage(2, "a".repeat(64)), None)["changed"], false);
+    assert_eq!(
+        run(&db, triage(2, "b".repeat(64)), Some("left"))["claim"]["attempt"],
+        3
+    );
+    run(&db, failed(3), None);
+    assert_eq!(run(&db, triage(3, "c".repeat(64)), None)["changed"], false);
+    assert!(run(&db, claim("spare"), None)["claim"].is_null());
+    let _ = std::fs::remove_dir_all(root);
+}
+
+#[test]
+fn complete_ci_batch_is_atomic_and_only_the_current_failed_check_can_be_retried() {
+    let root = molly_verify::scratch_dir("pipeline-ci-batch");
+    std::fs::create_dir_all(&root).unwrap();
+    let db = root.join("pipeline.sqlite");
+    run(&db, enter("A", "src/one", &[]), None);
+    run(&db, claim("one"), None);
+    run(&db, built("A", 1, "one", SHA), None);
+    run(&db, pushed("A", 1, SHA), None);
+    let batch = |checks| json!({"event":"ci_batch","ticket":"A","attempt":1,"repo":REPO,"sha":SHA,"run_id":123,"run_attempt":2,"checks":checks});
+    assert_eq!(
+        run(&db, batch(json!({"tests":true})), None)["changed"],
+        false
+    );
+    assert_eq!(
+        run(&db, batch(json!({"tests":true,"lint":false})), None)["changed"],
+        true
+    );
+    assert_eq!(
+        run(&db, batch(json!({"tests":true,"lint":true})), None)["changed"],
+        false
+    );
+    let retry = |check| {
+        json!({"event":"triaged_retry","ticket":"A","attempt":1,"repo":REPO,"classification":"retryable",
+                            "failure":{"sha":SHA,"check":check},"evidence_sha256":"d".repeat(64)})
+    };
+    assert_eq!(run(&db, retry("tests"), None)["changed"], false);
+    assert_eq!(run(&db, retry("lint"), Some("one"))["claim"]["attempt"], 2);
+    let _ = std::fs::remove_dir_all(root);
+}

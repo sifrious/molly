@@ -1,5 +1,5 @@
 use serde::{Deserialize, Serialize};
-use std::collections::BTreeSet;
+use std::collections::{BTreeMap, BTreeSet};
 
 pub(super) type Result<T> = std::result::Result<T, Box<dyn std::error::Error>>;
 
@@ -44,6 +44,10 @@ enum Stage {
 pub(super) struct Ticket {
     spec: Spec,
     attempt: u32,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    retry_evidence: Option<String>,
+    #[serde(skip)]
+    used_triage: BTreeSet<String>,
     #[serde(flatten)]
     stage: Stage,
 }
@@ -57,6 +61,21 @@ enum BuildFailure {
     ScopeRefused,
     CommitFailed,
 }
+
+#[derive(Clone, Debug, Deserialize, Serialize)]
+#[serde(untagged, deny_unknown_fields)]
+enum FailedStep {
+    Ci { sha: String, check: String },
+    Build { reason: BuildFailure },
+}
+
+#[derive(Clone, Debug, Deserialize, Serialize)]
+#[serde(rename_all = "snake_case")]
+enum RetryClassification {
+    Retryable,
+}
+
+const MAX_ATTEMPTS: u32 = 3;
 
 #[derive(Clone, Debug, Deserialize, Serialize)]
 #[serde(tag = "event", rename_all = "snake_case", deny_unknown_fields)]
@@ -94,6 +113,25 @@ enum Event {
         sha: String,
         check: String,
         success: bool,
+    },
+    CiBatch {
+        ticket: String,
+        attempt: u32,
+        repo: String,
+        sha: String,
+        checks: BTreeMap<String, bool>,
+        #[serde(skip_serializing_if = "Option::is_none")]
+        run_id: Option<u64>,
+        #[serde(skip_serializing_if = "Option::is_none")]
+        run_attempt: Option<u32>,
+    },
+    TriagedRetry {
+        ticket: String,
+        attempt: u32,
+        repo: String,
+        classification: RetryClassification,
+        failure: FailedStep,
+        evidence_sha256: String,
     },
     Retry {
         ticket: String,
@@ -206,7 +244,13 @@ fn claim(tasks: &mut [Ticket], worker: &str) -> Result<Option<Ticket>> {
     if assigned(tasks, worker).is_some() {
         return Ok(None);
     }
-    let Some(index) = (0..tasks.len()).find(|i| can_claim(tasks, *i)) else {
+    let eligible = || (0..tasks.len()).filter(|i| can_claim(tasks, *i));
+    let Some(index) = eligible()
+        .find(|i| {
+            matches!(tasks[*i].stage, Stage::ReworkReady) && tasks[*i].retry_evidence.is_some()
+        })
+        .or_else(|| eligible().next())
+    else {
         return Ok(None);
     };
     let task = &mut tasks[index];
@@ -234,6 +278,8 @@ fn enqueue(tasks: &mut Vec<Ticket>, spec: &Spec) -> Result<bool> {
     tasks.push(Ticket {
         spec: spec.clone(),
         attempt: 0,
+        retry_evidence: None,
+        used_triage: BTreeSet::new(),
         stage: Stage::Ready,
     });
     Ok(true)
@@ -313,6 +359,70 @@ fn validate_build(repo: &str, sha_value: &str) -> Result<()> {
     }
 }
 
+fn triaged_retry(
+    task: &mut Ticket,
+    attempt: u32,
+    repo: &str,
+    failure: &FailedStep,
+    evidence: &str,
+) -> bool {
+    let current = match (&task.stage, failure) {
+        (
+            Stage::NeedsBuildRework {
+                reason: BuildFailure::RunFailed,
+            },
+            FailedStep::Build {
+                reason: BuildFailure::RunFailed,
+            },
+        ) => true,
+        (
+            Stage::NeedsRework { sha, failed_check },
+            FailedStep::Ci {
+                sha: expected,
+                check,
+            },
+        ) => sha == expected && failed_check == check,
+        _ => false,
+    };
+    if !current
+        || task.attempt != attempt
+        || task.spec.repo != repo
+        || attempt >= MAX_ATTEMPTS
+        || !task.used_triage.insert(evidence.to_owned())
+    {
+        return false;
+    }
+    task.retry_evidence = Some(evidence.to_owned());
+    task.stage = Stage::ReworkReady;
+    true
+}
+
+fn report_ci_batch(
+    task: &mut Ticket,
+    attempt: u32,
+    repo: &str,
+    sha: &str,
+    checks: &BTreeMap<String, bool>,
+) -> bool {
+    if task.spec.repo != repo
+        || task.attempt != attempt
+        || !matches!(&task.stage, Stage::AwaitingCi { sha: expected, .. } if expected == sha)
+        || !checks.keys().eq(task.spec.required_checks.iter())
+    {
+        return false;
+    }
+    task.stage = match checks.iter().find(|(_, succeeded)| !*succeeded) {
+        Some((failed_check, _)) => Stage::NeedsRework {
+            sha: sha.to_owned(),
+            failed_check: failed_check.clone(),
+        },
+        None => Stage::Verified {
+            sha: sha.to_owned(),
+        },
+    };
+    true
+}
+
 fn transition(tasks: &mut Vec<Ticket>, event: &Event) -> Result<bool> {
     match event {
         Event::Enqueue { spec } => enqueue(tasks, spec),
@@ -379,6 +489,45 @@ fn transition(tasks: &mut Vec<Ticket>, event: &Event) -> Result<bool> {
                 .find(|t| t.spec.ticket == *ticket)
                 .is_some_and(|t| checked(t, *attempt, repo, sha, check, *success)))
         }
+        Event::CiBatch {
+            ticket,
+            attempt,
+            repo,
+            sha,
+            checks,
+            run_id,
+            run_attempt,
+        } => {
+            validate_build(repo, sha)?;
+            if !matches!((run_id, run_attempt), (None, None) | (Some(1..), Some(1..))) {
+                return Err("CI run id and attempt must be positive and supplied together".into());
+            }
+            Ok(tasks
+                .iter_mut()
+                .find(|t| t.spec.ticket == *ticket)
+                .is_some_and(|t| report_ci_batch(t, *attempt, repo, sha, checks)))
+        }
+        Event::TriagedRetry {
+            ticket,
+            attempt,
+            repo,
+            classification: RetryClassification::Retryable,
+            failure,
+            evidence_sha256,
+        } => {
+            if !repo_name(repo)
+                || evidence_sha256.len() != 64
+                || !evidence_sha256
+                    .bytes()
+                    .all(|b| b.is_ascii_digit() || (b'a'..=b'f').contains(&b))
+            {
+                return Err("invalid triage repository or evidence digest".into());
+            }
+            Ok(tasks
+                .iter_mut()
+                .find(|t| t.spec.ticket == *ticket)
+                .is_some_and(|t| triaged_retry(t, *attempt, repo, failure, evidence_sha256)))
+        }
         Event::Retry { ticket, attempt } => {
             let Some(task) = tasks.iter_mut().find(|t| t.spec.ticket == *ticket) else {
                 return Ok(false);
@@ -391,6 +540,7 @@ fn transition(tasks: &mut Vec<Ticket>, event: &Event) -> Result<bool> {
             {
                 return Ok(false);
             }
+            task.retry_evidence = None;
             task.stage = Stage::ReworkReady;
             Ok(true)
         }

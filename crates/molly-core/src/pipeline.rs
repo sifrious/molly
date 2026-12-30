@@ -33,6 +33,7 @@ fn apply(connection: &mut Connection, request: &Request) -> Result<Outcome> {
 
 fn open(database: &str) -> Result<Connection> {
     let conn = Connection::open(database)?;
+    conn.busy_timeout(std::time::Duration::from_secs(10))?;
     conn.execute_batch(
         "CREATE TABLE IF NOT EXISTS pipeline_accepted (seq INTEGER PRIMARY KEY, request TEXT NOT NULL);"
     )?;
