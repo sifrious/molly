@@ -15,6 +15,7 @@ mod git_checkout;
 mod knowledge_cli;
 mod knowledge_revision;
 mod knowledge_status;
+mod pipeline;
 mod runs;
 mod seams_cli;
 mod settings_cli;
@@ -107,6 +108,7 @@ const USAGE: &str = "Usage:
                                                    effective values. MOLLY_AGENT and MOLLY_LOCAL_MODEL fill the agent and model.
   molly-core settings-set --patch <json> [--json]
                                                    Like molly:settings-set: merge a JSON object into MOLLY_HOME/settings.json.
+  molly-core pipeline <sqlite>                    Apply one trusted local handoff command from stdin.
   molly-core journal [task] [--project] [--workspace <dir>] [--database <sqlite>] [--json]
                                                    Like molly:journal: write the task journal, or with --project the project
                                                    journal and glossary, under <workspace>/.molly. Reads the database read-only.
@@ -226,6 +228,7 @@ fn run(args: &[&str]) -> Result<(String, u8), Failure> {
         ["settings", rest @ ..] => settings_cli::settings(rest).map_err(Failure::Usage),
         ["settings-set", rest @ ..] => settings_cli::settings_set(rest).map_err(Failure::Usage),
         ["journal", rest @ ..] => task_journal::run(rest).map_err(Failure::Usage),
+        ["pipeline", database] => pipeline::run(database).map_err(Failure::Usage),
         ["workspace", rest @ ..] => workspace::run(rest).map_err(Failure::Usage),
         ["render", rest @ ..] => term_render::cli::run(rest).map_err(Failure::Usage),
         ["demo", rest @ ..] => demo::run(rest).map_err(Failure::Usage),

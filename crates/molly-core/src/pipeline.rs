@@ -1,0 +1,55 @@
+//! Local coordinator: parsing, serialized event acceptance and command output.
+mod core;
+
+use core::{Outcome, Request, Result, step};
+use rusqlite::{Connection, TransactionBehavior};
+use std::io::{Read, stdin};
+
+fn apply(connection: &mut Connection, request: &Request) -> Result<Outcome> {
+    let tx = connection.transaction_with_behavior(TransactionBehavior::Immediate)?;
+    let mut tasks = Vec::new();
+    {
+        let mut statement = tx.prepare("SELECT request FROM pipeline_accepted ORDER BY seq")?;
+        let rows = statement.query_map([], |row| row.get::<_, String>(0))?;
+        for row in rows {
+            let accepted: Request = serde_json::from_str(&row?)?;
+            let (state, replay) = step(tasks, &accepted)?;
+            if !replay.changed {
+                return Err("accepted pipeline history cannot be replayed".into());
+            }
+            tasks = state;
+        }
+    }
+    let (_, outcome) = step(tasks, request)?;
+    if outcome.changed {
+        tx.execute(
+            "INSERT INTO pipeline_accepted(request) VALUES (?1)",
+            [serde_json::to_string(request)?],
+        )?;
+    }
+    tx.commit()?;
+    Ok(outcome)
+}
+
+fn open(database: &str) -> Result<Connection> {
+    let conn = Connection::open(database)?;
+    conn.execute_batch(
+        "CREATE TABLE IF NOT EXISTS pipeline_accepted (seq INTEGER PRIMARY KEY, request TEXT NOT NULL);"
+    )?;
+    Ok(conn)
+}
+
+/// Consumes exactly one typed command from stdin; returns after committing.
+pub fn run(database: &str) -> std::result::Result<(String, u8), String> {
+    (|| -> Result<(String, u8)> {
+        let mut body = Vec::new();
+        stdin().take(65_537).read_to_end(&mut body)?;
+        if body.len() > 65_536 {
+            return Err("pipeline request too large".into());
+        }
+        let request: Request = serde_json::from_slice(&body)?;
+        let outcome = apply(&mut open(database)?, &request)?;
+        Ok((format!("{}\n", serde_json::to_string(&outcome)?), 0))
+    })()
+    .map_err(|e| e.to_string())
+}
