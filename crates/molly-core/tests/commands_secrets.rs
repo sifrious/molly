@@ -4,7 +4,8 @@
 
 mod support;
 
-use std::process::Command;
+use std::io::Write as _;
+use std::process::{Command, Stdio};
 
 use serde_json::{Value, json};
 use support::dashboard::Dashboard;
@@ -82,6 +83,45 @@ fn forms(command: &str, run: &Run, environment: &[(&str, String)]) -> Vec<String
         "--version" | "capabilities" | "call" | "clever" | "verify" | "knowledge" | "ask"
         | "seams" | "settings" | "settings-set" | "journal" | "workspace" | "render" | "demo"
         | "bloom-contract" | "swarf-handoff" | "turn" | "state" | "loop" => Vec::new(),
+        // Dry capability discovery and an actual native SQLite transaction do not open a
+        // model's run journal. Still exercise their output with the secret environment.
+        "pipeline-capabilities" => {
+            let output = Command::new(env!("CARGO_BIN_EXE_molly-core"))
+                .arg(command)
+                .envs(environment.iter().cloned())
+                .output()
+                .expect("pipeline capabilities");
+            assert!(
+                output.status.success(),
+                "capabilities command did not succeed"
+            );
+            let body: Value = serde_json::from_slice(&output.stdout).expect("capabilities JSON");
+            assert_eq!(body["ci_batch"], true);
+            vec![String::from_utf8_lossy(&[output.stdout, output.stderr].concat()).into_owned()]
+        }
+        "pipeline" => {
+            let mut process = Command::new(env!("CARGO_BIN_EXE_molly-core"))
+                .arg(command)
+                .arg(run.root.join("pipeline-privacy.sqlite"))
+                .envs(environment.iter().cloned())
+                .stdin(Stdio::piped())
+                .stdout(Stdio::piped())
+                .stderr(Stdio::piped())
+                .spawn()
+                .expect("pipeline");
+            process
+                .stdin
+                .take()
+                .expect("pipeline stdin")
+                .write_all(br#"{"event":{"event":"claim","worker":"redaction-test"}}"#)
+                .expect("write the pipe");
+            let output = process.wait_with_output().expect("pipeline exits");
+            assert!(output.status.success(), "pipeline did not succeed");
+            let body: Value = serde_json::from_slice(&output.stdout).expect("pipeline JSON");
+            assert_eq!(body["changed"], false);
+            assert!(body["claim"].is_null());
+            vec![String::from_utf8_lossy(&[output.stdout, output.stderr].concat()).into_owned()]
+        }
         "run" => vec![
             printed(&mut run.command(), environment),
             printed(run.command().arg("--demo"), environment),
