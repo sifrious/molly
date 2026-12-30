@@ -310,7 +310,7 @@ def build(args, manifest, leased, base_dir):
             new_receipts = []
             for rec in cp.get("receipts", []):
                 outs = {
-                    k: {"sha256": v["sha256"], "value": _canon(v["value"])}
+                    k: {"sha256": v["sha256"], "value": v["value"]}
                     for k, v in sorted(rec.get("outputs", {}).items())
                 }
                 ordered = {
