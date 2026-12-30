@@ -22,7 +22,7 @@ class ReceiptTests(unittest.TestCase):
             "id": 3, "workflow_id": 2, "head_sha": "a" * 40, "run_attempt": 7,
             "repository": {"full_name": "sifrious/molly"}, "path": self.args.workflow_path,
             "head_repository": {"full_name": "sifrious/molly"},
-            "event": "push", "status": "completed",
+            "event": "push", "head_branch": "molly-ci/wave-1", "status": "completed",
         }
         self.workflow = {"type": "file", "sha": self.args.workflow_blob}
         self.job = {
@@ -63,6 +63,7 @@ class ReceiptTests(unittest.TestCase):
             (self.run, "repository", {"full_name": "other/molly"}),
             (self.run, "head_repository", {"full_name": "other/molly"}),
             (self.run, "event", "pull_request_target"),
+            (self.run, "head_branch", "main"),
             (self.run, "head_sha", "b" * 40),
             (self.job, "run_id", 99), (self.job, "run_attempt", 6),
             (self.job, "name", "Pipeline verification / fake"),

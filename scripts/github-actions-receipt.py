@@ -26,7 +26,8 @@ def normalise(args, run, jobs, workflow):
             or run.get("repository", {}).get("full_name", "").lower() != args.repo.lower()
             or run.get("head_repository", {}).get("full_name", "").lower() != args.repo.lower()
             or run.get("head_sha") != args.sha
-            or run.get("event") not in ("push", "pull_request", "workflow_dispatch")):
+            or run.get("event") != "push"
+            or not run.get("head_branch", "").startswith("molly-ci/")):
         raise ReceiptError("Run does not match the configured repository, workflow and pushed commit")
     attempt = run.get("run_attempt")
     if type(attempt) is not int or attempt <= 0 or run.get("status") != "completed":
