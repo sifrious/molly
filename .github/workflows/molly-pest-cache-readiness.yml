@@ -1,0 +1,37 @@
+name: Molly Pest cache readiness
+on:
+  push:
+    branches:
+      - fix/pest-plugin-cache-readiness
+
+permissions:
+  contents: read
+
+jobs:
+  cache:
+    name: Native Pest cache readiness
+    runs-on: macos-26
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          ref: ${{ github.sha }}
+          persist-credentials: false
+      - uses: shivammathur/setup-php@c91f2a269170e088f7ac26baf75b2ed61772ce8a
+        with:
+          php-version: '8.5'
+          extensions: dom, mbstring, pdo_sqlite, sqlite3
+          coverage: none
+          tools: composer:v2
+      - name: Verify exact locked Pest discovery and protected case accounting
+        env:
+          MOLLY_ENV_FILE: /dev/null
+        run: |
+          test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
+          test -x /usr/bin/sandbox-exec
+          rustup show active-toolchain
+          composer install --no-interaction --prefer-dist --no-progress --no-scripts
+          COMPOSER_DISABLE_NETWORK=1 composer --no-interaction pest:dump-plugins
+          test -f vendor/pest-plugins.json
+          php -v
+          cargo test --locked -p molly-verify --test php_projects pest_plugin_cache_is_required_without_weakening_only_accounting
