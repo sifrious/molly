@@ -53,7 +53,8 @@ Adapter regression (needs the built debug binary and compiler/toolchain for the 
     MOLLY_PIPELINE_TEST_BINARY="$PWD/target/debug/molly-core" python3 scripts/test-molly-pipeline-build.py
 
 The default worker policy is private: pin the operator-approved, task-bound
-native loop envelope, and keep its exact bytes private. The adapter requires a
+native loop envelope, and keep its exact bytes private in an owner-only file
+with one filesystem link. The adapter requires a
 successful native loop preflight before opening a model run. It does not make
 or finish the operator's receipts. Deliberately ordinary, non-private batches
 must choose `--packet-policy ordinary`; that mode refuses an envelope rather

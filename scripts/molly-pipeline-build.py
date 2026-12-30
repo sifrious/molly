@@ -102,8 +102,9 @@ def read_loop(path):
     # not this bridge, authenticates its task/step/test-binding structure.
     with os.fdopen(os.open(path, os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK), "rb") as handle:
         info = os.fstat(handle.fileno())
-        require(stat.S_ISREG(info.st_mode) and info.st_uid == os.getuid() and info.st_size <= 8_388_608,
-                "packet_invalid", "private loop must be a bounded, owner-controlled file")
+        require(stat.S_ISREG(info.st_mode) and info.st_uid == os.getuid() and info.st_nlink == 1
+                and not (info.st_mode & 0o077) and info.st_size <= 8_388_608,
+                "packet_invalid", "private loop must be a bounded owner-only file with one link")
         data = handle.read(8_388_609)
     require(0 < len(data) <= 8_388_608, "packet_invalid", "invalid private loop size")
     return data
@@ -237,10 +238,10 @@ def build(args, manifest, leased, base_dir):
     require(NAME.fullmatch(ticket) is not None and ticket not in (".", ".."),
             "packet_invalid", "lease ticket is not a safe path")
     root = base_dir / f"{ticket}-attempt-{attempt}"
-    root.mkdir(mode=0o700, exist_ok=True)
     task, workflow, repo, revision, loop = frozen_packet(manifest, leased, args.packet_policy)
     require(loop is None or leased.get("retry_evidence") is None,
             "packet_invalid", "private rework requires a newly sealed task and loop packet")
+    root.mkdir(mode=0o700, exist_ok=True)
     task = retry_packet(args.triage_dir, leased, task, repo, root)
     environment = dict(os.environ, MOLLY_HOME=str(root / "home"),
                        MOLLY_PROVIDERS="ollama", MOLLY_LOCAL_MODEL_SLOT=str(args.model_slot))
