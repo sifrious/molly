@@ -313,7 +313,9 @@ pub fn auto_lock_config(home: &GateHome) -> Result<Option<AutoLockConfig>, LogEr
         .map(str::trim)
         .filter(|s| !s.is_empty())
         .ok_or_else(|| {
-            LogError::Io("settings.json: auto_lock.approved_by must be a non-empty string.".to_owned())
+            LogError::Io(
+                "settings.json: auto_lock.approved_by must be a non-empty string.".to_owned(),
+            )
         })?
         .to_owned();
     let approved_at = obj
@@ -322,7 +324,9 @@ pub fn auto_lock_config(home: &GateHome) -> Result<Option<AutoLockConfig>, LogEr
         .map(str::trim)
         .filter(|s| !s.is_empty())
         .ok_or_else(|| {
-            LogError::Io("settings.json: auto_lock.approved_at must be a non-empty string.".to_owned())
+            LogError::Io(
+                "settings.json: auto_lock.approved_at must be a non-empty string.".to_owned(),
+            )
         })?
         .to_owned();
     let reason = obj
@@ -348,8 +352,8 @@ pub fn write_auto_lock_config(
     ensure_dir(home)?;
     let path = home.dir().join("settings.json");
     let mut settings = if std::fs::symlink_metadata(&path).is_ok() {
-        let owner = check_dir(home)?
-            .ok_or_else(|| LogError::Io("gate folder missing".to_owned()))?;
+        let owner =
+            check_dir(home)?.ok_or_else(|| LogError::Io("gate folder missing".to_owned()))?;
         let meta = check_file(&path, owner)?;
         let mut raw = String::new();
         open_checked(&path, &meta)?
@@ -372,7 +376,9 @@ pub fn write_auto_lock_config(
         auto_lock.insert("reason".to_owned(), json!(reason));
     }
     settings.insert("auto_lock".to_owned(), serde_json::Value::Object(auto_lock));
-    let temporary = home.dir().join(format!("settings.{}.tmp", std::process::id()));
+    let temporary = home
+        .dir()
+        .join(format!("settings.{}.tmp", std::process::id()));
     let _ = std::fs::remove_file(&temporary);
     let mut file = OpenOptions::new()
         .create_new(true)
@@ -382,10 +388,15 @@ pub fn write_auto_lock_config(
         .map_err(|error| LogError::Io(format!("settings.json: {error}")))?;
     let serialized = serde_json::to_string_pretty(&serde_json::Value::Object(settings))
         .map_err(|error| LogError::Io(error.to_string()))?;
-    file.write_all(format!("{serialized}
-").as_bytes())
-        .and_then(|()| file.sync_all())
-        .map_err(|error| LogError::Io(format!("settings.json: {error}")))?;
+    file.write_all(
+        format!(
+            "{serialized}
+"
+        )
+        .as_bytes(),
+    )
+    .and_then(|()| file.sync_all())
+    .map_err(|error| LogError::Io(format!("settings.json: {error}")))?;
     std::fs::rename(&temporary, &path)
         .map_err(|error| LogError::Io(format!("settings.json: {error}")))?;
     Ok(path)

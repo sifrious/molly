@@ -293,8 +293,15 @@ fn approve_auto_lock(args: &Args) -> Result<Outcome, Outcome> {
 }
 
 fn lock_test(args: &Args) -> Result<Outcome, Outcome> {
-    args.only(&["--task", "--test", "--reason", "--by", "--timeout-s", "--auto"])
-        .map_err(bad)?;
+    args.only(&[
+        "--task",
+        "--test",
+        "--reason",
+        "--by",
+        "--timeout-s",
+        "--auto",
+    ])
+    .map_err(bad)?;
     let timeout = match args.one("--timeout-s") {
         Some(text) => text
             .parse::<u64>()

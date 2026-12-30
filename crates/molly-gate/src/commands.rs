@@ -1175,10 +1175,7 @@ pub(crate) fn land(person: &Person, plan: &LandingPlan) -> Result<Value, Landing
 /// `auto_lock` approval. Still runs `prepare_lock` (verifying the RED baseline, test digest,
 /// bootstrap hashes, and `task.protected`) and refuses with `AUTO_LOCK_NOT_APPROVED` when no
 /// approval is recorded.
-pub fn record_auto_lock(
-    home: &GateHome,
-    request: &LockRequest,
-) -> Result<Record, CommandError> {
+pub fn record_auto_lock(home: &GateHome, request: &LockRequest) -> Result<Record, CommandError> {
     let config = crate::log::auto_lock_config(home)?.ok_or_else(|| {
         error(
             "AUTO_LOCK_NOT_APPROVED",
@@ -1193,7 +1190,6 @@ pub fn record_auto_lock(
         .next()
         .ok_or_else(|| error("DECISION_LOG_EMPTY", "No lock record was written."))
 }
-
 
 #[cfg(test)]
 mod auto_lock_tests {
@@ -1219,17 +1215,26 @@ mod auto_lock_tests {
                 .current_dir(dir)
                 .output()
                 .unwrap();
-            assert!(out.status.success(), "git {args:?}: {}", String::from_utf8_lossy(&out.stderr));
+            assert!(
+                out.status.success(),
+                "git {args:?}: {}",
+                String::from_utf8_lossy(&out.stderr)
+            );
             String::from_utf8_lossy(&out.stdout).trim().to_owned()
         };
         run(&["init", "-q"]);
         run(&["config", "user.name", "Mary Perry"]);
-        run(&["config", "user.email", "83845130+sifrious@users.noreply.github.com"]);
+        run(&[
+            "config",
+            "user.email",
+            "83845130+sifrious@users.noreply.github.com",
+        ]);
         std::fs::create_dir_all(dir.join("tests/Feature")).unwrap();
         std::fs::write(
             dir.join("tests/Feature/AutoLockTest.php"),
             "<?php\ntest('fails on base', fn () => expect(true)->toBeFalse());\n",
-        ).unwrap();
+        )
+        .unwrap();
         run(&["add", "-A"]);
         run(&["commit", "-q", "-m", "base"]);
         run(&["rev-parse", "HEAD"])
@@ -1276,8 +1281,10 @@ exit 1"#
                 "authorized_files": ["src/Foo.php"],
                 "protected": [test_rel],
                 "required_tests": [test_rel],
-            })).unwrap(),
-        ).unwrap();
+            }))
+            .unwrap(),
+        )
+        .unwrap();
         assert_eq!(auto_lock_config(&home).unwrap(), None);
         let err = record_auto_lock(
             &home,
@@ -1288,7 +1295,8 @@ exit 1"#
                 command: fake_red_command(test_rel),
                 timeout: Duration::from_secs(30),
             },
-        ).unwrap_err();
+        )
+        .unwrap_err();
         assert_eq!(err.code, "AUTO_LOCK_NOT_APPROVED");
         let _ = std::fs::remove_dir_all(&root);
     }
@@ -1328,7 +1336,8 @@ exit 1"#
                 command: fake_red_command(test_rel),
                 timeout: Duration::from_secs(30),
             },
-        ).unwrap();
+        )
+        .unwrap();
         assert_eq!(record.kind, "test_lock");
         assert_eq!(record.by["name"], json!("Mary Perry"));
         assert_eq!(record.by["confirmation"], json!("auto_lock"));
@@ -1352,7 +1361,8 @@ exit 1"#
         std::fs::write(
             repo.join(test_rel),
             "<?php\ntest('tampered', fn () => expect(true)->toBeTrue());\n",
-        ).unwrap();
+        )
+        .unwrap();
         let refusal = check_before_run_in(&home, &facts, &task_file).unwrap_err();
         assert_eq!(refusal.code, "APPROVAL_DIGEST_MISMATCH");
         let unprotected_file = root.join("task-unprotected.json");
@@ -1365,8 +1375,10 @@ exit 1"#
                 "authorized_files": ["src/Foo.php"],
                 "protected": [],
                 "required_tests": [test_rel],
-            })).unwrap(),
-        ).unwrap();
+            }))
+            .unwrap(),
+        )
+        .unwrap();
         let facts2 = TaskFacts::read(&unprotected_file).unwrap();
         let refusal2 = check_before_run_in(&home, &facts2, &unprotected_file).unwrap_err();
         assert_eq!(refusal2.code, "TEST_NOT_LOCKED");
