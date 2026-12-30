@@ -87,6 +87,38 @@ it('saves the two tasks at once example in a second checkout with its own lock',
     }
 });
 
+it('explains safe cleanup of the copied test in the two-task worktree tutorial', function () {
+    $documented = File::get(dirname(__DIR__, 2).'/docs/tutorials.md');
+    $second = $this->workspace.'-docs-cleanup';
+    (new Process(['git', 'worktree', 'add', '--quiet', '-b', 'docs-cleanup', $second], $this->workspace))->mustRun();
+    $copied = $second.'/tests/Feature/ReadyTest.php';
+    File::ensureDirectoryExists(dirname($copied));
+    $remove = fn () => new Process(['git', 'worktree', 'remove', $second], $this->workspace);
+
+    try {
+        File::copy(dirname(__DIR__).'/Fixtures/docs/ReadyTest.example.php', $copied);
+        $status = new Process(['git', 'status', '--short', '--ignored'], $second);
+        $status->mustRun();
+        $blocked = $remove();
+        $blocked->run();
+
+        expect($status->getOutput())->toContain('??')
+            ->and($blocked->isSuccessful())->toBeFalse()
+            ->and(is_file($copied))->toBeTrue();
+        // This file belongs to this fixture; a reader must preserve any real work first.
+        File::delete($copied);
+        $remove()->mustRun();
+        expect(is_dir($second))->toBeFalse();
+
+        expect($documented)->toContain('git -C ../app-ready status --short --ignored')
+            ->toContain('The copied `tests/Feature/ReadyTest.php` may still be untracked')
+            ->toContain('Keep the checkout if you still need anything in it')
+            ->toContain('Git refuses normal removal');
+    } finally {
+        File::deleteDirectory($second);
+    }
+});
+
 it('follows the two local Orbs tutorial from worktrees to one queued task per Orb and a busy refusal', function () {
     $tutorial = File::get(dirname(__DIR__, 2).'/docs/execution-targets.md');
     $busy = 'ORB_BUSY: Orb big is working on task orb-greeting. Each Orb takes one task at a time. Wait for that task to finish, or choose another Orb.';
