@@ -24,6 +24,7 @@ mod allow;
 mod build;
 mod env_file;
 mod http_curl;
+mod local_slot;
 mod text;
 
 pub use allow::{AllowList, AllowListError};
@@ -33,6 +34,7 @@ pub use build::{
 pub use env_file::{
     ENV_FILE_INVALID, ENV_FILE_UNREADABLE, FILE_NAMES, ProviderSettings, ProviderSettingsError,
 };
+pub use local_slot::local_model_slot;
 pub use transport::{Http, HttpResponse, Runner, SystemHttp, SystemRunner, TransportError};
 
 use std::fmt;
