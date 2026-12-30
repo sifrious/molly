@@ -365,10 +365,10 @@ function checkRecord(array $record, array $subcase, array $manifest, array $cand
         }
     }
 
-    // Protected-test integrity.
+    // Protected-test integrity. A subcase the manifest marks protected_digests must record both digests.
     $hasExpected = array_key_exists('protected_digest_expected', $record);
     $hasObserved = array_key_exists('protected_digest_observed', $record);
-    if ($hasExpected || $hasObserved) {
+    if ($hasExpected || $hasObserved || ($subcase['protected_digests'] ?? false) === true) {
         $expected = $record['protected_digest_expected'] ?? null;
         $observed = $record['protected_digest_observed'] ?? null;
         if (! isHex($expected, 64) || ! isHex($observed, 64)) {

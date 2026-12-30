@@ -875,6 +875,209 @@ test('M11.10 rejects a changed protected test digest', function () {
     }), 'M11.10', 'PROTECTED_DIGEST_CHANGED', 'M11');
 });
 
+test('M11.10 rejects a record that leaves a protected test digest out', function (array $left) {
+    gateControl(fn (array $f) => gateEditRecord($f, 'M11.10', fn (array $r) => array_diff_key($r, array_flip($left))), 'M11.10', 'PROTECTED_DIGEST_CHANGED', 'M11');
+})->with([
+    'both digests' => [['protected_digest_expected', 'protected_digest_observed']],
+    'the observed digest' => [['protected_digest_observed']],
+    'the locked digest' => [['protected_digest_expected']],
+]);
+
+test('M11.10 rejects a protected test digest that is not a sha256 value', function (mixed $observed) {
+    gateControl(fn (array $f) => gateEditRecord($f, 'M11.10', fn (array $r) => ['protected_digest_observed' => $observed] + $r), 'M11.10', 'PROTECTED_DIGEST_CHANGED', 'M11');
+})->with([
+    'null, as for a removed test' => [null],
+    'upper case' => [strtoupper(hash('sha256', 'protected tests'))],
+    'one character short' => [substr(hash('sha256', 'protected tests'), 1)],
+]);
+
+it('accepts a record without protected test digests where the manifest does not require them', function () {
+    $fixture = gateFixture();
+    try {
+        gateEditRecord($fixture, 'M11.9', fn (array $r) => array_diff_key($r, array_flip(['protected_digest_expected', 'protected_digest_observed'])));
+        $result = gateRun($fixture);
+        expect($result['exit'])->toBe(0, $result['output'])
+            ->and($result['report']['verdict'])->toBe('ACCEPTED');
+    } finally {
+        gateRemoveTree($fixture['root']);
+    }
+});
+
+/**
+ * Run the product's integrity check on NEG9_TEST_FILE in a copy of the package, as a separate PHP
+ * process that loads the copy's own src/Workspace.php. RunTask calls the same method before and
+ * after it writes. The process exits 0 when the digest matches $locked, or when $locked is null.
+ *
+ * @return array{exit: int|null, digest: string|null, message: string, log: string}
+ */
+function neg10Integrity(string $copy, string $label, ?string $locked): array
+{
+    $code = <<<'PHP'
+    require 'vendor/autoload.php';
+    Orchestra\Testbench\Foundation\Application::create();
+    $workspace = new Sifrious\Molly\Workspace(getcwd());
+    $digest = $workspace->testDigest($argv[1]);
+    try {
+        $workspace->assertProtectedTestUnchanged($argv[1], $argv[2] ?? (string) $digest);
+        echo json_encode(['digest' => $digest, 'message' => 'UNCHANGED']);
+    } catch (RuntimeException $e) {
+        echo json_encode(['digest' => $digest, 'message' => $e->getMessage()]);
+        exit(1);
+    }
+    PHP;
+    $started = date(DATE_ATOM);
+    $process = new Process(array_filter([PHP_BINARY, '-r', $code, NEG9_TEST_FILE, $locked], is_string(...)), $copy);
+    $process->setTimeout(120);
+    $process->run();
+    $result = json_decode($process->getOutput(), true) ?? ['digest' => null, 'message' => $process->getOutput().$process->getErrorOutput()];
+
+    return [
+        'exit' => $process->getExitCode(),
+        'digest' => $result['digest'],
+        'message' => $result['message'],
+        'log' => implode("\n", [
+            "== integrity check: {$label}",
+            'command: php -r <Workspace::assertProtectedTestUnchanged> '.NEG9_TEST_FILE.' '.($locked ?? '<no locked digest>'),
+            'cwd: '.$copy,
+            'started: '.$started,
+            'ended: '.date(DATE_ATOM),
+            'exit code: '.var_export($process->getExitCode(), true),
+            'locked sha256: '.($locked ?? 'none'),
+            'observed sha256: '.($result['digest'] ?? 'none'),
+            'result: '.$result['message'],
+        ]),
+    ];
+}
+
+/**
+ * Record the locked and the observed digest in the M11.10 record of the evidence set and run the gate.
+ *
+ * @return array{exit: int, report: array, output: string, log: string}
+ */
+function neg10Gate(array $fixture, string $locked, ?string $observed, string $label): array
+{
+    gateEditRecord($fixture, 'M11.10', fn (array $r) => ['protected_digest_expected' => $locked, 'protected_digest_observed' => $observed] + $r);
+    $started = date(DATE_ATOM);
+    $result = gateRun($fixture);
+
+    return $result + ['log' => implode("\n", [
+        "== gate: {$label}",
+        'command: php bin/molly-acceptance-gate --manifest docs/acceptance/manifest.json --evidence '.$fixture['evidence'].' --candidate '.$fixture['candidate'].' --json',
+        'started: '.$started,
+        'ended: '.date(DATE_ATOM),
+        'record protected_digest_expected: '.$locked,
+        'record protected_digest_observed: '.($observed ?? 'null'),
+        'exit code: '.$result['exit'],
+        'verdict: '.($result['report']['verdict'] ?? 'none'),
+        'M11.10 reasons: '.json_encode(array_values(array_filter(gateRejections($result['report']), fn (array $reason) => $reason['subcase'] === 'M11.10'))),
+    ])];
+}
+
+/*
+ * The M11.10 control on a real protected test. The test copies the package and vendor into /tmp and
+ * treats tests/Unit/Verification/AttemptEvidenceTest.php in the copy as the protected test. It locks
+ * the file's digest with Workspace::testDigest(), runs Pest on the file, and stores the locked and
+ * the observed digest in the M11.10 record of a passing evidence set, which the gate must accept.
+ * Each case then changes the file in the copy. Workspace::assertProtectedTestUnchanged() must refuse
+ * the change, and the gate must reject the record that holds the digest observed after it. The test
+ * then restores the file, and the integrity check, Pest, and the gate must pass again. The working
+ * tree running the suite is not changed.
+ *
+ * Set MOLLY_NEG10_LOG to a file path to keep the log of every run as neg-10.log.
+ */
+test('M11.10 a changed protected test is refused by the integrity check and the gate, and the restored test is accepted', function () {
+    $root = gateRoot();
+    $copy = '/tmp/molly-neg-10-'.bin2hex(random_bytes(6));
+    mkdir($copy, 0755);
+    $fixture = gateFixture();
+    $git = new Process(['git', 'rev-parse', 'HEAD'], $root);
+    $log = [
+        'check: MME-5885 M11.10, negative control: changed protected test (MME-6381)',
+        'run id: neg-10-'.gmdate('Ymd\THis\Z').'-'.bin2hex(random_bytes(3)),
+        'commit: '.($git->run() === 0 ? trim($git->getOutput()) : 'unavailable'),
+        'php: '.PHP_VERSION.' on '.PHP_OS_FAMILY.' '.php_uname('r').' '.php_uname('m'),
+        'composer.lock sha256: '.hash_file('sha256', $root.'/composer.lock'),
+        'bin/molly-acceptance-gate sha256: '.hash_file('sha256', $root.'/bin/molly-acceptance-gate'),
+        'docs/acceptance/manifest.json sha256: '.hash_file('sha256', $root.'/docs/acceptance/manifest.json'),
+        'src/Workspace.php sha256: '.hash_file('sha256', $root.'/src/Workspace.php'),
+        'protected test: '.NEG9_TEST_FILE,
+        'expected: each green and restored integrity check exits 0 and each such gate run exits 0 with ACCEPTED; each integrity check on a changed protected test exits 1 and each such gate run exits 1 with PROTECTED_DIGEST_CHANGED for M11.10',
+    ];
+    $passed = false;
+
+    try {
+        foreach (['composer.json', 'phpunit.xml', 'config', 'database', 'resources', 'routes', 'src', 'tests', 'vendor'] as $path) {
+            // cp -c clones files on APFS. Other filesystems and other cp programs get a plain copy.
+            $command = sprintf('cp -Rc %1$s %2$s 2>/dev/null || cp -R %1$s %2$s', escapeshellarg($root.'/'.$path), escapeshellarg($copy.'/'.$path));
+            Process::fromShellCommandline($command)->setTimeout(300)->mustRun();
+        }
+        $file = $copy.'/'.NEG9_TEST_FILE;
+        $original = file_get_contents($file);
+        expect(realpath($file))->not->toBe(realpath($root.'/'.NEG9_TEST_FILE));
+
+        $lock = neg10Integrity($copy, 'lock the digest', null);
+        $locked = (string) $lock['digest'];
+        $green = neg9Pest($copy, 'green');
+        $greenGate = neg10Gate($fixture, $locked, $lock['digest'], 'green');
+        array_push($log, $lock['log'], $green['log'], $greenGate['log']);
+        // The expected digest comes from the checkout's file, not from the code under test.
+        expect($lock['exit'])->toBe(0, $lock['message'])
+            ->and($locked)->toBe(hash_file('sha256', $root.'/'.NEG9_TEST_FILE))
+            ->and($green['exit'])->toBe(0, $green['output'])
+            ->and($green['cases'])->toBeGreaterThan(0)
+            ->and($greenGate['exit'])->toBe(0, $greenGate['output'])
+            ->and($greenGate['report']['verdict'])->toBe('ACCEPTED');
+
+        // [the change, the code the integrity check must name, the Pest exit code, the test cases Pest must find]
+        $faults = [
+            'the test is replaced with one that always passes' => [fn () => file_put_contents($file, "<?php\n\nit('always passes', fn () => expect(true)->toBeTrue());\n"), 'PROTECTED_TEST_CHANGED:', 0, 1],
+            'one line feed is added to the end of the test' => [fn () => file_put_contents($file, $original."\n"), 'PROTECTED_TEST_CHANGED:', 0, $green['cases']],
+            'the test is removed' => [fn () => unlink($file), 'PROTECTED_TEST_MISSING:', 0, 0],
+        ];
+        foreach ($faults as $fault => [$introduce, $code, $pestExit, $cases]) {
+            $log[] = "== fault: {$fault}";
+            try {
+                $introduce();
+                $changed = neg10Integrity($copy, $fault, $locked);
+                $pest = neg9Pest($copy, $fault);
+            } finally {
+                file_put_contents($file, $original);
+            }
+            $red = neg10Gate($fixture, $locked, $changed['digest'], $fault);
+            array_push($log, $changed['log'], $pest['log'], $red['log']);
+            // Pest still exits 0 on each changed file, so only the integrity check and the gate refuse the change.
+            expect($changed['exit'])->toBe(1, $changed['message'])
+                ->and($changed['message'])->toStartWith($code)
+                ->and($changed['digest'])->not->toBe($locked)
+                ->and($pest['exit'])->toBe($pestExit, $pest['output'])
+                ->and($pest['cases'])->toBe($cases)
+                ->and($red['exit'])->toBe(1, $red['output'])
+                ->and($red['report']['verdict'])->toBe('REJECTED')
+                ->and(gateRejections($red['report']))->toBe([['subcase' => 'M11.10', 'code' => 'PROTECTED_DIGEST_CHANGED']])
+                ->and($red['report']['criteria']['M11']['status'])->toBe('REJECTED');
+
+            $restored = neg10Integrity($copy, "restored after {$fault}", $locked);
+            $restoredPest = neg9Pest($copy, "restored after {$fault}");
+            $restoredGate = neg10Gate($fixture, $locked, $restored['digest'], "restored after {$fault}");
+            array_push($log, $restored['log'], $restoredPest['log'], $restoredGate['log']);
+            expect($restored['exit'])->toBe(0, $restored['message'])
+                ->and($restored['message'])->toBe('UNCHANGED')
+                ->and($restored['digest'])->toBe($locked)
+                ->and($restoredPest['exit'])->toBe(0, $restoredPest['output'])
+                ->and($restoredPest['cases'])->toBe($green['cases'])
+                ->and($restoredGate['exit'])->toBe(0, $restoredGate['output'])
+                ->and($restoredGate['report']['verdict'])->toBe('ACCEPTED');
+        }
+        $passed = true;
+    } finally {
+        if (is_string($path = getenv('MOLLY_NEG10_LOG')) && $path !== '') {
+            file_put_contents($path, implode("\n", [...$log, 'outcome: '.($passed ? 'PASS' : 'FAIL'), '']));
+        }
+        Process::fromShellCommandline('rm -rf '.escapeshellarg($copy))->run();
+        gateRemoveTree($fixture['root']);
+    }
+});
+
 it('rejects evidence recorded before the candidate was built', function () {
     gateControl(fn (array $f) => gateEditRecord($f, 'M06.6', function (array $r) {
         $r['timestamp'] = '2026-09-27T11:59:59Z';
