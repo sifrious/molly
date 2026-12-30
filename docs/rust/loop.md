@@ -142,6 +142,9 @@ The exit code is 0 for an answer, 1 for a refused document and 2 for a usage err
 
 ## Start a run from the loop
 
+For task-bound custom profiles, protected test evidence, and the release handoff,
+see [Private workflows and evidence handoffs](private-workflows.md).
+
 `molly-core run --loop <file>` asks the facilitator before it does anything else. The file is the `{run, texts}` document that `next` reads. No one has to be at the keyboard: the run starts, or it exits 7 and prints why it did not.
 
 ```bash
