@@ -224,3 +224,93 @@ fn complete_ci_batch_is_atomic_and_only_the_current_failed_check_can_be_retried(
     assert_eq!(run(&db, retry("lint"), Some("one"))["claim"]["attempt"], 2);
     let _ = std::fs::remove_dir_all(root);
 }
+
+#[test]
+fn maintenance_is_clocked_from_merge_overlaps_follow_up_and_never_replays_a_stale_pass() {
+    let root = molly_verify::scratch_dir("pipeline-maintenance");
+    std::fs::create_dir_all(&root).unwrap();
+    let db = root.join("pipeline.sqlite");
+    let owner = |event| run(&db, event, None);
+    let status = |at| owner(json!({"event":"maintenance_status","ticket":"A","at":at}));
+    owner(enter("A", "app", &[]));
+    owner(enter("B", "app/Model", &[]));
+    let plan = json!({"event":"plan_maintenance","ticket":"A","plan":{"duration_seconds":604800,"check_every_seconds":86400}});
+    assert_eq!(owner(plan.clone())["changed"], true);
+    assert_eq!(owner(plan)["changed"], false);
+    let merged = json!({"event":"merged","ticket":"A","attempt":1,"repo":REPO,"verified_sha":SHA,"merge_sha":OTHER,"at":1000,"evidence_sha256":"a".repeat(64)});
+    assert_eq!(owner(merged.clone())["changed"], false);
+    owner(claim("one"));
+    owner(built("A", 1, "one", SHA));
+    owner(pushed("A", 1, SHA));
+    let pass = json!({"event":"ci_batch","ticket":"A","attempt":1,"repo":REPO,"sha":SHA,"checks":{"lint":true,"tests":true}});
+    owner(pass.clone());
+    assert!(status(1000)["maintenance"].is_null());
+    assert_eq!(owner(merged.clone())["changed"], true);
+    assert_eq!(owner(merged)["changed"], false);
+    assert_eq!(
+        status(1010)["pending"],
+        json!({"effect":"verify","due_at":87400,"before":605800})
+    );
+    let evidence = |event, at, digest: &str| json!({"event":event,"ticket":"A","attempt":1,"repo":REPO,"merge_sha":OTHER,"at":at,"evidence_sha256":digest.repeat(64)});
+    let follow = evidence("maintenance_follow_up", 1100, "c");
+    assert_eq!(owner(follow.clone())["changed"], false);
+    let mut check = evidence("maintenance_verification", 1100, "b");
+    check["terminal_failure"] = json!(false);
+    assert_eq!(owner(check)["changed"], true);
+    assert_eq!(owner(follow.clone())["changed"], true);
+    assert_eq!(owner(follow)["changed"], false);
+    let mut failure = evidence("maintenance_verification", 1200, "d");
+    failure["terminal_failure"] = json!(true);
+    assert_eq!(owner(failure)["changed"], true);
+    assert_eq!(owner(pass)["changed"], false);
+    assert_eq!(owner(pushed("A", 1, SHA))["changed"], false);
+    assert!(owner(claim("two"))["claim"].is_null());
+    assert_eq!(
+        status(1201)["maintenance"]["terminal_failure"],
+        "d".repeat(64)
+    );
+    assert_eq!(
+        owner(json!({"event":"retry","ticket":"A","attempt":1}))["changed"],
+        true
+    );
+    assert_eq!(owner(claim("two"))["claim"]["attempt"], 2);
+    owner(built("A", 2, "two", OTHER));
+    owner(pushed("A", 2, OTHER));
+    owner(
+        json!({"event":"ci_batch","ticket":"A","attempt":2,"repo":REPO,"sha":OTHER,"checks":{"lint":true,"tests":true}}),
+    );
+    assert_eq!(
+        owner(
+            json!({"event":"merged","ticket":"A","attempt":2,"repo":REPO,"verified_sha":OTHER,"merge_sha":SHA,"at":2000,"evidence_sha256":"7".repeat(64)})
+        )["changed"],
+        true
+    );
+    assert_eq!(status(2000)["maintenance"]["started_at"], 2000);
+    let status = |at| owner(json!({"event":"maintenance_status","ticket":"A","attempt":1,"at":at}));
+    let mut stale_failure = evidence("maintenance_verification", 2100, "8");
+    stale_failure["terminal_failure"] = json!(true);
+    assert_eq!(owner(stale_failure)["changed"], true);
+    assert_eq!(owner(claim("two"))["claim"]["spec"]["ticket"], "B");
+    assert_eq!(
+        status(605800)["pending"],
+        json!({"effect":"record_summary","not_before":605800})
+    );
+    assert_eq!(
+        owner(evidence("maintenance_follow_up", 605800, "f"))["changed"],
+        false
+    );
+    assert_eq!(
+        owner(evidence("maintenance_summary", 605799, "e"))["changed"],
+        false
+    );
+    assert_eq!(
+        owner(evidence("maintenance_summary", 605800, "e"))["changed"],
+        true
+    );
+    assert_eq!(
+        owner(evidence("maintenance_summary", 605801, "f"))["changed"],
+        false
+    );
+    assert!(status(605801)["pending"].is_null());
+    assert_eq!(status(605801)["maintenance"]["summary"], "e".repeat(64));
+}

@@ -1,3 +1,6 @@
+#[path = "maintenance.rs"]
+mod maintenance;
+use maintenance::{Pending, Plan, Window};
 use serde::{Deserialize, Serialize};
 use std::collections::{BTreeMap, BTreeSet};
 
@@ -48,6 +51,10 @@ pub(super) struct Ticket {
     retry_evidence: Option<String>,
     #[serde(skip)]
     used_triage: BTreeSet<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    maintenance_plan: Option<Plan>,
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    maintenance: BTreeMap<u32, Window>,
     #[serde(flatten)]
     stage: Stage,
 }
@@ -133,6 +140,49 @@ enum Event {
         failure: FailedStep,
         evidence_sha256: String,
     },
+    PlanMaintenance {
+        ticket: String,
+        plan: Plan,
+    },
+    Merged {
+        ticket: String,
+        attempt: u32,
+        repo: String,
+        verified_sha: String,
+        merge_sha: String,
+        at: u64,
+        evidence_sha256: String,
+    },
+    MaintenanceVerification {
+        ticket: String,
+        attempt: u32,
+        repo: String,
+        merge_sha: String,
+        at: u64,
+        evidence_sha256: String,
+        terminal_failure: bool,
+    },
+    MaintenanceFollowUp {
+        ticket: String,
+        attempt: u32,
+        repo: String,
+        merge_sha: String,
+        at: u64,
+        evidence_sha256: String,
+    },
+    MaintenanceSummary {
+        ticket: String,
+        attempt: u32,
+        repo: String,
+        merge_sha: String,
+        at: u64,
+        evidence_sha256: String,
+    },
+    MaintenanceStatus {
+        ticket: String,
+        attempt: Option<u32>,
+        at: u64,
+    },
     Retry {
         ticket: String,
         attempt: u32,
@@ -151,6 +201,10 @@ pub(super) struct Request {
 pub(super) struct Outcome {
     pub(super) changed: bool,
     claim: Option<Ticket>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    maintenance: Option<Window>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pending: Option<Pending>,
 }
 
 fn identifier(value: &str) -> bool {
@@ -280,6 +334,8 @@ fn enqueue(tasks: &mut Vec<Ticket>, spec: &Spec) -> Result<bool> {
         attempt: 0,
         retry_evidence: None,
         used_triage: BTreeSet::new(),
+        maintenance_plan: None,
+        maintenance: BTreeMap::new(),
         stage: Stage::Ready,
     });
     Ok(true)
@@ -349,6 +405,17 @@ fn checked(
         }
     }
     true
+}
+
+fn validate_digest(digest: &str) -> Result<()> {
+    if digest.len() == 64
+        && digest
+            .bytes()
+            .all(|b| b.is_ascii_digit() || (b'a'..=b'f').contains(&b))
+    {
+        return Ok(());
+    }
+    Err("invalid evidence digest".into())
 }
 
 fn validate_build(repo: &str, sha_value: &str) -> Result<()> {
@@ -528,6 +595,141 @@ fn transition(tasks: &mut Vec<Ticket>, event: &Event) -> Result<bool> {
                 .find(|t| t.spec.ticket == *ticket)
                 .is_some_and(|t| triaged_retry(t, *attempt, repo, failure, evidence_sha256)))
         }
+        Event::PlanMaintenance { ticket, plan } => {
+            if !plan.valid() {
+                return Err("invalid maintenance duration or cadence".into());
+            }
+            let Some(task) = tasks.iter_mut().find(|t| t.spec.ticket == *ticket) else {
+                return Ok(false);
+            };
+            if task.maintenance_plan.is_some() {
+                return Ok(false);
+            }
+            task.maintenance_plan = Some(plan.clone());
+            Ok(true)
+        }
+        Event::Merged {
+            ticket,
+            attempt,
+            repo,
+            verified_sha,
+            merge_sha,
+            at,
+            evidence_sha256,
+        } => {
+            validate_build(repo, verified_sha)?;
+            validate_build(repo, merge_sha)?;
+            validate_digest(evidence_sha256)?;
+            let Some(task) = tasks.iter_mut().find(|t| t.spec.ticket == *ticket) else {
+                return Ok(false);
+            };
+            if task.attempt != *attempt
+                || task.spec.repo != *repo
+                || !matches!(&task.stage, Stage::Verified {sha} if sha == verified_sha)
+                || task.maintenance.contains_key(attempt)
+                || task
+                    .maintenance
+                    .values()
+                    .any(|w| w.started_at > *at || w.evidence.contains(evidence_sha256))
+            {
+                return Ok(false);
+            }
+            let Some(plan) = &task.maintenance_plan else {
+                return Ok(false);
+            };
+            task.maintenance.insert(
+                *attempt,
+                Window::new(
+                    *attempt,
+                    merge_sha.clone(),
+                    evidence_sha256.clone(),
+                    *at,
+                    plan,
+                )
+                .ok_or("maintenance window time overflow")?,
+            );
+            Ok(true)
+        }
+        Event::MaintenanceVerification {
+            ticket,
+            attempt,
+            repo,
+            merge_sha,
+            at,
+            evidence_sha256,
+            ..
+        }
+        | Event::MaintenanceFollowUp {
+            ticket,
+            attempt,
+            repo,
+            merge_sha,
+            at,
+            evidence_sha256,
+        }
+        | Event::MaintenanceSummary {
+            ticket,
+            attempt,
+            repo,
+            merge_sha,
+            at,
+            evidence_sha256,
+        } => {
+            validate_build(repo, merge_sha)?;
+            validate_digest(evidence_sha256)?;
+            let Some(task) = tasks
+                .iter_mut()
+                .find(|t| t.spec.ticket == *ticket && t.spec.repo == *repo)
+            else {
+                return Ok(false);
+            };
+            let (Some(window), Some(plan)) =
+                (task.maintenance.get_mut(attempt), &task.maintenance_plan)
+            else {
+                return Ok(false);
+            };
+            if window.attempt != *attempt
+                || window.merge_sha != *merge_sha
+                || window.summary.is_some()
+                || window.evidence.contains(evidence_sha256)
+            {
+                return Ok(false);
+            }
+            match event {
+                Event::MaintenanceVerification {
+                    terminal_failure, ..
+                } if window.active(*at) => {
+                    window.last_verification = Some(evidence_sha256.clone());
+                    window.next_check_at = at
+                        .saturating_add(plan.check_every_seconds)
+                        .min(window.ends_at);
+                    if *terminal_failure && window.terminal_failure.is_none() {
+                        window.terminal_failure = Some(evidence_sha256.clone());
+                        if task.attempt == *attempt {
+                            if let Stage::Verified { sha } = &task.stage {
+                                task.stage = Stage::NeedsRework {
+                                    sha: sha.clone(),
+                                    failed_check: "maintenance".into(),
+                                };
+                            }
+                        }
+                    }
+                }
+                Event::MaintenanceFollowUp { .. }
+                    if window.active(*at) && window.last_verification.is_some() =>
+                {
+                    window.last_follow_up = Some(evidence_sha256.clone());
+                }
+                Event::MaintenanceSummary { .. } if *at >= window.ends_at => {
+                    window.summary = Some(evidence_sha256.clone());
+                }
+                _ => return Ok(false),
+            }
+            window.last_at = *at;
+            window.evidence.insert(evidence_sha256.clone());
+            Ok(true)
+        }
+        Event::MaintenanceStatus { .. } => Ok(false),
         Event::Retry { ticket, attempt } => {
             let Some(task) = tasks.iter_mut().find(|t| t.spec.ticket == *ticket) else {
                 return Ok(false);
@@ -560,6 +762,8 @@ pub(super) fn step(mut tasks: Vec<Ticket>, request: &Request) -> Result<(Vec<Tic
                     Outcome {
                         changed: false,
                         claim,
+                        maintenance: None,
+                        pending: None,
                     },
                 ));
             }
@@ -575,11 +779,47 @@ pub(super) fn step(mut tasks: Vec<Ticket>, request: &Request) -> Result<(Vec<Tic
             (changed, claimed)
         }
     };
+    let (maintenance, pending) = match &request.event {
+        Event::MaintenanceStatus {
+            ticket,
+            attempt,
+            at,
+        } => {
+            let window = tasks
+                .iter()
+                .find(|t| t.spec.ticket == *ticket)
+                .and_then(|t| match attempt {
+                    Some(attempt) => t.maintenance.get(attempt),
+                    None => t.maintenance.last_key_value().map(|(_, window)| window),
+                })
+                .cloned();
+            let pending = window.as_ref().and_then(|w| {
+                if w.summary.is_some() || *at < w.last_at {
+                    None
+                } else if *at >= w.ends_at {
+                    Some(Pending::RecordSummary {
+                        not_before: w.ends_at,
+                    })
+                } else if w.next_check_at < w.ends_at {
+                    Some(Pending::Verify {
+                        due_at: w.next_check_at,
+                        before: w.ends_at,
+                    })
+                } else {
+                    None
+                }
+            });
+            (window, pending)
+        }
+        _ => (None, None),
+    };
     Ok((
         tasks,
         Outcome {
             changed,
             claim: claimed,
+            maintenance,
+            pending,
         },
     ))
 }

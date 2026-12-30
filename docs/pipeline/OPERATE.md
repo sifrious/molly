@@ -99,3 +99,5 @@ digest values cannot grant another retry; automatically triaged work has
 three total attempts per ticket. Unsafe scope/evidence, invalid packets,
 and absent or invalid triage do not retry automatically. Workers do not
 take over an abandoned slot under another worker identity.
+
+For the opt-in merge receipt and verification/follow-up window, see [Post-merge maintenance](MAINTENANCE.md).
