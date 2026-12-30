@@ -2,7 +2,9 @@
 
 namespace Sifrious\Molly\Actions;
 
+use Illuminate\Database\QueryException;
 use Illuminate\Support\Facades\Artisan;
+use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\File;
 use Illuminate\Support\Facades\Process;
 use RuntimeException;
@@ -407,7 +409,18 @@ final class InitializeMollyInExistingProject
     private function migrate(string $root): void
     {
         if ($this->sameApplication($root)) {
-            Artisan::call('migrate', ['--force' => true]);
+            try {
+                Artisan::call('migrate', ['--force' => true]);
+            } catch (QueryException $exception) {
+                // Name the database and the reason instead of the SQL statement that failed.
+                $reason = $exception->getPrevious()?->getMessage() ?? $exception->getMessage();
+                if (preg_match('/readonly database|read-only|disk I\/O error|database or disk is full|unable to open database file/i', $reason) !== 1) {
+                    throw $exception;
+                }
+                $database = DB::connection($exception->getConnectionName())->getDatabaseName();
+
+                throw new RuntimeException('DATABASE_UNWRITABLE: Molly could not run migrations in '.$database.' ('.$reason.'). Check free disk space and that the database file and its directory are writable.', 0, $exception);
+            }
 
             return;
         }
