@@ -333,11 +333,21 @@ fn run_with(
                 // A routed request goes to the provider that its route chose. Any other goes to
                 // the local Ollama, whose version says how to read its prompt counters.
                 let routed = matches!(command, Command::ModelRequest { tier: Some(_), .. });
-                let request = if routed {
+                let bounded_tokens = plan
+                    .inputs
+                    .task
+                    .bounded_edit
+                    .as_ref()
+                    .filter(|_| !routed)
+                    .map(crate::BoundedEdit::output_tokens);
+                let mut request = if routed {
                     model::request(&prompt)
                 } else {
                     model::local_request(&options.ollama_url, &prompt)
                 };
+                if let Some(cap) = bounded_tokens {
+                    request["requested_generation"] = model::bounded_generation_request(cap);
+                }
                 journal.append(entry::request_intent(&command, request))?;
                 // A dispatch brackets the request: an open one is a model effect nobody can rule out.
                 let request_id = dispatched.then(|| workflow::request_id(&command, plan.epoch));
@@ -349,11 +359,23 @@ fn run_with(
                     String::from_utf8_lossy(&redactor.text(prompt.as_bytes())).into_owned();
                 record_prompt(&found.dir, &command, &prompt);
                 post(options, &plan, &mut journal, &lease)?;
-                let reply = if routed {
+                let mut reply = if routed {
                     steps::ask(&plan, wiring, journal.entries(), &command, &prompt)?
                 } else {
-                    model::ask(&options.ollama_url, &plan.inputs.workflow, &prompt)
+                    model::ask(
+                        &options.ollama_url,
+                        &plan.inputs.workflow,
+                        &prompt,
+                        bounded_tokens,
+                    )
                 };
+                if plan.inputs.task.bounded_edit.is_some() && !reply["error"].is_string() {
+                    let response = reply["response"].as_str().unwrap_or_default();
+                    reply["bounded_edit_valid"] = json!(
+                        crate::bounded_edit::expand(&plan.inputs.task, &plan.pack, response)
+                            .is_ok()
+                    );
+                }
                 record_model_reply(&found.dir, &command, &reply);
                 journal.append(entry::result(&command, &reply))?;
                 if let Some(id) = &request_id {

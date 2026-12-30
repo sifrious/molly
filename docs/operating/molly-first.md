@@ -389,3 +389,34 @@ Code directly, and say which reason applies on the ticket, when:
 | A security fix is needed immediately. | None. Still run it through the loop afterward if it fits, as a check. |
 
 Falling back is not a failure. Record it, so the gap list stays accurate.
+
+### Opt-in bounded edits
+
+For an existing one-file change inside a known region, a pinned task may add:
+
+```json
+"bounded_edit": {
+  "source_sha256": "<lowercase SHA-256 of the complete file at task.revision>",
+  "first_line": 60,
+  "last_line": 76
+}
+```
+
+The range is inclusive and one-based. Use the shipped local Nemotron model in Ollama; this mode
+requires lexical retrieval, no extra references, no model routing, and no atomic
+dispatch. It shows only the pinned source excerpt, with an 80-line/4 KiB maximum
+and the workflow context limit. The model returns one raw JSON literal replacement
+using `molly.tier_zero.v1`; it cannot replace the entire file by declaring a new
+file body. The exact anchor must be in the excerpt and unique across the complete
+file. Invalid, ambiguous, stale, oversized, or unchanged proposals never reach
+the normal apply path. The runner rebuilds the candidate in memory; normal write
+scope, diff, and independent verification are unchanged. Tasks that omit the
+field keep their existing behavior.
+
+Only bounded edit requests ask Ollama for `options.num_predict` (512 by default;
+set optional `bounded_edit.max_output_tokens` to an integer from 128 through 1024),
+`think: false`, and native JSON output via `format: "json"`. Strict parsing
+still refuses incomplete or invalid replies. The local request intent records the requested controls without
+the prompt or reasoning trace. Ollama's thinking controls vary by installed model;
+the receipt proves the request, not whether thinking was disabled or what latency
+the request will achieve. Warm-ups and ordinary requests keep their prior options.

@@ -35,10 +35,12 @@
 
 pub mod accounting;
 pub mod atomic;
+mod bounded_edit;
 pub mod budget;
 pub mod bundle;
 pub mod command;
 pub mod custom_steps;
+pub use bounded_edit::Bounds as BoundedEdit;
 pub mod dispatch;
 pub mod durable;
 pub mod entry;
@@ -123,6 +125,9 @@ pub struct Task {
     /// What the model has to look at besides the files that it gets anyway.
     #[serde(default)]
     pub references: Vec<Reference>,
+    /// Optional single-file, revision-pinned, literal edit response.
+    #[serde(default)]
+    pub bounded_edit: Option<BoundedEdit>,
     pub verification: Vec<VerificationCommand>,
     /// The protected files that somebody approved, by their SHA-256. A workflow with a
     /// `verification.red` stage locks them at RED and refuses a run without it (MME-9517).
