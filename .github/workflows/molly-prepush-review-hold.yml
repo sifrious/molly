@@ -1,0 +1,24 @@
+name: Molly pre-push review hold acceptance
+on:
+  push:
+    branches:
+      - fix/prepush-review-hold
+
+permissions:
+  contents: read
+
+jobs:
+  review-hold:
+    name: Native pre-push review hold
+    runs-on: macos-26
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          ref: ${{ github.sha }}
+          persist-credentials: false
+      - name: Verify the exact native coordinator candidate
+        run: |
+          test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
+          cargo test --locked -p molly-core --test pipeline
+          cargo test --locked -p molly-core --bin molly-core pipeline::private_review::tests::root_and_database_aliases_cannot_enter_owner_review -- --exact
