@@ -21,7 +21,9 @@ on:
       - fix/mme-9773-catalogue-fixture-cleanup
       - fix/mme-9773-rust-bridge-fixture-cleanup
       - fix/mme-6219-partial-graph-status
+      - ci/molly-jev-feature-acceptance
       - fix/mme-5628-mcp-jev-off
+      - fix/mme-5620-jev-provider-fallback
 
 permissions:
   contents: read
@@ -128,8 +130,9 @@ jobs:
               vendor/bin/pest --colors=never --fail-on-warning --fail-on-risky --fail-on-phpunit-warning \
                 tests/Feature/GraphFreshnessTest.php tests/Feature/GraphBootstrapTest.php \
                 tests/Feature/ProjectQueryForeignWorkspaceTest.php tests/Feature/StatusAndGlossaryCommandsTest.php ;;
-            fix/mme-5628-mcp-jev-off)
-              vendor/bin/pest --colors=never --fail-on-warning --fail-on-risky --fail-on-phpunit-warning \
+            ci/molly-jev-feature-acceptance|fix/mme-5628-mcp-jev-off|fix/mme-5620-jev-provider-fallback)
+              test -f vendor/pest-plugins.json || COMPOSER_DISABLE_NETWORK=1 composer --no-interaction pest:dump-plugins
+              vendor/bin/pest --ci --colors=never --do-not-cache-result --fail-on-warning --fail-on-risky --fail-on-phpunit-warning \
                 tests/Feature/McpToolsTest.php tests/Feature/TypeSafeEvaluationTest.php ;;
             *) exit 2 ;;
           esac
