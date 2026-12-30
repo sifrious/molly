@@ -203,6 +203,8 @@ Where a key's `when` condition does not hold, its tests have to run. `container-
 
 When `counts.skipped` is above 0, it must equal the number of skipped test cases in the record's junit files. A record whose counts tally checks rather than tests, such as a negative control that keeps the junit files of its suite runs, keeps `counts.skipped` at 0. The gate still checks each skipped test case in those junit files.
 
+Where a manifest subcase sets `min_discovered`, the gate counts the test cases in the record's junit files instead of trusting `counts`. M10.3 sets 1111, the count of the 048ad82 baseline. Each junit file is one suite run of the candidate and must hold at least that many test cases. Every run must hold the same number, so a macOS run and a CI run of one candidate that disagree are rejected. `counts.discovered` must equal the total across the junit files. The gate checks one candidate and cannot see the previous one, so a count lower than the previous candidate's still needs a written reason from the person who records the run.
+
 ## Run the gate
 
 ```bash
@@ -244,6 +246,8 @@ Each rejected subcase lists every code that applies.
 | `FAILED_BUT_PASS` | `counts.failed` is above 0 and `outcome` is `PASS`. |
 | `UNDECLARED_SKIP` | A skipped junit test case is not named by a `skip_reasons` key that `manifest.not_applicable` declares for this subcase and whose `when` condition holds for that junit file. Also rejected: `skip_reasons` names a key not declared for this subcase, or `counts.skipped` is higher than the number of skipped test cases in the record's junit files. |
 | `SKIP_COUNT_MISMATCH` | `counts.skipped` is above 0 but lower than the number of skipped test cases in the record's junit files. |
+| `BELOW_BASELINE` | The manifest subcase sets `min_discovered`, and a junit file in the record holds fewer test cases, or the record lists no junit file. |
+| `DISCOVERY_MISMATCH` | The manifest subcase sets `min_discovered`, and the junit files in the record hold different numbers of test cases, or `counts.discovered` differs from their total. |
 | `UNDECLARED_NOT_APPLICABLE` | `not_applicable` names a key that `manifest.not_applicable` does not declare for this subcase. |
 | `STALE_EVIDENCE` | `timestamp` is earlier than `candidate.json` `built_at`. |
 | `TIMED_OUT` | `timed_out` is true, or `duration_s` exceeds the manifest `timeout_s`. |
