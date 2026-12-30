@@ -7,10 +7,12 @@ use molly_run::next::{Action, next};
 use molly_run::plan::Plan;
 use serde_json::{Value, json};
 
-/// The plan of a run that writes `file`, which does not warm the model.
+/// The plan of a run that writes `file` whole (`"bounded_edit": false`), which does not warm
+/// the model.
 fn plan(file: &str) -> Plan {
     let mut plan = recorded::plan("passed", 1);
     plan.inputs = recorded::inputs("warmup: true", "warmup: false");
+    plan.inputs.task.bounded_edit = molly_run::EditMode::WholeFile;
     plan.inputs.task.authorized_files = vec![file.to_owned()];
     plan.pack[0].path = file.to_owned();
     plan
@@ -60,10 +62,45 @@ fn the_mark_of_a_file_is_not_written() {
     assert_eq!(action, Action::Apply { code });
 }
 
+/// By default the reply is exact edits in a JSON block, whatever the language of the file. The
+/// block reaches the apply step as it is: the mark of a file is not cut from JSON.
+#[test]
+fn a_task_asks_for_exact_edits_by_default_and_a_repair_asks_again() {
+    for file in ["src/lib.rs", "src/Calc.php"] {
+        let mut plan = plan(file);
+        plan.inputs.task.bounded_edit = molly_run::EditMode::Exact;
+        let (action, first) = after(&plan, "I fixed it, trust me.");
+        let Action::Ask { prompt, .. } = action else {
+            panic!("{action:?} is no request");
+        };
+        assert!(
+            prompt.contains("Your reply had no ```json code block.\n"),
+            "{prompt}"
+        );
+        for text in [&first, &prompt] {
+            assert!(text.contains("\"edits\": [{\"path\""), "{text}");
+            assert!(
+                text.contains("Never return the whole of a file that exists."),
+                "{text}"
+            );
+            assert!(!text.contains("complete new contents of `"), "{text}");
+        }
+        let edits =
+            "{\"edits\": [{\"path\": \"a\", \"find\": \"b\", \"replace\": \"c\"}]}\n</file>\n";
+        let (action, _) = after(&plan, &format!("```json\n{edits}```"));
+        assert_eq!(
+            action,
+            Action::Apply {
+                code: edits.to_owned()
+            }
+        );
+    }
+}
+
 fn bounded(source: &str) -> Plan {
     let mut plan = plan("src/lib.rs");
     plan.pack[0].content = source.into();
-    plan.inputs.task.bounded_edit = Some(molly_run::BoundedEdit {
+    plan.inputs.task.bounded_edit = molly_run::EditMode::Pinned(molly_run::BoundedEdit {
         source_sha256: molly_verify::sha256_hex(source.as_bytes()),
         first_line: 2,
         last_line: 2,

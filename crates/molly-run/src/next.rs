@@ -179,7 +179,8 @@ fn after(
         return ControlFlow::Break(past.stopped(&stop));
     }
     // A verdict counts for the code and the base that it is about.
-    let reply = if plan.inputs.task.bounded_edit.is_some() && !receipt["error"].is_string() {
+    let reply = if plan.inputs.task.bounded_edit.pinned().is_some() && !receipt["error"].is_string()
+    {
         match crate::bounded_edit::expand(
             &plan.inputs.task,
             &plan.pack,
@@ -207,7 +208,7 @@ fn after(
             ..past
         }),
         Reply::Code(code) => {
-            let code = if plan.inputs.task.bounded_edit.is_some() {
+            let code = if plan.inputs.task.bounded_edit.pinned().is_some() {
                 code
             } else {
                 new_contents(&plan.inputs.task, &plan.pack, code)
@@ -440,7 +441,7 @@ fn request(
         Some(is_repair),
     );
     // Verification logs can quote source beyond the pinned excerpt. Keep that text local.
-    let prompt_feedback = if plan.inputs.task.bounded_edit.is_some() {
+    let prompt_feedback = if plan.inputs.task.bounded_edit.pinned().is_some() {
         feedback.map(|_| "The previous attempt did not pass. Recheck the task and exact bounded edit format.")
     } else {
         feedback

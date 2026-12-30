@@ -1,4 +1,6 @@
-//! Opt-in single-file candidate expansion. Verification and writes stay in the regular runner.
+//! How a task wants its reply: exact find/replace edits (the default), whole files (an explicit
+//! opt-out), or the pinned single-file mode. This file also holds the pinned mode's candidate
+//! expansion. Verification and writes stay in the regular runner.
 use std::{collections::HashSet, path::Path};
 
 use molly_verify::sha256_hex;
@@ -37,6 +39,79 @@ pub struct Bounds {
     pub writer_context: Option<crate::private_step3::WriterContext>,
 }
 
+/// What `bounded_edit` in a task says about the reply.
+///
+/// - Left out, or `true`: [`EditMode::Exact`]. The model returns exact find/replace edits for
+///   files that exist and whole contents only for files that do not exist yet
+///   (`crate::reply`).
+/// - `false`: [`EditMode::WholeFile`]. The model returns the complete contents of each file it
+///   changes, as every task did before the default changed.
+/// - An object: [`EditMode::Pinned`], the strict single-file mode with a source digest, a line
+///   range and its own output limit.
+#[derive(Debug, Clone, Default)]
+pub enum EditMode {
+    #[default]
+    Exact,
+    WholeFile,
+    Pinned(Bounds),
+}
+
+impl EditMode {
+    /// The bounds of the strict pinned mode, when the task supplies them.
+    #[must_use]
+    pub fn pinned(&self) -> Option<&Bounds> {
+        match self {
+            EditMode::Pinned(bounds) => Some(bounds),
+            _ => None,
+        }
+    }
+
+    pub(crate) fn pinned_mut(&mut self) -> Option<&mut Bounds> {
+        match self {
+            EditMode::Pinned(bounds) => Some(bounds),
+            _ => None,
+        }
+    }
+
+    /// Keep the reply format that the run of this journal started with. A `started` entry that
+    /// names no `reply_format` is from a run that asked for whole files: one from before exact
+    /// edits were the default, or one that opted out. Such a run goes on in that format, so its
+    /// recorded prompts and replies still match and nothing recorded is asked again. A journal
+    /// that has not started changes nothing.
+    pub fn keep_recorded(&mut self, entries: &[serde_json::Value]) {
+        let recorded = crate::view::started(entries).map(|started| &started["reply_format"]);
+        if self.exact() && recorded.is_some_and(serde_json::Value::is_null) {
+            *self = EditMode::WholeFile;
+        }
+    }
+
+    /// Whether the reply is the default find/replace edits ([`REPLY_FORMAT`]).
+    #[must_use]
+    pub fn exact(&self) -> bool {
+        matches!(self, EditMode::Exact)
+    }
+}
+
+impl<'de> Deserialize<'de> for EditMode {
+    fn deserialize<D: serde::Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
+        match serde_json::Value::deserialize(deserializer)? {
+            // `null` was "left out" while the field was optional, and still is.
+            serde_json::Value::Null | serde_json::Value::Bool(true) => Ok(EditMode::Exact),
+            serde_json::Value::Bool(false) => Ok(EditMode::WholeFile),
+            object @ serde_json::Value::Object(_) => Bounds::deserialize(object)
+                .map(EditMode::Pinned)
+                .map_err(serde::de::Error::custom),
+            _ => Err(serde::de::Error::custom(
+                "bounded_edit must be true, false, or the pinned object with source_sha256, first_line and last_line",
+            )),
+        }
+    }
+}
+
+/// The name of the default reply format, as a run's `started` journal entry records it. An
+/// entry without `reply_format` belongs to a run that asked for whole files or pinned edits.
+pub const REPLY_FORMAT: &str = "molly.edits.v1";
+
 impl Bounds {
     pub(crate) fn output_tokens(&self) -> u16 {
         self.max_output_tokens.unwrap_or(DEFAULT_OUTPUT_TOKENS)
@@ -44,7 +119,7 @@ impl Bounds {
 }
 
 pub(crate) fn check_mode(task: &Task, workflow: &Workflow) -> Result<(), String> {
-    let Some(bounds) = &task.bounded_edit else {
+    let Some(bounds) = task.bounded_edit.pinned() else {
         return Ok(());
     };
     if task.revision.is_none()
@@ -111,7 +186,7 @@ pub(crate) fn frozen(task: &Task, root: &Path) -> Result<PackItem, String> {
         .map_err(|_| "bounded_edit requires an existing UTF-8 target")?;
     let bounds = task
         .bounded_edit
-        .as_ref()
+        .pinned()
         .ok_or("bounded_edit bounds missing")?;
     if content.len() > MAX_FILE_BYTES
         || sha256_hex(content.as_bytes()) != bounds.source_sha256
@@ -128,7 +203,7 @@ pub(crate) fn frozen(task: &Task, root: &Path) -> Result<PackItem, String> {
 }
 
 pub(crate) fn prompt_excerpt<'a>(task: &Task, pack: &'a [PackItem]) -> Option<&'a str> {
-    let bounds = task.bounded_edit.as_ref()?;
+    let bounds = task.bounded_edit.pinned()?;
     excerpt(&pack.first()?.content, bounds)
 }
 
@@ -233,7 +308,7 @@ mod tests {
         let unreviewed = crate::testing::workflow(LOCAL_BOUNDED_MODELS[0], "unreviewed:cloud");
         assert!(check_mode(&omitted, &unreviewed).is_err());
         assert_eq!(
-            omitted.bounded_edit.as_ref().map(Bounds::output_tokens),
+            omitted.bounded_edit.pinned().map(Bounds::output_tokens),
             Some(512)
         );
         for (cap, allowed) in [
@@ -249,7 +324,7 @@ mod tests {
             let parsed: Task = serde_json::from_value(input).expect("typed cap");
             assert_eq!(check_mode(&parsed, &workflow).is_ok(), allowed, "cap {cap}");
             assert_eq!(
-                parsed.bounded_edit.as_ref().map(Bounds::output_tokens),
+                parsed.bounded_edit.pinned().map(Bounds::output_tokens),
                 Some(cap)
             );
         }

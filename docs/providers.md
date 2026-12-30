@@ -85,6 +85,23 @@ Molly reads `.env` in its home only when `MOLLY_HOME`, `HOME` or `USERPROFILE` g
 
 Molly does not check the permissions of the file.
 
+## Limit the output of Ollama
+
+Every request to Ollama sends `options.num_predict`, the most tokens the answer may have. The default is 4096. Set `MOLLY_OLLAMA_NUM_PREDICT` in the environment of `molly-core` to change it:
+
+```shell
+MOLLY_OLLAMA_NUM_PREDICT=8192 molly-core run --task task.json --workflow workflow.yaml --evidence evidence
+```
+
+- A whole number above zero sets the limit. `off` sends no `num_predict`, so Ollama's own default applies.
+- Any other value gives 4096. A typing error never removes the limit.
+- Molly reads this variable from the environment only. A line in the env file above does not set it.
+- A patch or repair request that `molly-core run` sends to the stage model gets the limit as it is.
+- A routed request and a Tarpit review get the smaller of the limit and the stage's own output limit (`token_cap.completion_tokens`).
+- A warm-up still asks for 1 token. A pinned `bounded_edit` object keeps its own limit of 128 through 1024 tokens, 512 by default.
+
+An answer that reaches the limit is cut off, and Ollama reports `done_reason: "length"`, which the reply in the journal keeps. A task with `"bounded_edit": false` asks for whole files, so raise the limit when its files are long.
+
 ## What a run refuses
 
 Before the first request or warm-up, `molly-core run` works out who it would ask: the reviewer of each Tarpit stage, the model of a patch stage without a route, and the provider the route would choose. When the list leaves one out, the run exits 1, prints nothing on stdout, and names the stage, the provider, and the model:

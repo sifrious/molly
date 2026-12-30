@@ -150,7 +150,7 @@ impl Workspace {
     }
 
     /// The bytes of `path` in the base, or `None` when the base has no such file.
-    fn at_base(&self, path: &str) -> Result<Option<Vec<u8>>, RunError> {
+    pub(crate) fn at_base(&self, path: &str) -> Result<Option<Vec<u8>>, RunError> {
         let listed = git_bytes(
             &self.trusted,
             &["ls-tree", "-z", "--name-only", &self.base, "--", path],

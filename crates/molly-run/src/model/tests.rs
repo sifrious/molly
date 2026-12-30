@@ -79,7 +79,10 @@ fn an_answer_is_kept_with_its_tokens_and_its_time() {
     assert_eq!(sent["model"], MODEL);
     assert_eq!(sent["prompt"], "the prompt");
     assert_eq!(sent["keep_alive"], -1);
-    assert_eq!(sent["options"], json!({"temperature": 0}));
+    assert_eq!(
+        sent["options"],
+        json!({"temperature": 0, "num_predict": molly_provider::ollama::configured_num_predict().expect("a cap")})
+    );
 }
 
 #[test]
@@ -387,12 +390,35 @@ fn a_refused_endpoint_is_not_repeated() {
 
 #[test]
 fn keep_alive_is_sent_only_when_the_workflow_sets_it() {
-    let plain = generate_body("m", "p", None, false, None);
+    let plain = generate_body("m", "p", None, false, None, None);
     assert!(plain.get("keep_alive").is_none());
     assert_eq!(plain["options"], json!({"temperature": 0}));
 
-    let pinned = generate_body("m", "p", Some(-1), false, None);
+    let pinned = generate_body("m", "p", Some(-1), false, None, None);
     assert_eq!(pinned["keep_alive"], json!(-1));
+}
+
+#[test]
+fn an_ordinary_request_sends_the_output_cap_and_stricter_limits_keep_their_own() {
+    let capped = generate_body("m", "p", None, false, None, Some(4096));
+    assert_eq!(
+        capped["options"],
+        json!({"temperature": 0, "num_predict": 4096})
+    );
+    assert!(capped.get("format").is_none(), "no JSON schema is forced");
+    assert!(capped.get("think").is_none());
+
+    let warm = generate_body("m", "", None, true, None, Some(4096));
+    assert_eq!(warm["options"]["num_predict"], json!(1));
+
+    let bounded = generate_body("m", "p", None, false, Some(512), Some(4096));
+    assert_eq!(bounded["options"]["num_predict"], json!(512));
+    let larger = generate_body("m", "p", None, false, Some(1024), Some(256));
+    assert_eq!(
+        larger["options"]["num_predict"],
+        json!(1024),
+        "the pinned mode validated its own limit"
+    );
 }
 
 #[test]
@@ -411,7 +437,7 @@ fn a_404_names_the_missing_model_and_the_pull_command() {
 
 #[test]
 fn a_warmup_request_asks_for_one_token_and_keeps_the_model_loaded() {
-    let warm = generate_body("m", "", Some(-1), true, None);
+    let warm = generate_body("m", "", Some(-1), true, None, None);
     assert_eq!(warm["prompt"], json!(""));
     assert_eq!(warm["options"]["num_predict"], json!(1));
     assert_eq!(warm["keep_alive"], json!(-1));
@@ -551,7 +577,7 @@ fn bounded_transport_requests_the_cap_and_no_thinking_without_changing_legacy() 
     let legacy = sent.recv().expect("legacy request");
     assert_eq!(
         legacy,
-        json!({"model":workflow.model(), "prompt":"p", "stream":false, "keep_alive":-1, "options":{"temperature":0}})
+        json!({"model":workflow.model(), "prompt":"p", "stream":false, "keep_alive":-1, "options":{"temperature":0, "num_predict": molly_provider::ollama::configured_num_predict().expect("a cap")}})
     );
     assert_eq!(
         bounded,

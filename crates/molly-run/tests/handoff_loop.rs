@@ -216,16 +216,15 @@ impl Providers for Fakes {
 
 const LIB: &str = "pub fn add(a: i32, b: i32) -> i32 {\n    a - b\n}\n";
 const SUB: &str = "pub fn sub(a: i32, b: i32) -> i32 {\n    a + b\n}\n";
-const LIB_FIXED: &str = "pub fn add(a: i32, b: i32) -> i32 {\n    a + b\n}\n";
-const SUB_FIXED: &str = "pub fn sub(a: i32, b: i32) -> i32 {\n    a - b\n}\n";
 
-/// A reply that changes both authorized files, as the files envelope in a code block.
+/// A reply that changes both authorized files, as the exact edits that a task asks for by
+/// default, in a code block.
 fn both_files() -> String {
     format!(
         "Here:\n```json\n{}\n```\n",
-        json!({"summary": "Fix both.", "files": [
-            {"path": "src/lib.rs", "content": LIB_FIXED},
-            {"path": "src/sub.rs", "content": SUB_FIXED},
+        json!({"edits": [
+            {"path": "src/lib.rs", "find": "a - b", "replace": "a + b"},
+            {"path": "src/sub.rs", "find": "a + b", "replace": "a - b"},
         ]})
     )
 }
@@ -576,7 +575,7 @@ fn new_accidental_complexity_sends_the_run_back_to_the_route_without_its_prose()
     // The same change would get the same review from the cache; the second one differs.
     setup
         .script
-        .patch(&both_files().replace("a + b\\n}", "b + a\\n}"));
+        .patch(&both_files().replace("\"replace\":\"a + b\"", "\"replace\":\"b + a\""));
     // Two clean baseline reviews, then the first delta finds new accidental complexity in
     // src/lib.rs; every later review is clean.
     setup.script.review(Ok(review(&[])));

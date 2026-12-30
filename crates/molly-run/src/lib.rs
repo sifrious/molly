@@ -41,7 +41,7 @@ pub mod bundle;
 pub mod command;
 pub mod custom_steps;
 pub mod private_step3;
-pub use bounded_edit::Bounds as BoundedEdit;
+pub use bounded_edit::{Bounds as BoundedEdit, EditMode, REPLY_FORMAT};
 pub mod dispatch;
 pub mod durable;
 pub mod entry;
@@ -126,9 +126,10 @@ pub struct Task {
     /// What the model has to look at besides the files that it gets anyway.
     #[serde(default)]
     pub references: Vec<Reference>,
-    /// Optional single-file, revision-pinned, literal edit response.
+    /// How the model replies. Left out or `true`: exact find/replace edits. `false`: whole
+    /// files. An object: the single-file, revision-pinned, literal edit response.
     #[serde(default)]
-    pub bounded_edit: Option<BoundedEdit>,
+    pub bounded_edit: EditMode,
     pub verification: Vec<VerificationCommand>,
     /// The protected files that somebody approved, by their SHA-256. A workflow with a
     /// `verification.red` stage locks them at RED and refuses a run without it (MME-9517).

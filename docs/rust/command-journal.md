@@ -20,7 +20,7 @@ Every entry has `seq` (its line number, from 0), `epoch` (1 for the first proces
 | `phase` | Written when | Holds |
 | --- | --- | --- |
 | `lease_acquired`, `lease_recovered` | A process took the run. `lease_recovered` means that the process before it was killed. | `holder`, `program_sha256`, `ttl_ms`, and for a recovery `previous_holder` and `expired_at_ms` |
-| `started` | The inputs are frozen. | `task_sha256`, `workflow_sha256`, and for a `molly-core run` the `knowledge` it found: `{"store": "found", "origin", "workspace_id", "retrieval": "all_graphs"}`, or `{"store": "absent", "searched", "retrieval": "lexical"}` when no knowledge store exists. `origin` and `searched` name inputs (`--knowledge`, `MOLLY_KNOWLEDGE_STORE`, `workspace`, `MOLLY_HOME`), never a path. A resumed run keeps the retrieval this entry records. |
+| `started` | The inputs are frozen. | `task_sha256`, `workflow_sha256`, and for a `molly-core run` the `knowledge` it found: `{"store": "found", "origin", "workspace_id", "retrieval": "all_graphs"}`, or `{"store": "absent", "searched", "retrieval": "lexical"}` when no knowledge store exists. `origin` and `searched` name inputs (`--knowledge`, `MOLLY_KNOWLEDGE_STORE`, `workspace`, `MOLLY_HOME`), never a path. A resumed run keeps the retrieval this entry records. `reply_format` is `molly.edits.v1` when the run asks for exact edits (see [Reply formats](#reply-formats)), and is left out otherwise. |
 | `base_frozen` | The repository was copied and committed. | `base`, and `left_out` when the copy left out a `.env` file or a link in `vendor/`: their paths relative to the repository, sorted. No content is recorded. |
 | `evidence_pack_frozen` | The run froze its evidence pack from every graph of the workspace, before the first model request. A resumed or replayed run loads this pack and never compiles another. | `file`, `schema`, `pack_sha256`, `canonical_bytes_sha256`, `policy_sha256`, `base`, `source_revision`, `workspace_id`, `task_id`, `manifest_digests` (one digest for each graph, registered graphs included), and the counts of `items`, `omissions` and `blockers` |
 | `loop_bound` | A run with `--loop` checked its frozen copy against [the loop's records](loop.md#start-a-run-from-the-loop). | `change`, `loop_sha256`, `statement_sha256`, `inventory_sha256` |
@@ -85,6 +85,42 @@ Two processes can send different prompts for one attempt. The order of the entri
 Only the process that holds the lease can append. Each append checks the holder and the epoch under `lease.lock`, so a process that was paused and lost the run cannot write a line.
 
 `result_sha256` looks like a second copy of something the chain already covers. It is not. The chain covers a line through the line after it, and nothing follows the conclusion of a finished run. This digest is what catches an edit there.
+
+## Reply formats
+
+The task decides what a model reply holds. The `bounded_edit` key of the task sets it:
+
+| `bounded_edit` | The reply |
+| --- | --- |
+| Left out, `null` or `true` | Exact edits, for a task with one authorized file or more, on the stage model and on a routed provider. |
+| `false` | Whole files, as before exact edits were the default: the complete new contents of the one authorized file in a code block, or the files envelope `{"summary", "files": [{"path", "content"}]}` for a task with more files. |
+| An object with `source_sha256`, `first_line` and `last_line` | The pinned single-file edit: one `molly.tier_zero.v1` edit of at most 24 lines against the pinned excerpt, on the two supported local models. |
+
+Exact edits are one JSON object in a single `json` code block:
+
+```json
+{
+  "edits": [{"path": "src/lib.rs", "find": "a - b", "replace": "a + b"}],
+  "new_files": [{"path": "src/new.rs", "content": "pub fn new() {}\n"}]
+}
+```
+
+`new_files` and an optional `summary` may be left out. The run applies the edits to the files of the base in the order of the reply, then checks the result as it checks any candidate: the size limit, the scope of the task, the protected files and the stage profile. It writes nothing and records a `FAIL` with `candidate_refused` when one of these holds:
+
+| Blocker | Cause |
+| --- | --- |
+| `reply_not_edits` | The code block is not this JSON object, or has another key, such as the `files` of the envelope. |
+| `reply_names_no_edit` | `edits` and `new_files` are both empty. |
+| `edit_anchor_missing` | `find` is not in the file, character for character. |
+| `edit_anchor_ambiguous` | `find` is in the file more than once. |
+| `edit_anchor_empty`, `edit_no_change` | `find` is empty, or equals `replace`. |
+| `edit_target_missing` | The edit names a file that the base does not have. Its contents belong in `new_files`. |
+| `edit_target_not_text` | The file is not UTF-8 text. |
+| `full_file_replacement` | `new_files` names a file that exists and is not empty, or a `find` covers the whole of a file of more than 8 lines. |
+
+The next attempt gets these blockers in its prompt. An edit to a path outside the authorized files reads nothing, and the scope check refuses it by name, for example `protected_path: tests/arith.rs`.
+
+A run keeps the reply format that it started with. A journal whose `started` entry has no `reply_format` was written by a run that asked for whole files or a pinned edit, including every run from before exact edits were the default. A process that resumes such a run composes the same whole-file prompts, so each recorded reply still answers its recorded prompt and no request is sent again because of the new default.
 
 ## Run directories from earlier versions
 

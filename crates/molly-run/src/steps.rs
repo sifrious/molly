@@ -479,10 +479,13 @@ pub fn delta(step: &Step<'_>, entries: &[Value], code: &str, attempt: usize) -> 
     {
         return failed("baseline_changed: the baseline made again from the review cache is not the one this run recorded".to_owned());
     }
-    let edits = match crate::reply::edits_within(
+    // The base of the exact edits: the trusted copy, where a file that is not there has no bytes.
+    let at_base = |path: &str| std::fs::read(trusted.join(path)).ok();
+    let edits = match crate::reply::edits_on(
         &plan.inputs.task,
         code,
         plan.inputs.workflow.max_file_bytes(),
+        &at_base,
     ) {
         Ok(edits) => edits,
         Err(blockers) => {

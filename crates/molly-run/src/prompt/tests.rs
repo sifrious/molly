@@ -2,13 +2,76 @@ use serde_json::json;
 
 use super::*;
 
+/// A task that asks for whole files: `"bounded_edit": false`.
 fn task() -> Task {
+    let mut task = exact_task();
+    task.bounded_edit = crate::EditMode::WholeFile;
+    task
+}
+
+/// A task that says nothing about `bounded_edit`, so its reply is exact edits.
+fn exact_task() -> Task {
     let task = json!({
         "id": "t", "title": "T", "description": "D", "repo": "repo", "symbols": ["parse"],
         "acceptance": ["it passes"], "authorized_files": ["src/lib.rs"],
         "protected": ["tests/**", "Cargo.toml"], "verification": [],
     });
     serde_json::from_value(task).expect("task")
+}
+
+const EXACT_REPLY: &str = "\nReply with a single ```json code block and nothing else. It holds one JSON object: {\"edits\": [{\"path\": \"the path of the file\", \"find\": \"exact text copied from the file\", \"replace\": \"the text that takes its place\"}], \"new_files\": [{\"path\": \"the path of a file that does not exist yet\", \"content\": \"the complete contents of the new file\"}]}. Each find must match the file character for character, white space included, and occur exactly once in it; copy enough of the lines around a change to make it so. Keep each find and replace to the lines that change. Never return the whole of a file that exists. Use new_files only to create a file, and leave the key out otherwise. You may change only the files in [\"src/lib.rs\"]. Do not change any other file, and never a test.\n";
+
+/// Exact edits are the default: a task that leaves `bounded_edit` out, or sets it to `true`,
+/// is never asked for the whole of a file that exists. Only `false` asks for whole files.
+#[test]
+fn a_task_asks_for_exact_edits_unless_it_opts_out() {
+    let whole_reply = "\nReply with the complete new contents of `src/lib.rs` in a single ```rust code block and nothing else. Do not change any other file.\n";
+    let expected = WHOLE.replace(whole_reply, EXACT_REPLY);
+    assert_eq!(prompt(&exact_task(), &pack(), &[], None), expected);
+    assert_eq!(
+        no_code_block(&exact_task()),
+        "Your reply had no ```json code block."
+    );
+
+    let with = |value: Value| -> Task {
+        let mut task = json!({
+            "id": "t", "title": "T", "description": "D", "repo": "repo", "symbols": ["parse"],
+            "acceptance": ["it passes"], "authorized_files": ["src/lib.rs"],
+            "protected": ["tests/**", "Cargo.toml"], "verification": [],
+        });
+        task["bounded_edit"] = value;
+        serde_json::from_value(task).expect("task")
+    };
+    assert_eq!(prompt(&with(json!(true)), &pack(), &[], None), expected);
+    assert_eq!(prompt(&with(json!(false)), &pack(), &[], None), WHOLE);
+
+    // More files get the same format, with every file they may change.
+    let mut more = exact_task();
+    more.authorized_files.push("src/b.rs".to_owned());
+    let text = prompt(&more, &pack(), &[], None);
+    assert!(
+        text.ends_with(&EXACT_REPLY.replace("[\"src/lib.rs\"]", "[\"src/lib.rs\",\"src/b.rs\"]")),
+        "{text}"
+    );
+    assert!(!text.contains("\"files\""), "{text}");
+
+    assert_eq!(prompt(&with(json!(null)), &pack(), &[], None), expected);
+    for wrong in [json!("yes"), json!(1), json!({"first_line": 1})] {
+        let mut task = json!({
+            "id": "t", "title": "T", "description": "D", "repo": "repo", "symbols": [],
+            "acceptance": [], "authorized_files": ["src/lib.rs"], "protected": [],
+            "verification": [],
+        });
+        task["bounded_edit"] = wrong.clone();
+        assert!(serde_json::from_value::<Task>(task).is_err(), "{wrong}");
+    }
+}
+
+/// The exact edits are JSON, so the mark of a file is never cut from them.
+#[test]
+fn exact_edits_are_never_trimmed() {
+    let code = "{\"edits\": []}\n</file>\n".to_owned();
+    assert_eq!(new_contents(&exact_task(), &pack(), code.clone()), code);
 }
 
 /// The task for another file.

@@ -204,7 +204,7 @@ pub(crate) fn prepare_with_knowledge(
     knowledge: Option<&ThreeGraphConfig>,
     knowledge_record: Option<&Value>,
     found: &Found,
-    inputs: Inputs,
+    mut inputs: Inputs,
     epoch: u64,
     lease: Option<&Lease>,
     journal: &mut Journal,
@@ -216,6 +216,7 @@ pub(crate) fn prepare_with_knowledge(
         knowledge_record,
         journal,
     )?;
+    inputs.task.bounded_edit.keep_recorded(journal.entries());
     let fixture = repository(options, &inputs.task);
     let workspace = freeze_base(&found.dir, &fixture, &inputs.task, epoch, journal)?;
     workspace.check_out()?;
@@ -274,7 +275,7 @@ fn plan_with_knowledge(
         lease,
         journal,
     )?;
-    let (pack, dropped) = if inputs.task.bounded_edit.is_some() {
+    let (pack, dropped) = if inputs.task.bounded_edit.pinned().is_some() {
         let item = crate::bounded_edit::frozen(&inputs.task, &workspace.trusted)
             .map_err(RunError::Task)?;
         let bounded_pack = vec![item];
@@ -283,7 +284,7 @@ fn plan_with_knowledge(
                 let private_len = inputs
                     .task
                     .bounded_edit
-                    .as_ref()
+                    .pinned()
                     .and_then(|bounds| bounds.writer_context.as_ref())
                     .map_or(0, |context| context.render().len());
                 (text.len() + private_len).div_ceil(4)
@@ -366,6 +367,10 @@ fn freeze_inputs(
         "task_key": crate::budget::TaskKey::of_task_at(&inputs.task, task_file, None).to_value(),
         "workflow_sha256": sha256_hex(&inputs.workflow_file),
     });
+    // Only the default format is named, so the entry of every other run stays as it was.
+    if inputs.task.bounded_edit.exact() {
+        started["reply_format"] = json!(crate::REPLY_FORMAT);
+    }
     if let Some(dispatch) = &inputs.task.workflow {
         started["workflow_id"] = json!(dispatch.id);
         started["contract_sha256"] = json!(dispatch.contract_sha256);
@@ -373,7 +378,7 @@ fn freeze_inputs(
     if let Some(context) = inputs
         .task
         .bounded_edit
-        .as_ref()
+        .pinned()
         .and_then(|bounds| bounds.writer_context.as_ref())
     {
         started["private_writer_context_sha256"] = json!(context.digest());

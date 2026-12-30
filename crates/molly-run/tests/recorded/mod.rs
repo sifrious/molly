@@ -83,10 +83,14 @@ pub fn plan(run: &str, epoch: u64) -> Plan {
         content: std::fs::read_to_string(fixtures().join("m1/calc").join(path)).expect("file"),
     };
     let entries = journal(run);
+    // These runs were recorded before exact edits were the default, and go on as a process
+    // that takes one over does: in the reply format of their `started` entry.
+    let mut inputs = inputs("", "");
+    inputs.task.bounded_edit.keep_recorded(&entries);
     Plan {
         run_id: run.to_owned(),
         epoch,
-        inputs: inputs("", ""),
+        inputs,
         base: view::base(&entries).expect("base").0.to_owned(),
         pack: vec![
             item(

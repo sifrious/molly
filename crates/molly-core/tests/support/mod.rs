@@ -21,10 +21,12 @@ use std::time::{Duration, Instant};
 
 use serde_json::{Value, json};
 
-pub const FIXED: &str = "```rust\n/// Returns the sum of `a` and `b`.\npub fn add(a: i64, b: i64) -> i64 {\n    a + b\n}\n\n/// Returns `a` minus `b`.\npub fn sub(a: i64, b: i64) -> i64 {\n    a - b\n}\n```\n";
-/// `FIXED` as the files envelope a task with two or more authorized files must reply with.
-pub const FIXED_FILES: &str = "```json\n{\"summary\": \"Subtract in sub.\", \"files\": [{\"path\": \"src/lib.rs\", \"content\": \"/// Returns the sum of `a` and `b`.\\npub fn add(a: i64, b: i64) -> i64 {\\n    a + b\\n}\\n\\n/// Returns `a` minus `b`.\\npub fn sub(a: i64, b: i64) -> i64 {\\n    a - b\\n}\\n\"}]}\n```\n";
-pub const WRONG: &str = "```rust\n/// Returns the sum of `a` and `b`.\npub fn add(a: i64, b: i64) -> i64 {\n    a * b\n}\n\n/// Returns `a` minus `b`.\npub fn sub(a: i64, b: i64) -> i64 {\n    a - b\n}\n```\n";
+/// The fix of the fixture task as the exact edit that a task asks for by default: `add` adds.
+pub const FIXED: &str = "```json\n{\"edits\": [{\"path\": \"src/lib.rs\", \"find\": \"pub fn add(a: i64, b: i64) -> i64 {\\n    a - b\", \"replace\": \"pub fn add(a: i64, b: i64) -> i64 {\\n    a + b\"}]}\n```\n";
+/// `FIXED` for a task with two or more authorized files: exact edits are the same reply.
+pub const FIXED_FILES: &str = FIXED;
+/// An exact edit that applies and is wrong: `add` multiplies.
+pub const WRONG: &str = "```json\n{\"edits\": [{\"path\": \"src/lib.rs\", \"find\": \"pub fn add(a: i64, b: i64) -> i64 {\\n    a - b\", \"replace\": \"pub fn add(a: i64, b: i64) -> i64 {\\n    a * b\"}]}\n```\n";
 
 #[derive(Clone)]
 pub enum Reply {

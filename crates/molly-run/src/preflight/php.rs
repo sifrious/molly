@@ -458,7 +458,7 @@ pub(crate) fn private_offline_proof(
     use molly_verify::sha256_hex;
     let Some(context) = task
         .bounded_edit
-        .as_ref()
+        .pinned()
         .and_then(|edit| edit.writer_context.as_ref())
     else {
         return false;

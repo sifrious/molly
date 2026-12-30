@@ -116,8 +116,15 @@ fn task(root: &Path) -> (PathBuf, PathBuf) {
     task_of(root, &["src/lib.rs", "src/two.rs"])
 }
 
-/// A task that may change `authorized` in `root`, and the workflow without the warm-up.
+/// A task that may change `authorized` in `root` and asks for whole files
+/// (`"bounded_edit": false`), and the workflow without the warm-up.
 fn task_of(root: &Path, authorized: &[&str]) -> (PathBuf, PathBuf) {
+    task_with(root, authorized, Some(false))
+}
+
+/// A task that may change `authorized` in `root`, with this `bounded_edit` when there is one,
+/// and the workflow without the warm-up.
+fn task_with(root: &Path, authorized: &[&str], bounded_edit: Option<bool>) -> (PathBuf, PathBuf) {
     let repo = root.join("repo");
     for (path, text) in [
         (
@@ -139,22 +146,21 @@ fn task_of(root: &Path, authorized: &[&str]) -> (PathBuf, PathBuf) {
         std::fs::write(file, text).expect("write");
     }
     let task = root.join("task.json");
-    std::fs::write(
-        &task,
-        json!({
-            "id": "multi-file",
-            "title": "Fix add and two",
-            "description": "add returns the sum, and two returns 2.",
-            "repo": "repo",
-            "symbols": ["add", "two"],
-            "acceptance": ["cargo test passes"],
-            "authorized_files": authorized,
-            "protected": ["tests/**", "Cargo.toml"],
-            "verification": [{"cmd": ["cargo", "test", "--offline"], "timeout_s": 180}]
-        })
-        .to_string(),
-    )
-    .expect("task");
+    let mut body = json!({
+        "id": "multi-file",
+        "title": "Fix add and two",
+        "description": "add returns the sum, and two returns 2.",
+        "repo": "repo",
+        "symbols": ["add", "two"],
+        "acceptance": ["cargo test passes"],
+        "authorized_files": authorized,
+        "protected": ["tests/**", "Cargo.toml"],
+        "verification": [{"cmd": ["cargo", "test", "--offline"], "timeout_s": 180}]
+    });
+    if let Some(bounded_edit) = bounded_edit {
+        body["bounded_edit"] = json!(bounded_edit);
+    }
+    std::fs::write(&task, body.to_string()).expect("task");
     let text = std::fs::read_to_string(fixture().join("workflow.yaml")).expect("workflow");
     assert!(text.contains("warmup: true"));
     let workflow = root.join("workflow.yaml");
@@ -368,10 +374,226 @@ fn a_run_of_one_file_keeps_its_journal() {
     assert_eq!(results.len(), 1, "{results:?}");
     let keys: Vec<&String> = results[0].as_object().expect("object").keys().collect();
     assert_eq!(keys, ["diff", "verdict"]);
+    // A run that asks for whole files names no reply format, as before exact edits.
+    let started = &journal(&options.state_root)[0..4]
+        .iter()
+        .find(|entry| entry["phase"] == "started")
+        .cloned()
+        .expect("started");
+    assert!(started.get("reply_format").is_none(), "{started}");
     assert!(
         results[0]["diff"]
             .as_str()
             .expect("diff")
             .contains("+    a + b\n")
     );
+}
+
+/// The options of a run of `task` with a model at `url`.
+fn options(root: &Path, task: PathBuf, workflow: PathBuf, url: String, log: &Path) -> Options {
+    Options {
+        consent: None,
+        task,
+        workflow,
+        evidence_root: root.join("evidence"),
+        verifier: verifier(root, log),
+        ollama_url: url,
+        state_root: root.join("state"),
+        run_id: Some("multi-1".to_owned()),
+        lease_ttl_ms: 60_000,
+        tracker: None,
+    }
+}
+
+/// A reply with exact edits in a code block.
+fn edits(edits: &[(&str, &str, &str)], new_files: &[(&str, &str)]) -> String {
+    let edits: Vec<Value> = edits
+        .iter()
+        .map(|(path, find, replace)| json!({"path": path, "find": find, "replace": replace}))
+        .collect();
+    let mut body = json!({"edits": edits});
+    if !new_files.is_empty() {
+        body["new_files"] = new_files
+            .iter()
+            .map(|(path, content)| json!({"path": path, "content": content}))
+            .collect();
+    }
+    format!("Here:\n```json\n{body}\n```\n")
+}
+
+fn verify_results(state: &Path) -> Vec<Value> {
+    journal(state)
+        .into_iter()
+        .filter(|entry| entry["phase"] == "result" && entry["command"] == "verify")
+        .map(|entry| entry["result"].clone())
+        .collect()
+}
+
+/// A task that says nothing about `bounded_edit` gets exact edits, for one file or more. The
+/// runner applies them to the base: a missing anchor, an ambiguous anchor and whole contents for
+/// a file that exists are refused unwritten and come back to the model, and the reply that fits
+/// changes two files and creates a third in one candidate.
+#[test]
+fn a_run_applies_exact_edits_by_default_and_refuses_what_does_not_fit() {
+    let root = TempDir::new("exact");
+    let (task, workflow) = task_with(&root.0, &["src/lib.rs", "src/two.rs", "src/three.rs"], None);
+    let lib = "pub fn add(a: i32, b: i32) -> i32 {\n    a + b\n}\n";
+    let two = "pub fn two() -> i32 {\n    2\n}\n";
+    let three = "pub fn three() -> i32 {\n    3\n}\n";
+    let first = edits(
+        &[("src/lib.rs", "a * b", "a + b"), ("src/three.rs", "x", "y")],
+        &[("src/two.rs", two)],
+    );
+    let second = edits(
+        &[("src/lib.rs", "i32", "i64"), ("src/two.rs", "3", "3")],
+        &[],
+    );
+    let third = edits(
+        &[
+            ("src/two.rs", "    3\n", "    2\n"),
+            ("src/lib.rs", "a - b", "a + b"),
+        ],
+        &[("src/three.rs", three)],
+    );
+    let (url, prompts) = model(vec![first, second, third]);
+    let log = root.0.join("verified");
+    let options = options(&root.0, task, workflow, url, &log);
+
+    let summary = run(&options).expect("run");
+    assert_eq!(summary.verdict, "PASS");
+
+    // The verifier saw the third reply only: two changed lines and one new file.
+    let mut verified: Vec<_> = std::fs::read_dir(&log)
+        .expect("log")
+        .map(|entry| entry.expect("entry").path())
+        .collect();
+    verified.sort();
+    assert_eq!(verified.len(), 1, "{verified:?}");
+    let diff = std::fs::read_to_string(&verified[0]).expect("diff");
+    for line in [
+        "+++ b/src/lib.rs\n",
+        "-    a - b\n+    a + b\n",
+        "+++ b/src/two.rs\n",
+        "-    3\n+    2\n",
+        "+++ b/src/three.rs\n",
+        "+pub fn three() -> i32 {\n",
+    ] {
+        assert!(diff.contains(line), "{line:?} in {diff}");
+    }
+
+    let first_prompt = prompts.recv().expect("first prompt");
+    assert!(
+        first_prompt.contains("It holds one JSON object: {\"edits\": [{\"path\""),
+        "{first_prompt}"
+    );
+    assert!(
+        first_prompt.contains("Never return the whole of a file that exists."),
+        "{first_prompt}"
+    );
+    assert!(
+        first_prompt.contains(
+            "You may change only the files in [\"src/lib.rs\",\"src/two.rs\",\"src/three.rs\"]."
+        ),
+        "{first_prompt}"
+    );
+    assert!(
+        !first_prompt.contains("complete new contents"),
+        "{first_prompt}"
+    );
+    let repair = prompts.recv().expect("repair prompt");
+    assert!(
+        repair.contains("edit_anchor_missing: src/lib.rs (edit 1)"),
+        "{repair}"
+    );
+
+    let results = verify_results(&options.state_root);
+    assert_eq!(results.len(), 3, "{results:?}");
+    assert_eq!(
+        results[0]["verdict"],
+        json!({
+            "outcome": "FAIL",
+            "blockers": [
+                "candidate_refused",
+                "edit_anchor_missing: src/lib.rs (edit 1); find must be copied exactly from the file",
+                "edit_target_missing: src/three.rs does not exist; give its contents in new_files",
+                "full_file_replacement: src/two.rs exists; change it with edits"
+            ],
+            "refused_by": "molly-run"
+        })
+    );
+    assert_eq!(
+        results[1]["verdict"]["blockers"],
+        json!([
+            "candidate_refused",
+            "edit_anchor_ambiguous: src/lib.rs (edit 1); find occurs more than once, so copy more of the lines around it",
+            "edit_no_change: src/two.rs (edit 2)"
+        ])
+    );
+    assert_eq!(results[0]["diff"], "");
+    assert_eq!(results[1]["diff"], "");
+    // The journal names the whole of each file that the edits made, in the order of the reply.
+    let record = |path: &str, content: &str| json!({"path": path, "sha256": sha256_hex(content.as_bytes()), "bytes": content.len()});
+    assert_eq!(results[2]["verdict"]["outcome"], "PASS");
+    assert_eq!(results[2]["diff"], diff);
+    assert_eq!(
+        results[2]["files"],
+        json!([
+            record("src/two.rs", two),
+            record("src/lib.rs", lib),
+            record("src/three.rs", three)
+        ])
+    );
+
+    // The run says which reply format its prompts and replies have.
+    let started = journal(&options.state_root)
+        .into_iter()
+        .find(|entry| entry["phase"] == "started")
+        .expect("started");
+    assert_eq!(started["reply_format"], "molly.edits.v1");
+}
+
+/// Exact edits cannot reach past the task: an edit to a protected test and whole files in the
+/// envelope of a task that opted out are both refused, and a run of one file passes with one
+/// edit and the journal it always wrote.
+#[test]
+fn exact_edits_keep_the_scope_of_the_task_and_a_run_of_one_file_keeps_its_journal() {
+    let root = TempDir::new("exact-one");
+    let (task, workflow) = task_with(&root.0, &["src/lib.rs"], Some(true));
+    let protected = edits(
+        &[
+            ("src/lib.rs", "a - b", "a + b"),
+            ("tests/arith.rs", "5", "-1"),
+        ],
+        &[],
+    );
+    let envelope = reply(&[(
+        "src/lib.rs",
+        "pub fn add(a: i32, b: i32) -> i32 {\n    a + b\n}\n",
+    )]);
+    let fixed = edits(&[("src/lib.rs", "a - b", "a + b")], &[]);
+    let (url, _prompts) = model(vec![protected, envelope, fixed]);
+    let log = root.0.join("verified");
+    let options = options(&root.0, task, workflow, url, &log);
+
+    let summary = run(&options).expect("run");
+    assert_eq!(summary.verdict, "PASS");
+    assert_eq!(std::fs::read_dir(&log).expect("log").count(), 1);
+
+    let results = verify_results(&options.state_root);
+    assert_eq!(results.len(), 3, "{results:?}");
+    assert_eq!(
+        results[0]["verdict"]["blockers"],
+        json!(["candidate_refused", "protected_path: tests/arith.rs"])
+    );
+    let whole = results[1]["verdict"]["blockers"][1]
+        .as_str()
+        .expect("blocker");
+    assert!(
+        whole.starts_with("reply_not_edits: unknown field `files`"),
+        "{whole}"
+    );
+    let diff = results[2]["diff"].as_str().expect("diff");
+    assert!(diff.contains("-    a - b\n+    a + b\n"), "{diff}");
+    let keys: Vec<&String> = results[2].as_object().expect("object").keys().collect();
+    assert_eq!(keys, ["diff", "verdict"]);
 }

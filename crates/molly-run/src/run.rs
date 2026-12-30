@@ -19,7 +19,7 @@ use crate::knowledge::{self, StoreResolution, ThreeGraphConfig};
 use crate::next::{Action, Conclusion, next_with};
 use crate::plan::Plan;
 use crate::replay::{replay, summary_from};
-use crate::reply::{FileEdit, edits_within, wants_files};
+use crate::reply::{FileEdit, edits_on, wants_files};
 use crate::steps;
 use crate::wiring::Wiring;
 use crate::workflow::{Profile, Workflow};
@@ -397,7 +397,7 @@ fn run_with(
                     .inputs
                     .task
                     .bounded_edit
-                    .as_ref()
+                    .pinned()
                     .filter(|_| !routed)
                     .map(crate::BoundedEdit::output_tokens);
                 let mut request = if routed {
@@ -429,7 +429,7 @@ fn run_with(
                         bounded_tokens,
                     )
                 };
-                if plan.inputs.task.bounded_edit.is_some() && !reply["error"].is_string() {
+                if plan.inputs.task.bounded_edit.pinned().is_some() && !reply["error"].is_string() {
                     let response = reply["response"].as_str().unwrap_or_default();
                     reply["bounded_edit_valid"] = json!(
                         crate::bounded_edit::expand(&plan.inputs.task, &plan.pack, response)
@@ -730,7 +730,8 @@ fn apply(
     max_file_bytes: usize,
     code: &str,
 ) -> Result<Candidate, RunError> {
-    let named = match checked_edits(task, profile, max_file_bytes, code) {
+    let base = |path: &str| workspace.at_base(path).ok().flatten();
+    let named = match checked_edits(task, profile, max_file_bytes, code, &base) {
         Ok(named) => named,
         Err(refused) => {
             return Ok(Candidate {
@@ -765,7 +766,8 @@ pub(crate) struct RefusedReply {
 /// The files of a reply, when every one may be written: each is at most `max_file_bytes`, its
 /// path is in the task's scope, and the stage profile may write it (R7 `Profile::may_write`, the
 /// intersection of its `write_paths` and the authorized files). The loop and an atomic task both
-/// apply a reply through this check, so neither writes what the other refuses.
+/// apply a reply through this check, so neither writes what the other refuses. `base` gives a
+/// file as the base of the run has it, for the exact edits of a reply (`reply::edits_on`).
 ///
 /// # Errors
 ///
@@ -775,8 +777,9 @@ pub(crate) fn checked_edits(
     profile: &Profile,
     max_file_bytes: usize,
     code: &str,
+    base: &dyn Fn(&str) -> Option<Vec<u8>>,
 ) -> Result<Vec<FileEdit>, RefusedReply> {
-    let named = edits_within(task, code, max_file_bytes).map_err(|blockers| RefusedReply {
+    let named = edits_on(task, code, max_file_bytes, base).map_err(|blockers| RefusedReply {
         blockers,
         files: Vec::new(),
     })?;

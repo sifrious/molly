@@ -288,7 +288,7 @@ pub fn apply(
 
 /// How many places `find` starts in `text`, overlapping ones included (`aa` is in `aaa` twice).
 /// Stops counting at two: that is already ambiguous.
-fn occurrences(text: &str, find: &str) -> usize {
+pub(crate) fn occurrences(text: &str, find: &str) -> usize {
     if find.is_empty() {
         return 0;
     }

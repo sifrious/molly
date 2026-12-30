@@ -6,7 +6,7 @@ use std::fmt::Write as _;
 use serde_json::Value;
 
 use crate::pack::unseen_tests;
-use crate::reply::wants_files;
+use crate::reply::{wants_files, wants_json};
 use crate::{PackItem, Task};
 use molly_knowledge::compiler::{
     ProjectedSourceFile, render_evidence_pack_for_prompt, render_evidence_section_header,
@@ -15,8 +15,8 @@ use molly_knowledge::compiler::{
 use molly_knowledge::evidence::{EvidencePack, SCHEMA_V2};
 use molly_verify::sha256_hex;
 
-/// What the prompt calls the repository, and the word behind the three backticks. A task with
-/// more than one authorized file asks for the files envelope, which is JSON.
+/// What the prompt calls the repository, and the word behind the three backticks. Exact edits
+/// and the files envelope are JSON.
 fn language(task: &Task) -> (&'static str, &'static str) {
     let target = &task.authorized_files[0];
     let (project, block) = if target.ends_with(".rs") {
@@ -26,7 +26,7 @@ fn language(task: &Task) -> (&'static str, &'static str) {
     } else {
         ("a repository", "")
     };
-    if wants_files(task) {
+    if wants_json(task) {
         (project, "json")
     } else {
         (project, block)
@@ -85,13 +85,13 @@ pub(crate) fn prompt_with_evidence_and_steps(
     if let Some(excerpt) = crate::bounded_edit::prompt_excerpt(task, pack) {
         let tag = data_tag("excerpt", excerpt);
         let _ = write!(text, "\n<{tag}>\n{excerpt}\n</{tag}>\n");
-    } else if task.bounded_edit.is_none() {
+    } else if task.bounded_edit.pinned().is_none() {
         text.push_str(&files(task, pack, dropped));
     }
 
     if let Some(context) = task
         .bounded_edit
-        .as_ref()
+        .pinned()
         .and_then(|bounds| bounds.writer_context.as_ref())
     {
         text.push_str(&context.render());
@@ -114,11 +114,18 @@ pub(crate) fn prompt_with_evidence_and_steps(
         );
     }
 
-    if task.bounded_edit.is_some() {
+    if task.bounded_edit.pinned().is_some() {
         let path = serde_json::to_string(target).unwrap_or_default();
         let _ = writeln!(
             text,
             "\nReply with one raw JSON object and no Markdown or prose: {{\"schema_version\":\"molly.tier_zero.v1\",\"edits\":[{{\"path\":{path},\"find\":\"exact unique text copied from the excerpt\",\"replace\":\"replacement text\"}}]}}. One edit only. Do not return the full file."
+        );
+    } else if task.bounded_edit.exact() {
+        // JSON, so that a backtick or a line break in a path cannot change what the prompt says.
+        let paths = serde_json::to_string(&task.authorized_files).unwrap_or_default();
+        let _ = write!(
+            text,
+            "\nReply with a single ```json code block and nothing else. It holds one JSON object: {{\"edits\": [{{\"path\": \"the path of the file\", \"find\": \"exact text copied from the file\", \"replace\": \"the text that takes its place\"}}], \"new_files\": [{{\"path\": \"the path of a file that does not exist yet\", \"content\": \"the complete contents of the new file\"}}]}}. Each find must match the file character for character, white space included, and occur exactly once in it; copy enough of the lines around a change to make it so. Keep each find and replace to the lines that change. Never return the whole of a file that exists. Use new_files only to create a file, and leave the key out otherwise. You may change only the files in {paths}. Do not change any other file, and never a test.\n"
         );
     } else if wants_files(task) {
         // JSON, so that a backtick or a line break in a path cannot change what the prompt says.
@@ -250,13 +257,14 @@ pub fn extract_code(reply: &str) -> Option<String> {
     None
 }
 
-/// The new contents of the file that the model was asked for, or the files envelope unchanged.
+/// The new contents of the file that the model was asked for, or the exact edits or the files
+/// envelope unchanged.
 /// The prompt puts an empty line and the closing tag behind each file that it shows, and a model
 /// can copy both to the end of its code. A file that holds `</file>` was shown in another tag, so
 /// it keeps that line.
 pub(crate) fn new_contents(task: &Task, pack: &[PackItem], code: String) -> String {
-    // The files envelope is JSON, and its files are inside it.
-    if wants_files(task) {
+    // Exact edits and the files envelope are JSON, and their files are inside it.
+    if wants_json(task) {
         return code;
     }
     let target = &task.authorized_files[0];

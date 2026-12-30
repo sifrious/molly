@@ -230,13 +230,17 @@ pub(crate) fn bounded_generation_request(num_predict: u16) -> Value {
 }
 
 /// The JSON body of one `/api/generate` request. `keep_alive` is sent only when the
-/// workflow sets it, so Ollama's own default applies otherwise.
+/// workflow sets it, so Ollama's own default applies otherwise. A warm-up asks for one token
+/// and a pinned bounded edit for its own limit. Any other request gets `output_cap` as
+/// `options.num_predict`, which is `MOLLY_OLLAMA_NUM_PREDICT` or 4096
+/// (`molly_provider::ollama::configured_num_predict`), and none when that is `None`.
 fn generate_body(
     model: &str,
     prompt: &str,
     keep_alive: Option<i64>,
     warmup: bool,
     bounded_tokens: Option<u16>,
+    output_cap: Option<u32>,
 ) -> Value {
     let mut body =
         json!({"model": model, "prompt": prompt, "stream": false, "options": {"temperature": 0}});
@@ -247,6 +251,8 @@ fn generate_body(
         body["options"]["num_predict"] = requested["num_predict"].clone();
         body["think"] = requested["think"].clone();
         body["format"] = requested["format"].clone();
+    } else if let Some(cap) = output_cap {
+        body["options"]["num_predict"] = json!(cap);
     }
     if let Some(keep_alive) = keep_alive {
         body["keep_alive"] = json!(keep_alive);
@@ -360,6 +366,7 @@ fn ollama(
             keep_alive,
             warmup,
             bounded_tokens,
+            molly_provider::ollama::configured_num_predict(),
         ))
         .map_err(|error| request_error(model, error))?;
 

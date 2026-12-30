@@ -68,9 +68,37 @@ fn host_as_written(url: &str) -> Option<&str> {
     Some(hostport.split(':').next().unwrap_or(hostport))
 }
 
+/// The variable that sets the most tokens one Ollama answer may have (`options.num_predict`): a
+/// whole number above zero, or `off` to send no limit.
+pub const NUM_PREDICT_VARIABLE: &str = "MOLLY_OLLAMA_NUM_PREDICT";
+
+/// The `options.num_predict` of an Ollama request when [`NUM_PREDICT_VARIABLE`] is not set.
+pub const DEFAULT_NUM_PREDICT: u32 = 4096;
+
+/// The output cap that `value` asks for, as [`NUM_PREDICT_VARIABLE`] holds it. `None` sends no
+/// `num_predict`. A value that is neither a whole number above zero nor `off` gives
+/// [`DEFAULT_NUM_PREDICT`], so a typing error never removes the cap.
+#[must_use]
+pub fn num_predict_from(value: Option<&str>) -> Option<u32> {
+    match value.map(str::trim) {
+        Some(off) if off.eq_ignore_ascii_case("off") => None,
+        Some(number) => match number.parse::<u32>() {
+            Ok(limit) if limit > 0 => Some(limit),
+            _ => Some(DEFAULT_NUM_PREDICT),
+        },
+        None => Some(DEFAULT_NUM_PREDICT),
+    }
+}
+
+/// The output cap of this process: [`num_predict_from`] the value of [`NUM_PREDICT_VARIABLE`].
+#[must_use]
+pub fn configured_num_predict() -> Option<u32> {
+    num_predict_from(std::env::var(NUM_PREDICT_VARIABLE).ok().as_deref())
+}
+
 /// The JSON body of one `/api/generate` request. `keep_alive` is sent only when the workflow
 /// sets it, so Ollama's own default applies otherwise. `system` and `num_predict` are sent
-/// only when asked for, so today's request bytes do not change.
+/// only when given.
 fn generate_body(
     model: &str,
     prompt: &str,
@@ -107,7 +135,8 @@ fn not_installed(model: &str) -> String {
 pub struct Ollama {
     url: String,
     http: Arc<dyn Http>,
-    send_num_predict: bool,
+    /// The most tokens an answer may have, `None` for no limit.
+    num_predict: Option<u32>,
     warm_timeout: Duration,
 }
 
@@ -133,7 +162,7 @@ impl Ollama {
         Ok(Ollama {
             url: url.trim_end_matches('/').to_owned(),
             http,
-            send_num_predict: false,
+            num_predict: configured_num_predict(),
             warm_timeout: Duration::from_secs(DEFAULT_REQUEST_TIMEOUT_S),
         })
     }
@@ -147,12 +176,30 @@ impl Ollama {
         Ollama::new(url, Arc::new(SystemHttp))
     }
 
-    /// Sends `options.num_predict` from the request's `max_output_tokens`. Off by default,
-    /// because the request bytes of today's runs carry no `num_predict`.
+    /// Sends `options.num_predict`: the smaller of the request's `max_output_tokens` and the
+    /// configured cap ([`configured_num_predict`]). On by default. `false` sends no
+    /// `num_predict`, and `true` puts the configured cap back.
     #[must_use]
     pub fn with_output_cap(mut self, on: bool) -> Ollama {
-        self.send_num_predict = on;
+        self.num_predict = if on { configured_num_predict() } else { None };
         self
+    }
+
+    /// Sets the cap itself, in place of the configured one.
+    #[must_use]
+    pub fn with_num_predict(mut self, limit: u32) -> Ollama {
+        self.num_predict = Some(limit);
+        self
+    }
+
+    /// The `num_predict` of one request: the cap, lowered to the request's own limit when
+    /// that is smaller. A request limit of zero means the request sets none.
+    fn output_cap(&self, request: &Request) -> Option<u32> {
+        let cap = self.num_predict?;
+        Some(match request.max_output_tokens {
+            0 => cap,
+            limit => limit.min(cap),
+        })
     }
 
     fn post(&self, body: &Value, timeout: Duration) -> Result<HttpResponse, TransportError> {
@@ -265,7 +312,7 @@ impl Provider for Ollama {
             &request.prompt,
             request.system.as_deref(),
             request.keep_alive,
-            self.send_num_predict.then_some(request.max_output_tokens),
+            self.output_cap(request),
             false,
         );
         let start = Instant::now();
@@ -314,8 +361,11 @@ mod tests {
 
     const MODEL: &str = "nemotron-3.5-super:120b-a12b-nvfp4";
 
+    /// An adapter with the default cap, whatever the variable of this process says.
     fn adapter(http: &Arc<FakeHttp>) -> Ollama {
-        Ollama::new("http://127.0.0.1:11434", http.clone()).expect("loopback")
+        Ollama::new("http://127.0.0.1:11434", http.clone())
+            .expect("loopback")
+            .with_num_predict(DEFAULT_NUM_PREDICT)
     }
 
     #[test]
@@ -372,7 +422,7 @@ mod tests {
         assert_eq!(
             sent[0].body,
             Some(
-                json!({"model": MODEL, "prompt": "the prompt", "stream": false, "options": {"temperature": 0}})
+                json!({"model": MODEL, "prompt": "the prompt", "stream": false, "options": {"temperature": 0, "num_predict": 4096}})
             )
         );
     }
@@ -390,7 +440,7 @@ mod tests {
     }
 
     #[test]
-    fn keep_alive_system_and_the_output_cap_are_sent_only_when_asked_for() {
+    fn keep_alive_and_system_are_sent_when_asked_for_and_a_lower_request_limit_wins() {
         let http = Arc::new(FakeHttp::default());
         http.push(Ok(FakeHttp::json(
             200,
@@ -400,10 +450,7 @@ mod tests {
         asked.keep_alive = Some(-1);
         asked.system = Some("be brief".to_owned());
         asked.max_output_tokens = 64;
-        let reply = adapter(&http)
-            .with_output_cap(true)
-            .ask(&asked)
-            .expect("reply");
+        let reply = adapter(&http).ask(&asked).expect("reply");
         assert!(reply.truncated);
         let body = http.requests()[0].body.clone().expect("body");
         assert_eq!(body["keep_alive"], -1);
@@ -412,6 +459,41 @@ mod tests {
             body["options"],
             json!({"temperature": 0, "num_predict": 64})
         );
+    }
+
+    #[test]
+    fn the_output_cap_is_on_by_default_and_bounds_a_larger_request_limit() {
+        let http = Arc::new(FakeHttp::default());
+        for _ in 0..3 {
+            http.push(Ok(FakeHttp::json(200, &json!({"response": "x"}))));
+        }
+        let mut asked = request(Tier::Local, MODEL, "p");
+        asked.max_output_tokens = 16_384;
+        adapter(&http).ask(&asked).expect("default cap");
+        adapter(&http)
+            .with_num_predict(8192)
+            .ask(&asked)
+            .expect("configured cap");
+        adapter(&http)
+            .with_output_cap(false)
+            .ask(&asked)
+            .expect("no cap");
+        let sent = http.requests();
+        let options = |index: usize| sent[index].body.clone().expect("body")["options"].clone();
+        assert_eq!(options(0), json!({"temperature": 0, "num_predict": 4096}));
+        assert_eq!(options(1), json!({"temperature": 0, "num_predict": 8192}));
+        assert_eq!(options(2), json!({"temperature": 0}));
+    }
+
+    #[test]
+    fn the_variable_sets_the_cap_turns_it_off_or_falls_back_to_the_default() {
+        assert_eq!(num_predict_from(None), Some(4096));
+        assert_eq!(num_predict_from(Some(" 2048 ")), Some(2048));
+        assert_eq!(num_predict_from(Some("off")), None);
+        assert_eq!(num_predict_from(Some("OFF")), None);
+        for mistyped in ["", "0", "-1", "many", "4096.5"] {
+            assert_eq!(num_predict_from(Some(mistyped)), Some(4096), "{mistyped}");
+        }
     }
 
     #[test]

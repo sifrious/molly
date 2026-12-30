@@ -182,7 +182,8 @@ fn options(
     }
 }
 
-const FIXED: &str = "```rust\npub fn add(a: i32, b: i32) -> i32 {\n    a + b\n}\n```\n";
+/// The fix as the exact edit that a task asks for by default.
+const FIXED: &str = "```json\n{\"edits\": [{\"path\": \"src/lib.rs\", \"find\": \"a - b\", \"replace\": \"a + b\"}]}\n```\n";
 
 #[test]
 fn a_workflow_the_loop_cannot_run_is_refused_before_any_request() {
