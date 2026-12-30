@@ -465,3 +465,232 @@ fn prepush_review_hold_is_private_durable_and_cannot_retry_or_release() {
         "E"
     );
 }
+
+#[cfg(unix)]
+#[test]
+fn review_send_back_grants_one_fresh_attempt_and_keeps_the_hold_event() {
+    use std::fs;
+    use std::os::unix::fs::PermissionsExt;
+    use std::path::PathBuf;
+
+    fn rows(db: &Path) -> Vec<Value> {
+        let c =
+            rusqlite::Connection::open_with_flags(db, rusqlite::OpenFlags::SQLITE_OPEN_READ_ONLY)
+                .unwrap();
+        let mut q = c
+            .prepare("SELECT request FROM pipeline_accepted ORDER BY seq")
+            .unwrap();
+        q.query_map([], |row| row.get::<_, String>(0))
+            .unwrap()
+            .map(|row| serde_json::from_str(&row.unwrap()).unwrap())
+            .collect()
+    }
+    fn private(command: &str, root: &Path) -> std::process::Output {
+        Command::new(env!("CARGO_BIN_EXE_molly-core"))
+            .arg(command)
+            .arg(root)
+            .stdin(Stdio::null())
+            .output()
+            .unwrap()
+    }
+    fn good(output: std::process::Output) -> Value {
+        assert!(
+            output.status.success(),
+            "{}",
+            String::from_utf8_lossy(&output.stderr)
+        );
+        serde_json::from_slice(&output.stdout).unwrap()
+    }
+    fn save(path: &Path, event: &Value, schema: &str) {
+        let mut receipt = event.clone();
+        receipt.as_object_mut().unwrap().remove("event");
+        receipt["schema"] = json!(schema);
+        fs::write(path, serde_json::to_vec(&receipt).unwrap()).unwrap();
+        fs::set_permissions(path, fs::Permissions::from_mode(0o600)).unwrap();
+    }
+    struct Cleanup(PathBuf);
+    impl Drop for Cleanup {
+        fn drop(&mut self) {
+            let _ = fs::remove_dir_all(&self.0);
+        }
+    }
+
+    const HOLD: &str = "molly.pipeline-review-hold.v1";
+    const SEND_BACK: &str = "molly.pipeline-review-send-back.v1";
+    let root = Cleanup(molly_verify::scratch_dir("pipeline-review-send-back"));
+    fs::create_dir(&root.0).unwrap();
+    fs::set_permissions(&root.0, fs::Permissions::from_mode(0o700)).unwrap();
+    let db = root.0.join("pipeline.sqlite");
+    let hold_receipt = root.0.join("review-hold.json");
+    let send_back_receipt = root.0.join("review-send-back.json");
+    let notes = "9".repeat(64);
+    let hold = |attempt: u32, sha: &str| {
+        json!({"event":"review_hold","ticket":"A","repo":REPO,"attempt":attempt,"sha":sha,
+        "verifier_sha256":"2".repeat(64),"diff_sha256":"3".repeat(64),"review_sha256":"4".repeat(64)})
+    };
+    let send_back = |attempt: u32, sha: &str, notes: &str| {
+        let mut event = hold(attempt, sha);
+        event["event"] = json!("review_send_back");
+        event["notes_sha256"] = json!(notes);
+        event
+    };
+
+    // The ordinary stdin command refuses the event before it opens a database.
+    let nonexistent = root.0.join("not-created.sqlite");
+    let refused = start(&nonexistent, send_back(1, SHA, &notes), None)
+        .wait_with_output()
+        .unwrap();
+    assert!(!refused.status.success());
+    assert!(String::from_utf8_lossy(&refused.stderr).contains("send-back"));
+    assert!(!nonexistent.exists());
+
+    for task in [
+        enter("A", "src/pkg", &[]),
+        enter("C", "src/pkg/sub.rs", &[]),
+    ] {
+        assert_eq!(run(&db, task, None)["changed"], true);
+    }
+    assert_eq!(
+        run(&db, claim("local"), None)["claim"]["spec"]["ticket"],
+        "A"
+    );
+    assert_eq!(run(&db, built("A", 1, "local", SHA), None)["changed"], true);
+    fs::set_permissions(&db, fs::Permissions::from_mode(0o600)).unwrap();
+
+    // A candidate that is not held cannot be sent back.
+    save(&send_back_receipt, &send_back(1, SHA, &notes), SEND_BACK);
+    let before_hold = rows(&db);
+    assert_eq!(
+        good(private("pipeline-review-send-back", &root.0))["changed"],
+        false
+    );
+    assert_eq!(rows(&db), before_hold);
+
+    save(&hold_receipt, &hold(1, SHA), HOLD);
+    let hold_bytes = fs::read(&hold_receipt).unwrap();
+    assert_eq!(
+        good(private("pipeline-review-hold", &root.0))["changed"],
+        true
+    );
+    let held = rows(&db);
+    assert_eq!(held.last().unwrap()["event"], hold(1, SHA));
+
+    // Every field has to match the held candidate exactly.
+    for (key, wrong) in [
+        ("sha", json!(OTHER)),
+        ("attempt", json!(2)),
+        ("repo", json!("other/project")),
+        ("ticket", json!("C")),
+        ("verifier_sha256", json!("a".repeat(64))),
+        ("diff_sha256", json!("a".repeat(64))),
+        ("review_sha256", json!("a".repeat(64))),
+    ] {
+        let mut stale = send_back(1, SHA, &notes);
+        stale[key] = wrong;
+        save(&send_back_receipt, &stale, SEND_BACK);
+        assert_eq!(
+            good(private("pipeline-review-send-back", &root.0))["changed"],
+            false,
+            "{key}"
+        );
+        assert_eq!(rows(&db), held);
+    }
+    let mut malformed = send_back(1, SHA, &notes);
+    malformed["notes_sha256"] = json!("not-a-digest");
+    save(&send_back_receipt, &malformed, SEND_BACK);
+    assert!(
+        !private("pipeline-review-send-back", &root.0)
+            .status
+            .success()
+    );
+    save(&send_back_receipt, &send_back(1, SHA, &notes), HOLD);
+    assert!(
+        !private("pipeline-review-send-back", &root.0)
+            .status
+            .success()
+    );
+    save(&send_back_receipt, &send_back(1, SHA, &notes), SEND_BACK);
+    fs::set_permissions(&send_back_receipt, fs::Permissions::from_mode(0o644)).unwrap();
+    assert!(
+        !private("pipeline-review-send-back", &root.0)
+            .status
+            .success()
+    );
+    assert_eq!(rows(&db), held);
+
+    save(&send_back_receipt, &send_back(1, SHA, &notes), SEND_BACK);
+    assert_eq!(
+        good(private("pipeline-review-send-back", &root.0))["changed"],
+        true
+    );
+    let sent = rows(&db);
+    assert_eq!(sent.len(), held.len() + 1);
+    assert_eq!(&sent[..held.len()], held.as_slice());
+    assert_eq!(sent[held.len() - 1]["event"], hold(1, SHA));
+    assert_eq!(sent.last().unwrap()["event"], send_back(1, SHA, &notes));
+    assert_eq!(fs::read(&hold_receipt).unwrap(), hold_bytes);
+
+    // The same receipt and the same hold receipt change nothing a second time.
+    assert_eq!(
+        good(private("pipeline-review-send-back", &root.0))["changed"],
+        false
+    );
+    assert_eq!(
+        good(private("pipeline-review-hold", &root.0))["changed"],
+        false
+    );
+    assert_eq!(rows(&db), sent);
+
+    // The fresh attempt keeps the write reservation and carries the notes digest.
+    let fresh = run(&db, claim("local"), None);
+    assert_eq!(fresh["claim"]["spec"]["ticket"], "A");
+    assert_eq!(fresh["claim"]["attempt"], 2);
+    assert_eq!(fresh["claim"]["retry_evidence"], notes);
+    assert_eq!(run(&db, claim("other"), None)["claim"], Value::Null);
+    assert_eq!(
+        run(&db, built("A", 2, "local", OTHER), None)["changed"],
+        true
+    );
+
+    // A second hold cannot be released with the notes digest that was already used.
+    save(&hold_receipt, &hold(2, OTHER), HOLD);
+    assert_eq!(
+        good(private("pipeline-review-hold", &root.0))["changed"],
+        true
+    );
+    save(&send_back_receipt, &send_back(2, OTHER, &notes), SEND_BACK);
+    assert_eq!(
+        good(private("pipeline-review-send-back", &root.0))["changed"],
+        false
+    );
+    save(
+        &send_back_receipt,
+        &send_back(2, OTHER, &"8".repeat(64)),
+        SEND_BACK,
+    );
+    assert_eq!(
+        good(private("pipeline-review-send-back", &root.0))["changed"],
+        true
+    );
+    assert_eq!(run(&db, claim("local"), None)["claim"]["attempt"], 3);
+    assert_eq!(run(&db, built("A", 3, "local", SHA), None)["changed"], true);
+
+    // The third attempt is the last one. A held third candidate stays held.
+    save(&hold_receipt, &hold(3, SHA), HOLD);
+    assert_eq!(
+        good(private("pipeline-review-hold", &root.0))["changed"],
+        true
+    );
+    let last = rows(&db);
+    save(
+        &send_back_receipt,
+        &send_back(3, SHA, &"7".repeat(64)),
+        SEND_BACK,
+    );
+    assert_eq!(
+        good(private("pipeline-review-send-back", &root.0))["changed"],
+        false
+    );
+    assert_eq!(rows(&db), last);
+    assert_eq!(run(&db, claim("local"), None)["claim"], Value::Null);
+}

@@ -203,6 +203,39 @@ def triage_receipt(path):
     return receipt, digest
 
 
+SEND_BACK = "molly.pipeline-review-send-back.v1"
+HELD = ("ticket", "repo", "attempt", "sha", "verifier_sha256", "diff_sha256", "review_sha256")
+LOCKED = ("protected", "required_tests", "verification", "authorized_files", "revision")
+
+
+def send_back_notes(path):
+    """Reviewer notes for a held candidate, or None when the file is another kind of receipt."""
+    require(not path.is_symlink() and path.is_file() and path.stat().st_size <= 8192,
+            "packet_invalid", "retry receipt must be a regular local file of at most 8 KiB")
+    with path.open("rb") as handle:
+        data = handle.read(8193)
+    try:
+        receipt = json.loads(data)
+    except ValueError:
+        return None
+    if not isinstance(receipt, dict) or receipt.get("schema") != SEND_BACK:
+        return None
+    keys = [key for key in ("notes", "corrective_requirement") if key in receipt]
+    require(len(data) <= 8192 and path.name == hashlib.sha256(data).hexdigest() + ".json"
+            and len(keys) == 1 and set(receipt) == {"schema", *HELD, keys[0]},
+            "packet_invalid", "review send-back notes digest or fields are invalid")
+    notes = receipt[keys[0]]
+    require(isinstance(notes, str) and 1 <= len(notes.strip()) <= 4000
+            and all(ch.isprintable() or ch == "\n" for ch in notes)
+            and isinstance(receipt["ticket"], str) and NAME.fullmatch(receipt["ticket"])
+            and isinstance(receipt["repo"], str)
+            and type(receipt["attempt"]) is int and 1 <= receipt["attempt"] < 3
+            and isinstance(receipt["sha"], str) and SHA.fullmatch(receipt["sha"])
+            and all(isinstance(receipt[key], str) and DIGEST.fullmatch(receipt[key]) for key in HELD[4:]),
+            "packet_invalid", "review send-back notes do not name one held candidate with bounded text")
+    return receipt, notes
+
+
 def retry_packet(path, leased, original, repo, root):
     digest = leased.get("retry_evidence")
     require(digest is None or isinstance(digest, str) and DIGEST.fullmatch(digest),
@@ -210,7 +243,14 @@ def retry_packet(path, leased, original, repo, root):
     if digest is None:
         return original
     require(path is not None, "packet_invalid", "retry needs its private triage receipt directory")
-    receipt, _ = triage_receipt(path / (digest + ".json"))
+    sent_back = send_back_notes(path / (digest + ".json"))
+    if sent_back is None:
+        receipt, _ = triage_receipt(path / (digest + ".json"))
+        guidance = f"Local triage for previous attempt ({digest}): {receipt['remedy']}"
+    else:
+        receipt, notes = sent_back
+        guidance = (f"Reviewer notes for held attempt {receipt['attempt']} at {receipt['sha']} "
+                    f"({digest}): {notes}")
     spec = leased["spec"]
     require(receipt["ticket"] == spec["ticket"] and receipt["repo"] == spec["repo"]
             and receipt["attempt"] == leased["attempt"] - 1,
@@ -219,9 +259,10 @@ def retry_packet(path, leased, original, repo, root):
     if not source.is_symlink():
         source.symlink_to(repo, target_is_directory=True)
     require(source.resolve(strict=True) == repo, "packet_invalid", "retry repository does not match pinned root")
-    retry = json.loads(original.read_bytes())
-    retry["repo"] = source.name
-    retry["description"] += f"\n\nLocal triage for previous attempt ({digest}): {receipt['remedy']}"
+    pinned = json.loads(original.read_bytes())
+    retry = dict(pinned, repo=source.name, description=pinned["description"] + "\n\n" + guidance)
+    require(all(retry.get(key) == pinned.get(key) for key in LOCKED),
+            "packet_invalid", "retry task must keep the pinned tests, scope and revision")
     encoded = json.dumps(retry).encode()
     derived = root / "retry-task.json"
     if not derived.exists():
@@ -277,6 +318,10 @@ def submit_triage(args, accepted):
         if path.name in accepted:
             continue
         try:
+            if send_back_notes(path) is not None:
+                # Only `molly-core pipeline-review-send-back` can submit this receipt.
+                accepted.add(path.name)
+                continue
             receipt, digest = triage_receipt(path)
         except (Refusal, OSError, ValueError, KeyError, TypeError):
             accepted.add(path.name)

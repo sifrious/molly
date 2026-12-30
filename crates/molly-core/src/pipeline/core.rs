@@ -122,6 +122,16 @@ enum Event {
         diff_sha256: String,
         review_sha256: String,
     },
+    ReviewSendBack {
+        ticket: String,
+        repo: String,
+        attempt: u32,
+        sha: String,
+        verifier_sha256: String,
+        diff_sha256: String,
+        review_sha256: String,
+        notes_sha256: String,
+    },
     Pushed {
         ticket: String,
         attempt: u32,
@@ -231,6 +241,26 @@ impl Request {
             next_worker: None,
         }
     }
+
+    pub(super) fn is_private_review_send_back(&self) -> bool {
+        matches!(self.event, Event::ReviewSendBack { .. })
+    }
+
+    pub(super) fn private_review_send_back(receipt: ReviewSendBackReceipt) -> Self {
+        Self {
+            event: Event::ReviewSendBack {
+                ticket: receipt.ticket,
+                repo: receipt.repo,
+                attempt: receipt.attempt,
+                sha: receipt.sha,
+                verifier_sha256: receipt.verifier_sha256,
+                diff_sha256: receipt.diff_sha256,
+                review_sha256: receipt.review_sha256,
+                notes_sha256: receipt.notes_sha256,
+            },
+            next_worker: None,
+        }
+    }
 }
 
 #[derive(Deserialize)]
@@ -244,6 +274,20 @@ pub(super) struct ReviewHoldReceipt {
     verifier_sha256: String,
     diff_sha256: String,
     review_sha256: String,
+}
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+pub(super) struct ReviewSendBackReceipt {
+    pub(super) schema: String,
+    ticket: String,
+    repo: String,
+    attempt: u32,
+    sha: String,
+    verifier_sha256: String,
+    diff_sha256: String,
+    review_sha256: String,
+    notes_sha256: String,
 }
 
 #[derive(Debug, Serialize)]
@@ -610,6 +654,44 @@ fn transition(tasks: &mut Vec<Ticket>, event: &Event) -> Result<bool> {
             };
             Ok(true)
         }
+        Event::ReviewSendBack {
+            ticket,
+            repo,
+            attempt,
+            sha,
+            verifier_sha256,
+            diff_sha256,
+            review_sha256,
+            notes_sha256,
+        } => {
+            validate_build(repo, sha)?;
+            validate_digest(verifier_sha256)?;
+            validate_digest(diff_sha256)?;
+            validate_digest(review_sha256)?;
+            validate_digest(notes_sha256)?;
+            let Some(task) = tasks.iter_mut().find(|t| t.spec.ticket == *ticket) else {
+                return Ok(false);
+            };
+            let held = Stage::ReviewHeld {
+                sha: sha.clone(),
+                verifier_sha256: verifier_sha256.clone(),
+                diff_sha256: diff_sha256.clone(),
+                review_sha256: review_sha256.clone(),
+            };
+            // The notes digest is spent once per ticket, so a replayed receipt
+            // cannot send a later held candidate back.
+            if task.stage != held
+                || task.attempt != *attempt
+                || task.spec.repo != *repo
+                || task.attempt >= MAX_ATTEMPTS
+                || !task.used_triage.insert(notes_sha256.clone())
+            {
+                return Ok(false);
+            }
+            task.retry_evidence = Some(notes_sha256.clone());
+            task.stage = Stage::ReworkReady;
+            Ok(true)
+        }
         Event::Pushed {
             ticket,
             attempt,
@@ -832,8 +914,10 @@ fn transition(tasks: &mut Vec<Ticket>, event: &Event) -> Result<bool> {
 
 /// Pure transition: state is an owned value, and no outside state is modified.
 pub(super) fn step(mut tasks: Vec<Ticket>, request: &Request) -> Result<(Vec<Ticket>, Outcome)> {
-    if request.is_private_review_hold() && request.next_worker.is_some() {
-        return Err("private review hold cannot delegate work".into());
+    if (request.is_private_review_hold() || request.is_private_review_send_back())
+        && request.next_worker.is_some()
+    {
+        return Err("private review receipts cannot delegate work".into());
     }
     let (changed, claimed) = match &request.event {
         Event::Claim { worker } => {
