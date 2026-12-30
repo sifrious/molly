@@ -13,9 +13,13 @@
 #   cargo build --locked -p molly-core
 #   MOLLY_CORE="$PWD/target/debug/molly-core" scripts/acceptance/fresh-consumer.sh
 #
-# <work directory>/evidence holds results.tsv, versions.txt, the Bloom contracts and the bridge
-# answers, with local paths replaced. <work directory>/logs holds the full command output, which
-# names local paths and is not for committing. The exit code is 1 when a check is FAIL or BLOCKED.
+# <work directory>/evidence holds consumers.log, results.tsv, versions.txt, the Bloom contracts and
+# the bridge answers, with local paths replaced. consumers.log is the transcript acceptance check
+# M10.2 names: the run ID, commit, command, versions, start and end times, exit code, outcome and
+# result counts, then results.tsv and the output of every step in the order it ran. The script
+# writes it on every exit after the work directory exists, including a run that stops early.
+# <work directory>/logs holds the full command output, which names local paths and is not for
+# committing. The exit code is 1 when a check is FAIL or BLOCKED.
 set -uo pipefail
 
 if [[ $# -gt 1 ]]; then
@@ -34,6 +38,9 @@ if [[ -n $core ]]; then
     core=$(cd "$(dirname "$core")" && pwd -P)/$(basename "$core")
 fi
 
+invocation="scripts/acceptance/fresh-consumer.sh${1:+ <work>}"
+[[ -z $core ]] || invocation="MOLLY_CORE=<molly-core> $invocation"
+started=$(date +%Y-%m-%dT%H:%M:%S%z)
 work=${1:-$root/target/fresh-consumer}
 [[ ! -e $work ]] || { echo "$work exists. Remove it or name a new directory." >&2; exit 2; }
 mkdir -p "$work/logs" "$work/evidence" "$work/molly-home" || exit 2
@@ -67,15 +74,66 @@ redact() {
 
 digest() { shasum -a 256 "$1" | cut -d' ' -f1; }
 
+# Names a finished step and its exit code, so consumers.log can print the logs in the order they ran.
+ran() { # log-name exit-code
+    printf '%s\t%s\n' "$1" "$2" >>"$logs/steps.tsv"
+}
+
+count() { # result
+    awk -F'\t' -v result="$1" 'NR > 1 && $3 == result { n++ } END { print n + 0 }' "$results"
+}
+
+# Writes consumers.log from the files this run produced. Runs on every exit.
+write_transcript() {
+    local status=$? outcome name code
+    local fail blocked not_run
+    fail=$(count FAIL) blocked=$(count BLOCKED) not_run=$(count NOT_RUN)
+    if [[ $fail -gt 0 ]]; then
+        outcome=FAIL
+    elif [[ $blocked -gt 0 ]]; then
+        outcome=BLOCKED
+    elif [[ $status -ne 0 ]]; then
+        outcome="FAIL, the script exited $status with no FAIL or BLOCKED check"
+    elif [[ $not_run -gt 0 ]]; then
+        outcome="PASS for the checks that ran, $not_run NOT_RUN"
+    else
+        outcome=PASS
+    fi
+    {
+        echo "check M10.2"
+        echo "run_id $run_id"
+        echo "command $invocation"
+        echo "started $started"
+        echo "ended $(date +%Y-%m-%dT%H:%M:%S%z)"
+        echo "exit_code $status"
+        echo "outcome $outcome"
+        echo "counts PASS=$(count PASS) FAIL=$fail BLOCKED=$blocked NOT_RUN=$not_run"
+        cat "$versions"
+        echo "--- results.tsv"
+        cat "$results"
+        [[ -f $logs/steps.tsv ]] && while IFS=$'\t' read -r name code; do
+            echo "--- $name.log (exit $code)"
+            redact <"$logs/$name.log"
+        done <"$logs/steps.tsv"
+    } >"$evidence/consumers.log" 2>&1
+    exit "$status"
+}
+run_id=$(date -u +%Y%m%dT%H%M%SZ)-${commit:0:8}-$$
+trap write_transcript EXIT
+
 {
     echo "commit $commit"
+    php -r '$require = json_decode(file_get_contents($argv[1]), true)["require"] ?? [];
+        foreach (["php", "illuminate/support"] as $name) { echo "declared $name ".($require[$name] ?? "not declared")."\n"; }' "$root/composer.json"
     echo "php $(php -r 'echo PHP_VERSION;')"
     echo "composer $(composer --version --no-ansi 2>/dev/null | awk 'NR==1 {print $3}')"
     echo "os $(uname -s) $(uname -m)"
 } >"$versions"
 [[ -n $core ]] && echo "molly-core sha256 $(digest "$core")" >>"$versions"
 
-if ! "$root/bin/molly-candidate" "$commit" "$version" --out "$work/artifact" >"$logs/candidate.log" 2>&1; then
+"$root/bin/molly-candidate" "$commit" "$version" --out "$work/artifact" >"$logs/candidate.log" 2>&1
+ran candidate $?
+if [[ ! -f $work/artifact/sifrious-molly-${commit:0:8}.zip ]] || [[ $(tail -n1 "$logs/steps.tsv" | cut -f2) -ne 0 ]]; then
     record all candidate BLOCKED "bin/molly-candidate failed, see logs/candidate.log"
     exit 1
 fi
@@ -97,9 +155,12 @@ fi
 
 # Runs a command in the current consumer and keeps its output.
 step() { # name command...
-    local name=$1
+    local name=$consumer-$1 status
     shift
-    (cd "$app" && "$@") >"$logs/$consumer-$name.log" 2>&1
+    (cd "$app" && "$@") >"$logs/$name.log" 2>&1
+    status=$?
+    ran "$name" "$status"
+    return "$status"
 }
 
 # A step that later checks need. A failure here says nothing about Molly unless the check says so.
@@ -123,16 +184,21 @@ prove() { # laravel-major
     local out=$evidence/$consumer
     mkdir -p "$out"
 
-    if ! composer create-project "laravel/laravel:^$major.0" "$app" --no-interaction --no-progress --no-ansi \
-        >"$logs/$consumer-create.log" 2>&1; then
+    local status
+    composer create-project "laravel/laravel:^$major.0" "$app" --no-interaction --no-progress --no-ansi \
+        >"$logs/$consumer-create.log" 2>&1
+    status=$?
+    ran "$consumer-create" "$status"
+    if [[ $status -ne 0 ]]; then
         record "$consumer" create BLOCKED "composer create-project failed, see logs/$consumer-create.log"
         return
     fi
     need create BLOCKED pest-remove composer remove --dev phpunit/phpunit --no-update --no-interaction || return
     need create BLOCKED pest-require composer require --dev 'pestphp/pest:^4.7' 'pestphp/pest-plugin-laravel:^4.1' -W --no-interaction --no-progress || return
     need create BLOCKED pest-init ./vendor/bin/pest --init </dev/null || return
+    need create BLOCKED app-tests-before ./vendor/bin/pest || return
     need create BLOCKED commit commit_app Start || return
-    record "$consumer" create PASS "new application with Pest"
+    record "$consumer" create PASS "new application with Pest, its own suite green"
 
     need install FAIL repository composer config repositories.molly-candidate artifact "$work/artifact" || return
     need install FAIL require composer require --dev "sifrious/molly:$version" --no-interaction --no-progress || return
@@ -144,6 +210,19 @@ prove() { # laravel-major
         echo "$consumer laravel/framework $(cd "$app" && composer show laravel/framework --no-ansi 2>/dev/null | awk '$1=="versions" {print $NF}')"
         echo "$consumer composer.lock sha256 $(digest "$app/composer.lock")"
     } >>"$versions"
+
+    # The suite Laravel ships was green in create. Red here means the install broke the application.
+    local suite=$logs/$consumer-app-tests.xml counts
+    step app-tests ./vendor/bin/pest --log-junit "$suite"
+    status=$?
+    counts=$(php -r '$s = simplexml_load_file($argv[1])->testsuite;
+        printf("%d tests, %d failures, %d errors, %d skipped", $s["tests"], $s["failures"], $s["errors"], $s["skipped"]);' "$suite" 2>/dev/null) \
+        || counts="no JUnit report"
+    if [[ $status -eq 0 && $counts =~ ^[1-9][0-9]*\ tests,\ 0\ failures,\ 0\ errors, ]]; then
+        record "$consumer" app-tests PASS "$counts in the application's own suite with Molly installed"
+    else
+        record "$consumer" app-tests FAIL "Pest exited $status: $counts, see logs/$consumer-app-tests.log"
+    fi
 
     if command -v molly-core >/dev/null 2>&1; then
         record "$consumer" no-rust-binary BLOCKED "a molly-core is on PATH, so this run cannot show the package works without one"
@@ -191,7 +270,7 @@ PHP
     record "$consumer" demo PASS "molly:demo saved demo-greeting without a model"
     # Only a failed assertion is the expected red. A missing test file or a broken Pest is not.
     # The JUnit log is read because Pest's console output changes when a coding agent runs it.
-    local junit=$logs/$consumer-demo-test.xml status
+    local junit=$logs/$consumer-demo-test.xml
     step demo-test ./vendor/bin/pest --log-junit "$junit" tests/Feature/GreetingTest.php
     status=$?
     if [[ $status -eq 0 ]]; then
