@@ -6,6 +6,7 @@ use Illuminate\Support\Str;
 use Sifrious\Molly\Agents\AcceptanceWriter;
 use Sifrious\Molly\Agents\ChangeWriter;
 use Sifrious\Molly\Agents\TarpitReviewer;
+use Symfony\Component\Process\Process;
 
 require_once __DIR__.'/../Support/RunnableLaravelWorkspace.php';
 
@@ -137,3 +138,16 @@ it('runs the commands molly:project-new prints through a shell for a path with s
     'outside any repository' => [false],
     'inside a committed repository' => [true],
 ]);
+
+it('prints a molly:doctor command from molly:demo that a shell reads as one workspace path', function (): void {
+    $workspace = runnableLaravelWorkspace($this->parent.'/app');
+
+    [$exit, $demo] = unicodeJson('molly:demo', ['--workspace' => $this->parent.'/app']);
+    expect($exit)->toBe(0, json_encode($demo))
+        ->and($demo['status'])->toBe('ready')
+        ->and($demo['next'][0])->toStartWith('php artisan molly:doctor ');
+
+    // The shell splits the printed command into words; printf prints one word per line.
+    $words = Process::fromShellCommandline('printf "%s\n" '.Str::after($demo['next'][0], 'php artisan '))->mustRun()->getOutput();
+    expect($words)->toBe("molly:doctor\n--workspace=".$workspace."\n");
+});

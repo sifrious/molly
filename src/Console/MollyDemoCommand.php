@@ -77,7 +77,8 @@ class MollyDemoCommand extends Command
                     'task' => $createdTask,
                 ],
                 'next' => [
-                    'php artisan molly:doctor --workspace='.$root,
+                    // Quoted when the path has spaces, quotes, or other characters a shell would split or expand.
+                    'php artisan molly:doctor --workspace='.(preg_match('~\A[A-Za-z0-9_/.:=@%+,-]+\z~', $root) === 1 ? $root : escapeshellarg($root)),
                     'php artisan molly:start '.self::TASK_NAME,
                     'In Bloom: Open existing branch… then run php artisan molly:bloom-contract '.self::TASK_NAME.' --workspace-id=UUID --branch=BRANCH --base-sha=40CHARSHA',
                 ],
