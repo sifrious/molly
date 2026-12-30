@@ -111,6 +111,34 @@ composer require --dev sifrious/molly:^0.2
 
 `php artisan molly:create` asks what should change, which Pest test must pass, and which files Molly may edit. Creating a task saves it and does not call the model. Start it with `php artisan molly:start TASK`.
 
+## Local journal and glossary
+
+Molly maintains two small, human-readable Markdown artifacts per project, under `.molly/`:
+
+* `.molly/JOURNAL.md` — a chronological build/run journal. Molly appends a dated entry for meaningful task/run lifecycle changes: task created or imported from GitHub, selected component snapshot / before state, loop/profile selected, execution target / Orb chosen, parallel branches started or joined, provider/model actually used, Pest todos/tests generated and their verification result, component/source changes detected, Tarpit/Laravel review findings and resolution, human approval decisions, PR/issue created or updated, and the final result / remaining unresolved work.
+* `.molly/GLOSSARY.md` — a living, deduplicated, alphabetical glossary of project terms, contracts, packages, commands, states, and architecture concepts. Existing terms are updated rather than duplicated, and aliases are recorded explicitly when terminology changes.
+
+Both files are local project state. `.molly/` is added to the project `.gitignore` by default, and Molly never stages or commits these files automatically. To version them, opt in explicitly:
+
+```dotenv
+journal.track_in_git = true
+```
+
+When tracking is enabled, Molly may remove only its own `.molly/` ignore rule and never rewrites unrelated `.gitignore` content. Different projects keep independent journals and glossaries even when they use the same Orb or local runtime.
+
+Project-local configuration:
+
+* `journal.enabled` — turn journal/glossary maintenance on or off (default: on).
+* `journal.path` — journal path (default: `.molly/JOURNAL.md`).
+* `journal.glossary_path` — glossary path (default: `.molly/GLOSSARY.md`).
+* `journal.track_in_git` — track the files in Git (default: false).
+* `journal.max_verbosity` — maximum journal verbosity.
+* `journal.events` — which event categories write entries.
+* `journal.ai_summaries` — allow AI-assisted summaries (default: off).
+* `journal.retention` — retention/rotation policy for very large journals.
+
+Entries are derived from structured task/run events, never raw model transcripts, and never include secrets, tokens, private credentials, or full provider payloads. Remote Orb runs return structured journal/glossary update events to the project host; Orbs never diverge the project journal, and replayed events do not create duplicate entries.
+
 ## Rust workspace
 
 The Rust workspace needs Rust 1.85 or later. It builds on its own; the Laravel package in `src/` does not need it.

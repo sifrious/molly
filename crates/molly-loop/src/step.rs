@@ -1,4 +1,10 @@
 //! The steps of the loop, in their usual order.
+//!
+//! Journal and glossary maintenance: the loop appends a dated entry to
+//! `.molly/JOURNAL.md` and updates the deduplicated, alphabetical
+//! `.molly/GLOSSARY.md` from structured task/run events. Both files are
+//! local project state, gitignored by default, and are tracked in Git only
+//! when the project opts in with `journal.track_in_git = true`.
 
 use serde::{Deserialize, Serialize};
 use std::fmt;
