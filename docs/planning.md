@@ -53,7 +53,13 @@ Open the plan in the [web interface](web-interface.md) or use the `molly_task` M
 
 ## Ask Jev which question to revisit
 
-With [Jev](reference/configuration.md#jev) enabled, a plan can ask which planning area most needs another look. Request it from the plan page or with the `molly_plan` tool's `suggest` operation. The answer names one step, with a confidence, and links the sources for that step. It does not answer the question for you, and it goes stale when you change an answer; the page tells you when that happens.
+Creating, saving, or viewing a plan stays local. Those actions never ask Jev. To request advice explicitly, choose **Ask for a Tarpit suggestion** on the plan page or call the `molly_plan` MCP tool with `operation: suggest` and the saved plan ID.
+
+[Jev is off by default](reference/configuration.md#jev). A request requires `MOLLY_JEV_ENABLED=true`, a provider policy that permits `typesafe`, and Laravel AI's typed classification support with a configured TypeSafe key. The web button only appears when this check passes; a direct web suggestion request otherwise returns `403`. The MCP operation instead returns the recorded result, including `jev_disabled` when the switch is off, without asking the provider.
+
+When a request is allowed, Molly gives Laravel AI the saved description, answers, and guide version, plus IDs and short excerpts from up to five bundled sources selected for that plan. Each excerpt is limited to 3,000 bytes. Molly masks recognized secrets and refuses evidence over 32,768 bytes in its encoded form. The typed Choice question asks for one `focus`: `outcome`, `state`, `laravel`, `boundaries`, or `verification`. It doesn't ask the provider to fill in an answer.
+
+The plan stores the result's status and reason, focus, confidence and choice probabilities when available, provider and any reported model, evaluation time, and the answers used. An evaluated result also records the suggested question and its source references. If you edit an answer, the previous suggestion becomes stale. Advice does not answer a question or change the required next step. It does not start a task. When Jev cannot make a usable suggestion, your saved answers and the normal review steps still apply.
 
 ## Next
 
