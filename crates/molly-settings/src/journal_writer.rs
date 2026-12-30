@@ -44,7 +44,8 @@ fn changed_during_export() -> CodedError {
 pub struct JournalWriter;
 
 impl JournalWriter {
-    /// `ensureDirectory($path)`: a real directory, created with mode 0700 when missing.
+    /// `ensureDirectory($path)`: a real directory, created with mode 0700 when missing and
+    /// closed to group and other accounts when it already exists.
     ///
     /// # Errors
     ///
@@ -75,7 +76,16 @@ impl JournalWriter {
             }
         }
 
-        self.validate_directory(path)
+        self.validate_directory(path)?;
+        // A directory made earlier with wider access loses group and other access; owner bits stay.
+        if let Ok(metadata) = fs::metadata(path) {
+            let mode = metadata.mode() & 0o777;
+            if mode & 0o077 != 0 {
+                let _ = fs::set_permissions(path, fs::Permissions::from_mode(mode & 0o700));
+            }
+        }
+
+        Ok(())
     }
 
     /// `validateDirectory($path)`.
@@ -210,5 +220,26 @@ mod tests {
             sha256_hex(b""),
             "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
         );
+    }
+
+    #[test]
+    fn an_existing_directory_loses_group_and_other_access_and_keeps_its_owner_bits() {
+        let root =
+            std::env::temp_dir().join(format!("molly-journal-writer-{}", std::process::id()));
+        let _ = fs::remove_dir_all(&root);
+        fs::create_dir_all(&root).expect("root");
+        let root = fs::canonicalize(&root).expect("real root");
+        for (name, before, after) in [("open", 0o755, 0o700), ("read-only", 0o555, 0o500)] {
+            let path = root.join(name);
+            fs::create_dir(&path).expect("directory");
+            fs::set_permissions(&path, fs::Permissions::from_mode(before)).expect("mode");
+
+            JournalWriter
+                .ensure_directory(path.to_str().expect("path"))
+                .expect("ensure");
+
+            assert_eq!(fs::metadata(&path).expect("metadata").mode() & 0o777, after);
+        }
+        fs::remove_dir_all(&root).expect("clean up");
     }
 }
