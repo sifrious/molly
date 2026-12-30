@@ -6,6 +6,7 @@ use Sifrious\Molly\Actions\CreateTask;
 use Sifrious\Molly\Actions\ExportTaskJournal;
 use Sifrious\Molly\Actions\FingerprintRunFailure;
 use Sifrious\Molly\Actions\MeasureComplexity;
+use Sifrious\Molly\Actions\ReadTaskAttempts;
 use Sifrious\Molly\Actions\RecordLifecycleEvent;
 use Sifrious\Molly\Actions\RecordRedBaseline;
 use Sifrious\Molly\Agents\ChangeWriter;
@@ -385,3 +386,59 @@ it('sends the workspace Livewire layout to the test-authoring run', function () 
         'view_directory' => 'resources/views/livewire',
     ]);
 });
+
+it('will not lock a non-behavior RC19 failure but locks a genuine missing-behavior RED after replacement', function (string $broken, bool $environment = false): void {
+    $task = authoringTask($this->workspace);
+    $path = $this->workspace.'/tests/Feature/CounterTest.php';
+    File::put($path, "<?php\n".$broken);
+    $before = $task->fresh()->only(['allow_test_edits', 'test_digest', 'paths', 'status', 'source']);
+
+    $check = app(RecordRedBaseline::class)->check($task);
+    expect($check['classification'])->toBe('bootstrap_error')
+        ->and($check['test_broken'])->toBe(! $environment)
+        ->and(app(ReadTaskAttempts::class)->authoringNextStep($task, $check)['command'])->not->toContain('molly:lock-test');
+
+    [$exit, $refusal] = mollyJson('molly:lock-test', ['task' => $task->id, '--approve' => true]);
+
+    expect($exit)->toBe(1)
+        ->and($task->fresh()->only(['allow_test_edits', 'test_digest', 'paths', 'status', 'source']))->toBe($before);
+    if ($environment) {
+        expect($refusal['error'])->toStartWith('TEST_LOCK_ENVIRONMENT_FAILED:')
+            ->toContain('Permission denied', 'Fix the environment');
+    } else {
+        expect($refusal['error'])->toStartWith('AUTHORED_TEST_BROKEN:')
+            ->and($refusal['authored_test']['classification'])->toBe('bootstrap_error');
+    }
+
+    File::put($path, "<?php\nit('requires the new counter route', fn () => \$this->get('/new-counter')->assertOk());");
+    [$exit, $accepted] = mollyJson('molly:lock-test', ['task' => $task->id, '--approve' => true]);
+
+    expect($exit)->toBe(0)
+        ->and($accepted['locked'])->toBeTrue()
+        ->and($accepted['red_baseline']['classification'])->toBe('missing_behavior');
+})->with([
+    'permission denied in the runner' => [<<<'BODY'
+it('fails on filesystem permissions', function () {
+    $dir = sys_get_temp_dir().'/molly-protected-probe-'.bin2hex(random_bytes(6));
+    mkdir($dir, 0500);
+    try {
+        file_put_contents($dir.'/denied', 'must not write');
+    } finally {
+        chmod($dir, 0700);
+        if (is_file($dir.'/denied')) {
+            unlink($dir.'/denied');
+        }
+        rmdir($dir);
+    }
+});
+BODY, true],
+    'trait scoped away from its own file' => [<<<'BODY'
+use Illuminate\Foundation\Testing\RefreshDatabase;
+use Illuminate\Support\Facades\DB;
+uses(RefreshDatabase::class)->in('Feature');
+it('queries users before migrations', fn () => expect(DB::table('users')->count())->toBe(0));
+BODY],
+    'missing method on the framework response' => [<<<'BODY'
+it('calls a test-case method on a Laravel response', fn () => $this->get('/counter')->assertAuthenticatedAs(new \stdClass));
+BODY],
+]);

@@ -27,6 +27,10 @@ class RecordRedBaseline
             'The tests query the database, but neither the test file nor tests/Pest.php applies RefreshDatabase, so the tables were never created.',
             'Tests query the database but the file does not use RefreshDatabase and tests/Pest.php does not apply it. Add `use Illuminate\Foundation\Testing\RefreshDatabase;` and `uses(RefreshDatabase::class);` to the test file.',
         ],
+        'test_response_method_missing' => [
+            'A Laravel test-case assertion was called on the HTTP response.',
+            'Call assertAuthenticatedAs() or assertGuest() on the Laravel test case, not on the response from get() or post().',
+        ],
         'test_case_not_bound' => [
             'The tests call Laravel test helpers such as get(), post(), or actingAs(), but the file is not bound to Tests\TestCase and tests/Pest.php does not extend it.',
             'tests/Pest.php does not apply `pest()->extend(Tests\TestCase::class)` to this file, so Laravel test helpers such as get() are undefined. tests/Pest.php is read-only for you. Add `uses(Tests\TestCase::class);` to the test file, combined with any trait it needs, for example `uses(Tests\TestCase::class, RefreshDatabase::class);`.',
@@ -214,8 +218,15 @@ class RecordRedBaseline
         $causes = [];
         $missing = [];
         $tests = [];
+        $environment = null;
         foreach ($verification['failing_tests'] ?? [] as $test) {
             if (! is_array($test)) {
+                continue;
+            }
+            if (($problem = $this->filesystemFailure($test)) !== null) {
+                $environment ??= $problem;
+                $tests[] = ['name' => (string) ($test['name'] ?? ''), 'classification' => 'bootstrap_error', 'cause' => 'pest_run_failed'];
+
                 continue;
             }
             [$cause, $symbol] = $this->bootstrapCause($test, function () use (&$migrated, $workspace, $testPath): bool {
@@ -237,11 +248,26 @@ class RecordRedBaseline
             $causes['tests_skipped'] = [];
         }
         $tests = array_slice(array_values(array_unique($tests, SORT_REGULAR)), 0, 50);
-        if ($causes !== []) {
-            return [...$this->result('bootstrap_error', (string) array_key_first($causes), $causes, missing: array_map(array_keys(...), $missing)), 'classified_tests' => $tests];
+        if ($environment !== null || $causes !== []) {
+            $reason = $environment === null ? (string) array_key_first($causes) : 'test_process_failed';
+
+            return [...$this->result('bootstrap_error', $reason, $causes, $environment, array_map(array_keys(...), $missing)), 'classified_tests' => $tests];
         }
 
         return [...$this->result('missing_behavior', 'tests_failed'), 'classified_tests' => $tests];
+    }
+
+    /** @param  array<string, mixed>  $test */
+    private function filesystemFailure(array $test): ?string
+    {
+        if (($test['kind'] ?? null) !== 'error' || ! in_array(ltrim((string) ($test['type'] ?? ''), '\\'), ['ErrorException', 'UnexpectedValueException'], true)) {
+            return null;
+        }
+
+        $message = (string) ($test['message'] ?? '');
+
+        return preg_match('/(?:Failed to open stream|mkdir\(\)|rename\(\)|unlink\(\))[^\n]*(Permission denied|Read-only file system)/i', $message, $found) === 1
+            ? $found[1] : null;
     }
 
     /**
@@ -329,6 +355,8 @@ class RecordRedBaseline
             str_contains($message, 'A facade root has not been set'),
             str_contains($message, 'Did you forget to use the [pest()->extend()] function'),
             preg_match('/Call to undefined method PHPUnit\\\\Framework\\\\TestCase::\w+\(\)/', $message) === 1 => 'test_case_not_bound',
+            $type === 'BadMethodCallException'
+                && preg_match('/Method Illuminate\\\\(?:Http\\\\(?:Json)?Response|Testing\\\\TestResponse)::(?:assertAuthenticatedAs|assertGuest) does not exist\./', $message) === 1 => 'test_response_method_missing',
             preg_match('/no such table|Base table or view not found|relation "[^"]+" does not exist|Undefined table/i', $message) === 1 && ! $migrated() => 'database_not_migrated',
             default => null,
         }, null];
@@ -422,7 +450,7 @@ class RecordRedBaseline
             } catch (Throwable) {
                 continue;
             }
-            if ($this->namesDatabaseTrait(token_get_all((string) $contents))) {
+            if ($this->namesDatabaseTrait(token_get_all((string) $contents), $workspace, $path, $testPath)) {
                 return true;
             }
         }
@@ -436,7 +464,7 @@ class RecordRedBaseline
      *
      * @param  list<array{0: int, 1: string, 2: int}|string>  $tokens
      */
-    private function namesDatabaseTrait(array $tokens): bool
+    private function namesDatabaseTrait(array $tokens, string $workspace, string $declaredIn, string $testPath): bool
     {
         $depth = 0;
         $importing = false;
@@ -455,6 +483,59 @@ class RecordRedBaseline
                 $importing = true;
             } elseif (is_array($token) && in_array($token[0], [T_STRING, T_NAME_QUALIFIED, T_NAME_FULLY_QUALIFIED], true)
                 && in_array(substr((string) strrchr('\\'.$token[1], '\\'), 1), self::DATABASE_TRAITS, true)) {
+                if ($this->traitScopeIncludes($tokens, $index, $workspace, $declaredIn, $testPath)) {
+                    return true;
+                }
+            }
+        }
+
+        return false;
+    }
+
+    /** @param  list<array{0: int, 1: string, 2: int}|string>  $tokens */
+    private function traitScopeIncludes(array $tokens, int $from, string $workspace, string $declaredIn, string $testPath): bool
+    {
+        for ($i = $from + 1; $i < count($tokens) && $tokens[$i] !== ';'; $i++) {
+            if (! is_array($tokens[$i]) || $tokens[$i][0] !== T_OBJECT_OPERATOR || $this->nextCode($tokens, $i) !== 'in') {
+                continue;
+            }
+            $arguments = array_slice($tokens, $i + 1);
+            $opening = false;
+            $matches = false;
+            $expectPath = true;
+            foreach ($arguments as $token) {
+                if (is_array($token) && in_array($token[0], [T_WHITESPACE, T_COMMENT, T_DOC_COMMENT, T_STRING], true) && ! $opening) {
+                    continue;
+                }
+                if (is_array($token) && in_array($token[0], [T_WHITESPACE, T_COMMENT, T_DOC_COMMENT], true)) {
+                    continue;
+                }
+                if (! $opening && $token === '(') {
+                    $opening = true;
+                } elseif ($opening && $token === ')') {
+                    return $matches;
+                } elseif ($opening && $expectPath && is_array($token) && $token[0] === T_CONSTANT_ENCAPSED_STRING) {
+                    $matches = $matches || $this->pathCoversTest(substr($token[1], 1, -1), $workspace, $declaredIn, $testPath);
+                    $expectPath = false;
+                } elseif ($opening && ! $expectPath && $token === ',') {
+                    $expectPath = true;
+                } else {
+                    return false;
+                }
+            }
+
+            return false;
+        }
+
+        return true;
+    }
+
+    private function pathCoversTest(string $pattern, string $workspace, string $declaredIn, string $testPath): bool
+    {
+        $pattern = str_starts_with($pattern, '/') ? $pattern : dirname($workspace.'/'.$declaredIn).'/'.$pattern;
+        $pattern = str_replace('/./', '/', rtrim($pattern, '/'));
+        for ($path = $workspace.'/'.$testPath; $path !== $workspace && str_starts_with($path, $workspace.'/'); $path = dirname($path)) {
+            if (fnmatch($pattern, $path, FNM_PATHNAME)) {
                 return true;
             }
         }
