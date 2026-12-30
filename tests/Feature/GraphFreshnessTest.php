@@ -5,6 +5,7 @@ use Illuminate\Support\Facades\Artisan;
 use Illuminate\Support\Facades\File;
 use Illuminate\Support\Facades\Process;
 use Illuminate\Support\Str;
+use Sifrious\Molly\Actions\BootstrapProjectKnowledgeGraphs;
 
 beforeEach(function (): void {
     $this->mollyHome = sys_get_temp_dir().'/molly-home-'.Str::uuid();
@@ -140,4 +141,82 @@ it('records no-git for a project without a Git checkout and does not create one'
         ->and($manifest['revision'])->toBe('no-git')
         ->and($status['graphs']['stale'])->toBeFalse()
         ->and(file_exists($this->project.'/.git'))->toBeFalse();
+});
+
+it('reports a partial graph bootstrap instead of calling the checkout fresh', function (): void {
+    gitIn($this->project, ['init', '-q']);
+    commitAll($this->project, 'Start');
+    $path = $this->project.'/.molly/graphs/manifest.json';
+    [$bootstrapExit] = artisanJson('molly:graphs-bootstrap', ['path' => $this->project]);
+    [$beforeExit, $before] = artisanJson('molly:status', ['--workspace' => $this->project]);
+    [, $healthyBefore] = artisanJson('molly:knowledge:query', ['concept' => 'Queue', '--workspace' => $this->project]);
+    [, $projectBefore] = artisanJson('molly:project:query', ['concept' => 'Workspace', '--workspace' => $this->project]);
+    expect($bootstrapExit)->toBe(0)
+        ->and($beforeExit)->toBe(0)
+        ->and($before['graphs']['status'])->toBe('fresh')
+        ->and($before['graphs'])->not->toHaveKey('failed_units');
+
+    $partial = app(BootstrapProjectKnowledgeGraphs::class)->handle($this->project, onlyUnit: 'screens:workspace');
+    $digest = hash_file('sha256', $path);
+    $stored = json_decode(File::get($path), true, flags: JSON_THROW_ON_ERROR);
+    $units = array_column($stored['units'], null, 'id');
+    expect($partial['ok'])->toBeFalse()
+        ->and($units['screens:workspace']['status'])->toBe('failed')
+        ->and($units['project:workspace']['status'])->toBe('ready')
+        ->and($units['laravel:laravel/framework']['status'])->toBe('ready');
+
+    [$statusExit, $status] = artisanJson('molly:status', ['--workspace' => $this->project]);
+    expect($statusExit)->toBe(0)
+        ->and($status['graphs'])->toMatchArray([
+            'status' => 'partial',
+            'stale' => null,
+            'failed_units' => ['screens:workspace'],
+        ])
+        ->and(json_encode($status['graphs'], JSON_THROW_ON_ERROR))->not->toContain($units['screens:workspace']['error']);
+
+    expect(Artisan::call('molly:status', ['--workspace' => $this->project]))->toBe(0)
+        ->and(Artisan::output())->toContain('Some knowledge graphs could not be rebuilt', 'screens:workspace')
+        ->not->toContain('The graph manifest could not be read');
+    [, $healthyAfter] = artisanJson('molly:knowledge:query', ['concept' => 'Queue', '--workspace' => $this->project]);
+    [, $projectAfter] = artisanJson('molly:project:query', ['concept' => 'Workspace', '--workspace' => $this->project]);
+    expect($healthyAfter['freshness'])->toBe($healthyBefore['freshness'])
+        ->and($projectAfter['freshness'])->toBe($projectBefore['freshness'])
+        ->and(hash_file('sha256', $path))->toBe($digest);
+
+    File::put($this->project.'/Greeter.php', "<?php\n");
+    gitIn($this->project, ['add', 'Greeter.php']);
+    gitIn($this->project, ['-c', 'user.name=Molly Test', '-c', 'user.email=molly@example.test', 'commit', '-qm', 'Add project file']);
+    [, $stale] = artisanJson('molly:status', ['--workspace' => $this->project]);
+    expect($stale['graphs'])->toMatchArray([
+        'status' => 'stale',
+        'stale' => true,
+        'reasons' => ['revision_changed'],
+        'failed_units' => ['screens:workspace'],
+    ])->and(hash_file('sha256', $path))->toBe($digest);
+});
+
+it('distinguishes an all-failed graph manifest from never having built a graph', function (): void {
+    [$initialExit, $initial] = artisanJson('molly:status', ['--workspace' => $this->project]);
+    expect($initialExit)->toBe(0)
+        ->and($initial['graphs']['status'])->toBe('missing')
+        ->and($initial['graphs'])->not->toHaveKey('failed_units');
+
+    $path = $this->project.'/.molly/graphs/manifest.json';
+    File::ensureDirectoryExists(dirname($path));
+    File::put($path, json_encode([
+        'schema_version' => 1,
+        'units' => [
+            ['id' => 'screens:workspace', 'status' => 'failed', 'error' => 'PRIVATE fixture build diagnostic'],
+        ],
+    ], JSON_THROW_ON_ERROR));
+    $digest = hash_file('sha256', $path);
+
+    [$statusExit, $status] = artisanJson('molly:status', ['--workspace' => $this->project]);
+    expect($statusExit)->toBe(0)
+        ->and($status['graphs'])->toMatchArray(['status' => 'missing', 'stale' => null, 'failed_units' => ['screens:workspace']])
+        ->and(json_encode($status['graphs'], JSON_THROW_ON_ERROR))->not->toContain('PRIVATE fixture build diagnostic');
+    expect(Artisan::call('molly:status', ['--workspace' => $this->project]))->toBe(0)
+        ->and(Artisan::output())->toContain('No knowledge graph was successfully built', 'screens:workspace')
+        ->not->toContain('PRIVATE fixture build diagnostic')
+        ->and(hash_file('sha256', $path))->toBe($digest);
 });

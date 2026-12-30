@@ -52,6 +52,31 @@ final class CheckGraphFreshness
             $lock = ['packages' => [], 'lock_hash' => null];
         }
 
-        return $manifest->freshness($this->revision($root), $lock['lock_hash'], $lock['packages'], $unitIds);
+        $report = $manifest->freshness($this->revision($root), $lock['lock_hash'], $lock['packages'], $unitIds);
+        if ($unitIds !== null) {
+            return $report;
+        }
+
+        $failed = [];
+        foreach ($manifest->units as $unit) {
+            $id = $unit['id'] ?? null;
+            if (($unit['status'] ?? null) === 'failed' && is_string($id)
+                && preg_match('~\A[a-z0-9_.-]{1,64}:[a-z0-9_./-]{1,128}\z~D', $id) === 1) {
+                $failed[$id] = true;
+            }
+        }
+        if ($failed === []) {
+            return $report;
+        }
+
+        ksort($failed, SORT_STRING);
+        $report['failed_units'] = array_keys($failed);
+        if ($report['status'] === 'fresh') {
+            $report['status'] = 'partial';
+            $report['stale'] = null;
+            $report['fix'] = 'php artisan molly:graphs-bootstrap';
+        }
+
+        return $report;
     }
 }

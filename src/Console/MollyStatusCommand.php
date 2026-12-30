@@ -45,10 +45,13 @@ class MollyStatusCommand extends Command
         }
 
         $graphs = $result['graphs'];
+        $failed = $graphs['failed_units'] ?? [];
+        $failedSummary = $failed === [] ? '' : ' Failed units: '.implode(', ', $failed).'.';
         note(match ($graphs['status']) {
             'fresh' => 'Knowledge graphs match the checkout.',
-            'stale' => 'Knowledge graphs are stale ('.implode(', ', $graphs['reasons']).'). Run '.$graphs['fix'].'.',
-            'missing' => 'No knowledge graphs are recorded for this workspace. Run '.$graphs['fix'].'.',
+            'stale' => 'Knowledge graphs are stale ('.implode(', ', $graphs['reasons']).').'.$failedSummary.' Run '.$graphs['fix'].'.',
+            'partial' => 'Some knowledge graphs could not be rebuilt.'.$failedSummary.' Run '.$graphs['fix'].'.',
+            'missing' => ($failed === [] ? 'No knowledge graphs are recorded for this workspace.' : 'No knowledge graph was successfully built.'.$failedSummary).' Run '.$graphs['fix'].'.',
             default => 'The graph manifest could not be read: '.($graphs['error'] ?? 'unknown error').'.',
         });
 
