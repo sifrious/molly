@@ -53,6 +53,36 @@ That pass covers M04. The acceptance gate still has to be run for the other chec
 
 `bin/molly-demo` resolves the tagged `^0.2` release before it creates an app. A missing tag stops it with `MOLLY_RELEASE_UNAVAILABLE` and leaves the target unchanged. Install the zip in the consumer, then run `php artisan molly:project-init`. Initialization keeps the installed candidate.
 
+## Run the documented examples
+
+`bin/molly-doc-examples` is the runner for M01.2, "Documented examples run as written". It reads every `bash` fence in `README.md`, `docs/quickstart-standalone.md` and `docs/quickstart-bloom.md`. `docs/acceptance/examples.json` is the plan: the two commands that create a new Laravel 13 consumer, then one step for each documented command with the exit code the page promises.
+
+```text
+python3 bin/molly-doc-examples --check
+python3 bin/molly-doc-examples --work <new directory> --set candidate=<candidate directory> --set version=<version> [--set model=<model>] [--allow <key>]
+```
+
+`--check` runs nothing. It exits 1 when a fenced command has no step, or when a step names a command the page no longer contains. Edit the page and the plan together.
+
+`--work` runs the steps in plan order, each through `bash -c` without a terminal, inside the new directory. Composer's and Molly's global files stay in that directory. A step that has a `run` command executes the documented line with the reader's own values filled in, which is how the two "Install a prelaunch candidate" lines install the candidate named by `--set candidate` and `--set version`. The runner refuses a directory that exists, so a second attempt never overwrites the first.
+
+`<work>/evidence/examples.jsonl` holds one record per step with the page, the line, the command that ran, the documented and the actual exit code, and `PASS`, `FAIL` or `NOT_RUN`. `<work>/evidence/examples.log` holds the run ID, the commit, the tool versions, and the full output of every command. The log names local paths.
+
+| Exit | Meaning |
+| --- | --- |
+| 0 | Every step ran and exited as documented. |
+| 1 | A step exited with a different code, or the consumer could not be created. |
+| 2 | The arguments are wrong, the directory exists, or the pages and the plan disagree. |
+| 3 | No step failed, and at least one step did not run. |
+
+A step is `NOT_RUN`, with its reason in the record, in three cases:
+
+- The plan marks it `not_run`. These are the public `^0.2` install lines, which wait for publication under MME-5341, the commands that need a `RUN_ID` or `TASK` printed by a completed run, and the Bloom plugin commands.
+- It needs a value that no `--set` supplied: `candidate`, `version`, `model`, or `molly_core` (the path of a built `molly-core` binary).
+- It needs a decision that no `--allow` granted: `model-download` for `molly:install-model`, `model-call` for `molly:start demo-greeting`, `docker` for the verifier image, and `cargo-build` for `cargo build --workspace`.
+
+Limits: the runner compares exit codes only, so it does not read the output of a command. It records `molly:doctor` and `molly:start demo-greeting` as exit 1 on macOS, where the Linux sandbox is unavailable, and it never sets `MOLLY_SANDBOX_ALLOW_UNSAFE`. A run with `NOT_RUN` steps is incomplete evidence for M01.2, not a pass.
+
 ## Record evidence
 
 Put evidence in one directory with an `index.json` at its root. Store each file under the subcase id, using the evidence name from the manifest. `M02.1` lists `install-l12.log, install-l13.log`, so both files go in `M02.1/`. A name ending in `/`, such as `M10.4`'s `molly-ui/`, is a directory and needs at least one file inside it:
@@ -215,7 +245,7 @@ On a machine that is not a Mac, both permissions are `unsupported`. That is a pr
 
 ## Tests
 
-`tests/Acceptance/AcceptanceGateTest.php` builds a complete, passing evidence set for every subcase in the frozen manifest, then breaks one thing per test and checks that the gate rejects it with the expected code. Each negative control restores the evidence and checks that the gate accepts it again. The M01.5 controls add an unmapped claim, a claim mapped to a subcase the manifest does not have, and malformed claims evidence. `tests/Acceptance/CandidateBuildTest.php` builds a throwaway repository twice, once under a different umask, and compares the sha256 values. `tests/Acceptance/HelpMatrixTest.php` runs `bin/molly-help-matrix` against a stub artisan file for each exit code, and against this package's own commands.
+`tests/Acceptance/AcceptanceGateTest.php` builds a complete, passing evidence set for every subcase in the frozen manifest, then breaks one thing per test and checks that the gate rejects it with the expected code. Each negative control restores the evidence and checks that the gate accepts it again. The M01.5 controls add an unmapped claim, a claim mapped to a subcase the manifest does not have, and malformed claims evidence. `tests/Acceptance/CandidateBuildTest.php` builds a throwaway repository twice, once under a different umask, and compares the sha256 values. `tests/Acceptance/HelpMatrixTest.php` runs `bin/molly-help-matrix` against a stub artisan file for each exit code, and against this package's own commands. `tests/Feature/DocExamplesRunnerTest.php` checks the plan against the pages and runs `bin/molly-doc-examples` on a small page with a passing, a failing and three not-run steps.
 
 ```bash
 vendor/bin/pest tests/Acceptance
