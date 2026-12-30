@@ -34,3 +34,24 @@ it already handled the event, or the ticket attempt no longer matches). CI
 does not dispatch work or retry it; a separate approved retry must retain its
 own new attempt and evidence. The scoped PHP unit and core Rust checks do not
 certify the full app or replace deployment verification.
+
+## Holding an exact candidate before push
+
+On macOS and Linux, `molly-core pipeline-review-hold <private-root>` records a
+semantic rejection of the current unpushed candidate. The directory must be
+owned by the effective OS user (mode 0700), with the existing
+`pipeline.sqlite` and an owner-only, regular, single-link
+`review-hold.json` (mode 0600). The receipt's schema is
+`molly.pipeline-review-hold.v1` and it includes `ticket`, `repo`, `attempt`,
+`sha`, `verifier_sha256`, `diff_sha256`, and `review_sha256` only besides
+`schema`. Those evidence digests are assertions from the local owner
+workspace, not independent verification of artifact bytes or proof of a human
+identity.
+
+The hold appends an event without changing the previous build evidence. The
+held candidate retains its write reservation; the coordinator will not accept
+a push, CI completion, or retry for it. The ordinary pipeline stdin does not
+admit this operation, and there is no resume or override operation in this
+version. Do not publish the database or receipt. This control does not prevent
+a privileged operation outside the coordinator, such as a direct Git push or
+an owner editing the SQLite database.
