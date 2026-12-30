@@ -1,5 +1,6 @@
 <?php
 
+use Illuminate\Support\Facades\File;
 use Illuminate\Support\Facades\Http;
 use Laravel\Ai\Prompts\AgentPrompt;
 use Sifrious\Molly\Actions\GenerateChanges;
@@ -226,7 +227,7 @@ it('refuses a scoped Livewire test only when its component cannot exist within t
             expect($author())->toBe($proposal);
         }
     } finally {
-        \Illuminate\Support\Facades\File::deleteDirectory($workspace);
+        File::deleteDirectory($workspace);
     }
 })->with([
     'out-of-scope missing Counter' => ['Counter', false, true],
