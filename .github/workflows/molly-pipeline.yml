@@ -9,7 +9,8 @@ permissions:
 
 jobs:
   verify:
-    name: Pipeline verification
+    name: Molly Rust core
+    if: ${{ !startsWith(github.ref, 'refs/heads/molly-ci/docs/') }}
     runs-on: ubuntu-24.04
     timeout-minutes: 20
     steps:
@@ -22,3 +23,53 @@ jobs:
         run: |
           rustup show active-toolchain
           cargo test --locked -p molly-core
+
+  php:
+    name: Molly PHP unit
+    if: ${{ !startsWith(github.ref, 'refs/heads/molly-ci/docs/') }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          persist-credentials: false
+      - uses: shivammathur/setup-php@c91f2a269170e088f7ac26baf75b2ed61772ce8a
+        with:
+          php-version: '8.5'
+          extensions: dom, mbstring, pdo_sqlite, sqlite3
+          coverage: none
+          tools: composer:v2
+      - name: Test locked PHP package
+        run: |
+          composer install --no-interaction --prefer-dist --no-progress --no-scripts
+          composer validate --strict --no-interaction
+          vendor/bin/pest --colors=never --fail-on-warning --fail-on-risky --fail-on-phpunit-warning tests/Unit
+
+  docs:
+    name: Molly docs only
+    if: ${{ startsWith(github.ref, 'refs/heads/molly-ci/docs/') }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - name: Confirm the candidate has only documentation changes
+        run: |
+          python3 - <<'PY'
+          from pathlib import PurePosixPath
+          import subprocess
+
+          files = subprocess.check_output([
+              "git", "diff", "--no-renames", "--name-only", "-z", "origin/main...HEAD"
+          ]).split(b"\0")
+          files = [PurePosixPath(p.decode("utf-8")) for p in files if p]
+          root_docs = {"README.md", "SECURITY.md", "CHANGELOG.md", "CONTRIBUTING.md"}
+          if not files or any(not (
+              str(p) in root_docs or p.parts[0] == "docs" and p.suffix == ".md"
+          ) for p in files):
+              raise SystemExit("Docs lane refused an empty or non-documentation diff")
+          PY
+      - name: Check documentation links
+        run: python3 bin/molly-docs-check
