@@ -93,6 +93,6 @@ jobs:
               TMPDIR="$hardware_tmp" vendor/bin/pest --colors=never --fail-on-warning --fail-on-risky --fail-on-phpunit-warning \
                 tests/Feature/Hardware/HardwareFixtureCleanupTest.php tests/Feature/Hardware/InspectHardwareTest.php \
                 tests/Feature/ModelFit/ModelFitDecisionTest.php tests/Feature/ModelFit/ModelReadinessTest.php
-              test -z "$(find "$hardware_tmp" -maxdepth 1 -type d -name 'molly-hardware-*' -print -quit)" ;;
+              test -z "$(find "$hardware_tmp" -mindepth 1 -maxdepth 1 -type d -name 'molly-hardware-*' -print -quit)" ;;
             *) exit 2 ;;
           esac
