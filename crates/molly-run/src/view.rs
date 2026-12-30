@@ -255,10 +255,19 @@ pub fn delta_verdict(result: &Value) -> Value {
     match result["outcome"].as_str() {
         Some("no_new_accidental") => serde_json::json!({"outcome": "PASS", "blockers": []}),
         Some("new_accidental_found") => {
-            let blockers: Vec<String> = result["new_accidental"]
+            // Only blocking findings refuse the candidate; a warning is recorded, not a failure.
+            // A journal written before this rule may list only warnings under this outcome.
+            let blocking: Vec<&Value> = result["new_accidental"]
                 .as_array()
                 .into_iter()
                 .flatten()
+                .filter(|finding| finding["severity"] == "blocking")
+                .collect();
+            if blocking.is_empty() {
+                return serde_json::json!({"outcome": "PASS", "blockers": []});
+            }
+            let blockers: Vec<String> = blocking
+                .into_iter()
                 .map(|finding| {
                     format!(
                         "tarpit_new_accidental: {} {} line {}",
