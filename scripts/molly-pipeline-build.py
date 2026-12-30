@@ -280,8 +280,17 @@ def build(args, manifest, leased, base_dir):
             "packet_invalid", "lease ticket is not a safe path")
     root = base_dir / f"{ticket}-attempt-{attempt}"
     task, workflow, repo, revision, loop = frozen_packet(manifest, leased, args.packet_policy)
-    require(loop is None or leased.get("retry_evidence") is None,
-            "packet_invalid", "private rework requires a newly sealed task and loop packet")
+    if loop is not None and leased.get("retry_evidence") is not None:
+        digest = leased["retry_evidence"]
+        valid_sb = (
+            attempt == 2
+            and args.triage_dir is not None
+            and isinstance(digest, str)
+            and DIGEST.fullmatch(digest) is not None
+            and send_back_notes(args.triage_dir / (digest + ".json")) is not None
+        )
+        require(valid_sb,
+                "packet_invalid", "private rework allows at most one valid review send-back retry")
     root.mkdir(mode=0o700, exist_ok=True)
     task = retry_packet(args.triage_dir, leased, task, repo, root)
     environment = dict(os.environ, MOLLY_HOME=str(root / "home"),
@@ -310,7 +319,7 @@ def build(args, manifest, leased, base_dir):
 
 
 def submit_triage(args, accepted):
-    if args.triage_dir is None:
+    if args.triage_dir is None or args.packet_policy == "private":
         return
     paths = sorted(args.triage_dir.glob("*.json"))
     require(len(paths) <= 256, "packet_invalid", "archive old private triage receipts before continuing")
@@ -334,7 +343,7 @@ def submit_triage(args, accepted):
 
 
 def drive(args, manifest):
-    require(args.packet_policy == "ordinary" or args.triage_dir is None,
+    require(args.packet_policy == "ordinary" or args.triage_dir is None or not args.watch,
             "packet_invalid", "private rework needs a new approved packet, not a watched triage directory")
     args.ollama = loopback(args.ollama)
     require(NAME.fullmatch(args.worker) and args.worker not in (".", "..") and len(args.worker) <= 120,

@@ -1,3 +1,4 @@
+import types
 """Structural admission checks; never defines or simulates an operator policy."""
 import hashlib
 import importlib.util
