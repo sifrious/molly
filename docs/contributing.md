@@ -10,9 +10,9 @@ composer install
 
 `composer install` and `composer update` set `git config core.hooksPath .githooks`. Run that command yourself if you installed with `--no-scripts`. The hook in `.githooks/pre-commit` then runs on every commit:
 
-- `composer validate --strict`
-- `vendor/bin/pint --test --dirty --format agent`
-- `python3 bin/molly-docs-check`
+- `composer validate --strict` when the commit changes `composer.json` or `composer.lock`, including removal or rename.
+- `vendor/bin/pint --test --dirty --format agent` when the commit adds or changes PHP or changes `pint.json`. Pint reads the working tree. The hook refuses to check staged PHP or Pint configuration with unstaged changes.
+- `python3 bin/molly-docs-check` on every commit, since a source file or asset can be a documentation link target.
 - Pest on staged files under `tests/`. The flags match the old package-test job: `--fail-on-warning`, `--fail-on-risky`, and `--fail-on-phpunit-warning`. A commit that stages PHP under `src/` and no test file still finishes the hook, and it tells you to run `composer test` before you push. The full suite is too slow to run on every commit.
 
 The `.githooks/commit-msg` hook checks every commit message. It fails on `Closes`, `Fixes` or `Resolves` before a `MME-` ticket id, and on a private codename. See [Review-comment checks](#review-comment-checks).

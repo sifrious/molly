@@ -12,34 +12,44 @@ fail() {
     exit 1
 }
 
-command -v composer >/dev/null 2>&1 || fail "composer is not on PATH."
 command -v python3 >/dev/null 2>&1 || fail "python3 is not on PATH."
-[[ -x vendor/bin/pint && -x vendor/bin/pest ]] || fail "run composer install before committing."
 
-echo "pre-commit: composer validate --strict"
-composer validate --strict --no-interaction
+# Deletions and renames away from these paths also need validation.
+if ! git diff --cached --quiet --no-renames -- composer.json composer.lock; then
+    git diff --quiet -- composer.json composer.lock || fail "stage the remaining Composer changes before committing."
+    command -v composer >/dev/null 2>&1 || fail "composer is not on PATH."
+    echo "pre-commit: composer validate --strict"
+    composer validate --strict --no-interaction
+fi
 
-echo "pre-commit: pint (changed PHP files)"
-vendor/bin/pint --test --dirty --format agent
+php_files=()
+tests=()
+src_changed=0
+while IFS= read -r -d '' file; do
+    case "$file" in
+        *.php) php_files+=("$file") ;;
+    esac
+    case "$file" in
+        src/*.php) src_changed=1 ;;
+        tests/*.php) tests+=("$file") ;;
+    esac
+done < <(git diff --cached --name-only -z --no-renames --diff-filter=ACMT)
+
+if [[ ${#php_files[@]} -gt 0 ]] || ! git diff --cached --quiet --no-renames -- pint.json; then
+    if [[ ${#php_files[@]} -gt 0 ]]; then
+        git --literal-pathspecs diff --quiet -- "${php_files[@]}" || fail "staged PHP has unstaged changes; stage or set aside those changes before committing."
+    fi
+    git diff --quiet -- pint.json || fail "stage the remaining Pint configuration changes before committing."
+    [[ -x vendor/bin/pint ]] || fail "run composer install before committing PHP or Pint configuration."
+    echo "pre-commit: pint (changed PHP files)"
+    vendor/bin/pint --test --dirty --format agent
+fi
 
 echo "pre-commit: documentation links"
 python3 bin/molly-docs-check
 
-staged="$(git diff --cached --name-only --diff-filter=ACMR || true)"
-src_changed=0
-tests=()
-
-if printf '%s\n' "$staged" | grep -Eq '^src/.*\.php$'; then
-    src_changed=1
-fi
-
-while IFS= read -r file; do
-    if [[ -n "$file" ]]; then
-        tests+=("$file")
-    fi
-done < <(printf '%s\n' "$staged" | grep -E '^tests/.*\.php$' || true)
-
 if [[ ${#tests[@]} -gt 0 ]]; then
+    [[ -x vendor/bin/pest ]] || fail "run composer install before committing tests."
     echo "pre-commit: pest (staged tests)"
     vendor/bin/pest --colors=never --fail-on-warning --fail-on-risky --fail-on-phpunit-warning "${tests[@]}"
 elif [[ "$src_changed" -eq 1 ]]; then
