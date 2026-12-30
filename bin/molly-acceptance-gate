@@ -122,11 +122,12 @@ function declaresTest(mixed $declared, array $case): bool
 
 /**
  * The skipped test cases in a junit file. Returns null when the XML is not a junit
- * report and false when the file is not well-formed XML.
+ * report and false when the file is not well-formed XML. $discovered receives the
+ * number of test cases the file holds, skipped or not.
  *
  * @return list<array{file: string, name: string}>|false|null
  */
-function junitSkips(string $path): array|false|null
+function junitSkips(string $path, int &$discovered = 0): array|false|null
 {
     if (! class_exists(DOMDocument::class)) {
         inputError("the dom extension is required to read {$path}");
@@ -143,7 +144,9 @@ function junitSkips(string $path): array|false|null
         return null;
     }
     $skips = [];
+    $discovered = 0;
     foreach ($document->getElementsByTagName('testcase') as $case) {
+        $discovered++;
         foreach ($case->childNodes as $child) {
             if ($child instanceof DOMElement && $child->nodeName === 'skipped') {
                 $skips[] = ['file' => explode('::', $case->getAttribute('file'), 2)[0], 'name' => $case->getAttribute('name')];
@@ -379,6 +382,7 @@ function checkRecord(array $record, array $subcase, array $manifest, array $cand
     $root = realpath($evidenceDir);
     $listed = [];
     $junit = [];
+    $discovered = [];
     foreach ($record['files'] as $i => $file) {
         $path = is_array($file) ? ($file['path'] ?? null) : null;
         $sha = is_array($file) ? ($file['sha256'] ?? null) : null;
@@ -410,11 +414,13 @@ function checkRecord(array $record, array $subcase, array $manifest, array $cand
             $reject('CHECKSUM_MISMATCH', "{$path} listed {$sha}, actual {$actual}");
         }
         if (strtolower(pathinfo($path, PATHINFO_EXTENSION)) === 'xml') {
-            $skips = junitSkips($real);
+            $cases = 0;
+            $skips = junitSkips($real, $cases);
             if ($skips === false) {
                 $reject('MALFORMED_RECORD', "{$path} is not well-formed XML, so the gate cannot read its skipped tests");
             } elseif ($skips !== null) {
                 $junit[$path] = $skips;
+                $discovered[$path] = $cases;
             }
         }
     }
@@ -479,6 +485,28 @@ function checkRecord(array $record, array $subcase, array $manifest, array $cand
             : "{$counts['skipped']} skipped, but the junit files in the record name only {$skipped}");
     } elseif ($counts !== null && $counts['skipped'] > 0 && $counts['skipped'] < $skipped) {
         $reject('SKIP_COUNT_MISMATCH', "{$counts['skipped']} skipped, but the junit files in the record mark {$skipped} tests skipped");
+    }
+
+    // Discovery baseline. Where the manifest sets min_discovered, the gate counts the test
+    // cases itself: every suite run of the candidate must reach the baseline, the runs must
+    // agree with each other, and counts.discovered must be their total.
+    if (isset($subcase['min_discovered'])) {
+        $baseline = $subcase['min_discovered'];
+        if ($discovered === []) {
+            $reject('BELOW_BASELINE', "the record lists no junit file, so the gate cannot count the {$baseline} tests the manifest requires");
+        }
+        foreach ($discovered as $path => $cases) {
+            if ($cases < $baseline) {
+                $reject('BELOW_BASELINE', "{$path} holds {$cases} test cases, below the manifest baseline of {$baseline}");
+            }
+        }
+        if (count(array_unique($discovered)) > 1) {
+            $reject('DISCOVERY_MISMATCH', 'suite runs of one candidate discover different counts: '.implode(', ', array_map(
+                fn (string $path, int $cases) => "{$path} {$cases}", array_keys($discovered), $discovered)));
+        }
+        if ($discovered !== [] && $counts !== null && $counts['discovered'] !== array_sum($discovered)) {
+            $reject('DISCOVERY_MISMATCH', sprintf('counts.discovered is %d, but the junit files in the record hold %d test cases', $counts['discovered'], array_sum($discovered)));
+        }
     }
 
     // Outcome. N/A applies only with a key the manifest declared before the run.
