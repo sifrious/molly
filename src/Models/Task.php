@@ -299,6 +299,13 @@ class Task extends Model
      */
     public function authoringNextStep(array $check, ?AttemptRefusal $refusal): array
     {
+        foreach ($check['causes'] ?? [] as $cause) {
+            if (is_array($cause) && ($cause['cause'] ?? null) === 'pest_run_failed') {
+                $attempt = 'php artisan molly:'.($this->status === 'pending' ? 'start' : 'retry').' '.$this->reference();
+
+                return ['command' => $attempt, 'reason' => 'Fix the test environment before running Molly again. '.($cause['explanation'] ?? '')];
+            }
+        }
         if (($check['test_broken'] ?? false) !== true) {
             return ['command' => $this->lockTestCommand(), 'reason' => 'Review '.$this->test_path.', then lock it.'];
         }
