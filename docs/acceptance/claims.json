@@ -1017,43 +1017,39 @@
   },
   {
    "id": "C029",
-   "text": "On macOS doctor reports sandbox_unavailable because the sandbox needs Linux Landlock, and molly:start refuses to run until isolation is turned off",
+   "text": "When the host has no available sandbox, no container is configured, and the diagnostics override is off, doctor reports sandbox_unavailable and molly:start refuses. A configured working Linux container can preserve isolation.",
    "sources": [
     {
      "file": "README.md",
-     "line": 57
+     "line": 60
     },
     {
      "file": "docs/getting-started.md",
-     "line": 118
+     "line": 148
     },
     {
-     "file": "docs/compatibility.md",
-     "line": 40
-    },
-    {
-     "file": "docs/quickstart-standalone.md",
-     "line": 36
-    },
-    {
-     "file": "docs/index.html",
-     "line": 176
+     "file": "docs/getting-started.md",
+     "line": 160
     }
    ],
    "category": "platform",
    "tests": [
     {
-     "file": "tests/Feature/SandboxCapabilityTest.php",
-     "name": "includes sandbox availability in doctor checks"
+     "file": "tests/Feature/DoctorSandboxTest.php",
+     "name": "keeps the checks of a host without an image"
     },
     {
-     "file": "tests/Feature/SandboxCapabilityTest.php",
-     "name": "refuses the safe workflow when this host cannot isolate writer and verifier processes"
+     "file": "tests/Feature/DoctorSandboxTest.php",
+     "name": "passes an image that a trial container ran in"
+    },
+    {
+     "file": "tests/Feature/LifecycleRecordingTest.php",
+     "name": "leaves an abandoned task failed and retryable when its retry is refused"
     }
    ],
    "subcases": [],
    "mapping": "test",
-   "note": "Host-conditional: the refusal branch runs only on a host without the sandbox."
+   "note": "Deterministic no-sandbox refusal and simulated trial-container admission; not a real container run."
   },
   {
    "id": "C030",
