@@ -534,3 +534,75 @@ mod classes;
 #[cfg(target_os = "macos")]
 #[path = "php_projects/network.rs"]
 mod network;
+
+#[test]
+fn pest_plugin_cache_is_required_without_weakening_only_accounting() {
+    assert!(
+        has_php(),
+        "this regression requires the real locked PHP runner"
+    );
+    let only = PEST_TEST.replace("->toBe(2));", "->toBe(2))->only();");
+    let project = Project::new(
+        "pest-plugin-cache",
+        &[
+            (CALC, WRONG),
+            ("tests/Pest.php", "<?php\n"),
+            ("tests/Unit/AddTest.php", &only),
+            ("tests/Unit/CalcTest.php", CLASS_TEST),
+        ],
+    );
+    project.borrow_packages();
+    let cache = project.repo().join("vendor").join(PLUGINS);
+    let original = std::fs::read(&cache).expect("trusted Pest plugin cache");
+    std::fs::remove_file(&cache).expect("remove cache");
+    let right = add(RIGHT_LINE);
+
+    let missing = project.verdict(&[UNIT], &[PEST], &right);
+    assert_eq!(missing.outcome, Outcome::NotRun);
+    assert!(
+        missing.blockers[0].starts_with("pest_plugin_cache_unavailable:"),
+        "{:?}",
+        missing.blockers
+    );
+    assert!(missing.blockers[0].contains("pest:dump-plugins"));
+    assert!(missing.commands.is_empty());
+
+    std::fs::write(&cache, "not JSON").expect("malformed cache");
+    let malformed = project.verdict(&[UNIT], &[PEST], &right);
+    assert_eq!(
+        (malformed.outcome, malformed.blockers),
+        (missing.outcome, missing.blockers.clone())
+    );
+    std::fs::remove_file(&cache).expect("remove malformed cache");
+    std::fs::create_dir(&cache).expect("nonregular cache");
+    let nonregular = project.verdict(&[UNIT], &[PEST], &right);
+    assert_eq!(
+        (nonregular.outcome, nonregular.blockers),
+        (missing.outcome, missing.blockers)
+    );
+    std::fs::remove_dir(&cache).expect("remove directory");
+
+    let phpunit = project.verdict(&[CLASS], &[PHPUNIT_CLASS], &right);
+    assert_eq!(
+        confirmed(&phpunit),
+        &serde_json::json!(["Tests\\Unit\\CalcTest (3)"])
+    );
+
+    std::fs::write(&cache, original).expect("restore official cache");
+    let incomplete = project.verdict(&[UNIT], &[PEST], &right);
+    assert_eq!(
+        incomplete.outcome,
+        Outcome::Fail,
+        "{:?}",
+        incomplete.blockers
+    );
+    assert!(
+        incomplete
+            .blockers
+            .iter()
+            .any(|line| line.starts_with("test_classes_missing:")
+                || line.starts_with("tests_not_run:")),
+        "{:?}",
+        incomplete.blockers
+    );
+}
