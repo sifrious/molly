@@ -416,7 +416,21 @@ function replayHardwareFixture(string $name, array $commands = [], array $http =
 {
     $fixture = json_decode(File::get(__DIR__.'/Fixtures/hardware/'.$name.'.json'), true, flags: JSON_THROW_ON_ERROR);
     $workspace = sys_get_temp_dir().'/molly-hardware-'.bin2hex(random_bytes(4));
-    File::ensureDirectoryExists($workspace);
+    if (! @mkdir($workspace, 0700)) {
+        throw new RuntimeException('Could not create an exclusive hardware fixture workspace.');
+    }
+    $owner = lstat($workspace);
+    if ($owner === false) {
+        throw new RuntimeException('Could not identify the hardware fixture workspace.');
+    }
+    test()->beforeApplicationDestroyed(static function () use ($workspace, $owner): void {
+        clearstatcache(true, $workspace);
+        $current = @lstat($workspace);
+        if ($current !== false && ! is_link($workspace)
+            && $current['dev'] === $owner['dev'] && $current['ino'] === $owner['ino']) {
+            (new Filesystem)->deleteDirectory($workspace);
+        }
+    });
     $fixture['destination'] = str_replace('{workspace}', $workspace, $fixture['destination']);
     $fixture['commands'] = array_replace($fixture['commands'], $commands);
     $fixture['http'] = array_replace(array_is_list($fixture['http'] ?? []) ? [] : $fixture['http'], $http);
