@@ -192,6 +192,24 @@ The test copies `src`, `tests`, and the Composer autoload files to a temporary f
 
 Limits: the control introduces one fault and runs one test. A pass shows that this assertion reads the reason `VerifyChanges::handle()` returns. It does not measure how many other faults the suite would catch. The log records the checkout's `HEAD`, and the test does not check that the working tree is clean.
 
+## Run the zero discovered tests control
+
+`tests/Acceptance/AcceptanceGateTest.php` runs check `M11.9`. Run the tests from a checkout of the candidate commit, since the zip leaves `tests` out:
+
+```bash
+MOLLY_NEG9_LOG=~/molly-acceptance/evidence/M11.9/neg-9.log vendor/bin/pest tests/Acceptance/AcceptanceGateTest.php --filter 'M11.9'
+```
+
+The test `M11.9 a Pest run that discovers no tests is rejected, and the restored run is accepted` copies the package and `vendor` to a folder under `/tmp`, so the checkout stays unchanged. In the copy, the test runs `vendor/bin/pest --log-junit <file> tests/Unit/Verification` and stores the junit file as the `M11.9` suite run of a passing fixture evidence set. `bin/molly-acceptance-gate` must exit `0` with `ACCEPTED`.
+
+The test then introduces three faults in turn: `tests/Unit/Verification/AttemptEvidenceTest.php` holds no test, the file name no longer ends in `Test.php`, and the file is removed. For each fault, Pest must print `No tests found.`, exit `0`, and write a junit file with no test case. The gate must exit `1` with `ZERO_TESTS` for `M11.9` twice: once while the record still reports the counts of the green run, and once with `counts.discovered` set to 0. The test restores the file, and the same Pest command and the gate must pass again.
+
+`MOLLY_NEG9_LOG` names the file that receives the log: the run ID, the commit, the PHP version, the digests of `composer.lock`, the gate, and the manifest, and each Pest and gate run's command, start and end time, exit code, and result. Without the variable, the test writes no log. The folder that holds the log must already exist.
+
+The other `M11.9` tests in the file edit fixture records without running Pest. They cover a record with `counts.discovered` of 0, a junit file with no test case in two shapes, an empty suite run listed beside a run that holds tests, a test-bearing record with `counts` of `null`, and the boundary of one discovered test, which the gate accepts.
+
+Limits: the evidence set is a fixture, and only the `M11.9` suite run comes from a real Pest run. The control runs one test directory, not the full suite. Outside subcases that set `min_discovered`, the gate does not compare `counts.discovered` with the junit files, so a record may still report more tests than its junit files hold. A record that lists no junit file is checked on `counts` alone. The log records the checkout's `HEAD`, and the test does not check that the working tree is clean.
+
 ## Declare skipped tests
 
 A record may skip a test only when the manifest declared that skip before the run. Each key in `manifest.not_applicable` names the subcases it applies to in `applies_to` and the tests it excuses in `tests`, written as `tests/Feature/SandboxIsolationTest.php: lets the writer change only the allowed file`. A key whose skip is allowed only on some hosts also carries a `when` condition:
@@ -256,7 +274,7 @@ Each rejected subcase lists every code that applies.
 | `FILE_EMPTY` | Every listed file for a manifest evidence name holds no bytes. An empty file beside other evidence in the same directory is allowed. |
 | `CHECKSUM_MISMATCH` | A file's sha256 differs from the record. |
 | `UNSAFE_PATH` | A file path is absolute, uses `..`, or resolves outside the evidence directory. |
-| `ZERO_TESTS` | `counts.discovered` is 0. |
+| `ZERO_TESTS` | `counts.discovered` is 0, or a junit file in the record holds no test case. Pest exits 0 and writes such a file when it finds no tests. |
 | `COUNTS_INCONSISTENT` | `passed + failed + skipped` differs from `discovered`. |
 | `FAILED_BUT_PASS` | `counts.failed` is above 0 and `outcome` is `PASS`. |
 | `UNDECLARED_SKIP` | A skipped junit test case is not named by a `skip_reasons` key that `manifest.not_applicable` declares for this subcase and whose `when` condition holds for that junit file. Also rejected: `skip_reasons` names a key not declared for this subcase, or `counts.skipped` is higher than the number of skipped test cases in the record's junit files. |

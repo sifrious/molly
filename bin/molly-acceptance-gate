@@ -427,6 +427,13 @@ function checkRecord(array $record, array $subcase, array $manifest, array $cand
         }
     }
 
+    // A suite run that found no tests proves nothing, whatever counts the record reports.
+    foreach ($discovered as $path => $cases) {
+        if ($cases === 0) {
+            $reject('ZERO_TESTS', "{$path} holds no test cases");
+        }
+    }
+
     // Each evidence name in the manifest must be listed under <subcase id>/ and hold at least
     // one byte. A record may list empty files, such as a stderr capture, beside other evidence.
     foreach (expectedEvidence($subcase) as $name) {
