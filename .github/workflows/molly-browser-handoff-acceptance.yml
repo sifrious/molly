@@ -4,6 +4,7 @@ on:
     branches:
       - docs/mme-7382-browser-task-handoff
       - docs/mme-9832-rc19-compatibility-evidence
+      - docs/mme-5211-worktree-cleanup
       - fix/mme-9804-authored-test-classification
       - fix/mme-9823-authored-class-scope
       - fix/mme-5630-provider-advice-presentation
@@ -49,6 +50,10 @@ jobs:
             docs/mme-9832-rc19-compatibility-evidence)
               vendor/bin/pest --colors=never --fail-on-warning --fail-on-risky --fail-on-phpunit-warning \
                 tests/Unit/Acceptance/CompatibilityEvidenceDocsTest.php ;;
+            docs/mme-5211-worktree-cleanup)
+              python3 bin/molly-docs-check
+              vendor/bin/pest --colors=never --fail-on-warning --fail-on-risky --fail-on-phpunit-warning \
+                tests/Feature/DocsExamplesTest.php tests/Feature/DocsCheckTest.php ;;
             fix/mme-9804-authored-test-classification)
               vendor/bin/pest --colors=never --fail-on-warning --fail-on-risky --fail-on-phpunit-warning \
                 tests/Feature/AuthoredTestCheckTest.php ;;
