@@ -6,6 +6,7 @@ on:
       - docs/mme-9832-rc19-compatibility-evidence
       - fix/mme-9804-authored-test-classification
       - fix/mme-9823-authored-class-scope
+      - fix/mme-9811-patched-dotenv-floor
 
 permissions:
   contents: read
@@ -47,5 +48,10 @@ jobs:
                 tests/Feature/AiActionsTest.php tests/Feature/AuthoredTestCheckTest.php \
                 tests/Feature/StoryFlowTest.php tests/Feature/LockEnvironmentFailureTest.php \
                 tests/Feature/LockProtectedTestTest.php tests/Unit/Seams/DeclarationSpanTest.php ;;
+            fix/mme-9811-patched-dotenv-floor)
+              composer validate --no-check-publish --no-interaction
+              vendor/bin/pest --colors=never --fail-on-warning --fail-on-risky --fail-on-phpunit-warning \
+                tests/Unit/Contracts/DotenvDependencyFloorTest.php tests/Feature/SecretRedactionTest.php \
+                --filter='patched Dotenv API|double.quoted|multiline|alias' ;;
             *) exit 2 ;;
           esac
