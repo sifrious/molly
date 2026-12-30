@@ -145,7 +145,6 @@ Measurements are separate from Tarpit findings. Lower counts alone do not prove 
 - Issue digest: abc\_def
 - GitHub comment: https://github\.com/o/r/issues/1\#c\-2
 - Recorded pull request: https://github\.com/o/r/pull/2
-- Recorded merge SHA: 0123456789abcdef
 - Display status: merged
 - Lifecycle: workspace\_prepared
 - Lifecycle: created https://example\.test/older
