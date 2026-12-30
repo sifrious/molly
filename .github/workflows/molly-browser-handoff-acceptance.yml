@@ -8,6 +8,7 @@ on:
       - fix/mme-9823-authored-class-scope
       - fix/mme-5630-provider-advice-presentation
       - fix/mme-9811-patched-dotenv-floor
+      - fix/mme-9811-symfony-json-stdout
 
 permissions:
   contents: read
@@ -54,6 +55,10 @@ jobs:
               vendor/bin/pest --colors=never --fail-on-warning --fail-on-risky --fail-on-phpunit-warning \
                 tests/Unit/Contracts/DotenvDependencyFloorTest.php tests/Feature/SecretRedactionTest.php \
                 --filter='patched Dotenv API|double.quoted|multiline|alias' ;;
+            fix/mme-9811-symfony-json-stdout)
+              composer validate --no-check-publish --no-interaction
+              vendor/bin/pest --colors=never --fail-on-warning --fail-on-risky --fail-on-phpunit-warning \
+                tests/Unit/Contracts/SymfonyTranslationStdoutContractTest.php ;;
             fix/mme-5630-provider-advice-presentation)
               vendor/bin/pest --colors=never --fail-on-warning --fail-on-risky --fail-on-phpunit-warning \
                 tests/Feature/TaskAdviceInterfacesTest.php ;;
