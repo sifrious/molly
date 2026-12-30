@@ -442,3 +442,84 @@ BODY],
 it('calls a test-case method on a Laravel response', fn () => $this->get('/counter')->assertAuthenticatedAs(new \stdClass));
 BODY],
 ]);
+
+/** Use the installed Livewire provider in the disposable child Testbench app. */
+function authoredScopeLivewire(string $workspace): void
+{
+    $case = $workspace.'/tests/TestCase.php';
+    $provider = <<<'PHP'
+    protected function getPackageProviders($app): array
+    {
+        return [\Livewire\LivewireServiceProvider::class];
+    }
+
+    PHP;
+    File::put($case, str_replace('    protected function defineWebRoutes', $provider.'    protected function defineWebRoutes', File::get($case)));
+    File::ensureDirectoryExists($workspace.'/app/Livewire');
+    commitGitWorkspace($workspace, 'Register Livewire in the scoped test app');
+}
+
+it('tells the story test writer which application class is planned without making it writable', function (): void {
+    \Illuminate\Support\Facades\Http::preventStrayRequests();
+    authoredScopeLivewire($this->workspace);
+    $test = 'tests/Feature/HelloCounterTest.php';
+    $planned = 'app/Livewire/HelloCounter.php';
+    $task = app(CreateTask::class)->handle(
+        'Write an acceptance test for HelloCounter.', $this->workspace, [], $test,
+        source: ['scope' => ['files' => [$planned]]], allowTestEdits: true,
+    );
+    ChangeWriter::fake([['summary' => 'Test the planned counter.', 'files' => [[
+        'path' => $test,
+        'content' => "<?php\nuse Livewire\\Livewire;\nuse App\\Livewire\\HelloCounter;\nit('renders the planned component', fn () => Livewire::test(HelloCounter::class)->assertSet('count', 0));",
+    ]]]])->preventStrayPrompts();
+    fakeAuthoringCollaborators(1);
+    [$exit, $result] = mollyJson('molly:start', ['task' => $task->id]);
+    expect($exit)->toBe(1)
+        ->and($result['report']['authored_test']['classification'])->toBe('missing_behavior')
+        ->and(is_file($this->workspace.'/'.$planned))->toBeFalse();
+    ChangeWriter::assertPrompted(function ($prompt) use ($test, $planned): bool {
+        $payload = json_decode($prompt->prompt, true, flags: JSON_THROW_ON_ERROR);
+
+        return ($payload['implementation_classes'] ?? null) === ['App\\Livewire\\HelloCounter' => $planned]
+            && array_keys($payload['allowed_files']) === [$test];
+    });
+});
+
+it('keeps a real unsupported scoped class out of the lock without hiding distinct framework errors', function (string $authored, string $classification, string $reason, bool $shouldLock): void {
+    authoredScopeLivewire($this->workspace);
+    $test = 'tests/Feature/HelloCounterTest.php';
+    $task = app(CreateTask::class)->handle(
+        'Test the planned HelloCounter component.', $this->workspace, [], $test,
+        source: ['scope' => ['files' => ['app/Livewire/HelloCounter.php']]], allowTestEdits: true,
+    );
+    File::put($this->workspace.'/'.$test, "<?php\n".$authored);
+    $before = $task->fresh()->only(['allow_test_edits', 'test_digest', 'paths', 'status', 'source']);
+    $check = app(RecordRedBaseline::class)->check($task);
+    $next = app(\Sifrious\Molly\Actions\ReadTaskAttempts::class)->authoringNextStep($task, $check);
+    [$exit, $value] = mollyJson('molly:lock-test', ['task' => $task->id, '--approve' => true]);
+
+    expect($check['classification'])->toBe($classification)
+        ->and($check['reason'])->toBe($reason)
+        ->and(str_contains($next['command'], 'molly:lock-test'))->toBe($shouldLock)
+        ->and($exit)->toBe($shouldLock ? 0 : 1);
+    if ($shouldLock) {
+        expect($value['locked'])->toBeTrue();
+    } else {
+        expect($value['error'])->toStartWith('AUTHORED_TEST_BROKEN:')
+            ->and($task->fresh()->only(['allow_test_edits', 'test_digest', 'paths', 'status', 'source']))->toBe($before);
+    }
+})->with([
+    'ungranted missing application component' => [<<<'PHP'
+use App\Livewire\Counter;
+use Livewire\Livewire;
+it('renders an ungranted component', fn () => Livewire::test(Counter::class)->assertSet('count', 0));
+PHP, 'bootstrap_error', 'application_class_outside_scope', false],
+    'missing but granted application component' => [<<<'PHP'
+use App\Livewire\HelloCounter;
+use Livewire\Livewire;
+it('renders the planned component', fn () => Livewire::test(HelloCounter::class)->assertSet('count', 0));
+PHP, 'missing_behavior', 'tests_failed', true],
+    'missing framework support is still distinct' => [<<<'PHP'
+it('uses a missing framework class', fn () => new \Illuminate\Testing\UnknownScopeSupport());
+PHP, 'bootstrap_error', 'test_support_missing', false],
+]);
