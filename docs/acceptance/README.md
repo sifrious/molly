@@ -155,6 +155,29 @@ The script reads `php artisan list --format=json` and `php artisan <command> --h
 
 The script exits `0` when every row is `ok`, `1` when a call exited `0`, wrote nothing to stderr, or changed a state path, and `2` when it cannot read the artisan file, a state path, the command list, or a command's definition. `--artisan <file>` names another artisan file. Without `--state`, each row records `"state_changed": null` and the run proves nothing about state. The script sends only arguments that Symfony's input parser rejects. It does not send a well-formed argument with an invalid value, such as an unknown task name or an out-of-range `--limit`; `tests/Feature/CommandDiagnosticsTest.php`, `tests/Feature/InvalidTaskInputTest.php`, and `tests/Feature/WorkerCommandTest.php` cover those per command.
 
+## Check JSON output
+
+`bin/molly-json-matrix` runs check `M05.4`. In the consumer application that holds the installed candidate, run:
+
+```bash
+php /path/to/molly/bin/molly-json-matrix --out ~/molly-acceptance/evidence/M05.4/schemas.json
+```
+
+The script reads `php artisan list --format=json` and `php artisan <command> --help --format=json` for every `molly:` and `clever:` command, then makes two kinds of call:
+
+| Case | Call | Documented keys |
+| --- | --- | --- |
+| `invalid_arguments` | Every command that defines `--json`, with `--json --molly-json-matrix-unknown` | `status` and `error` |
+| `documented` | Each command line in `docs/acceptance/json-calls.json`, with `--json` | The `keys` of that command line |
+
+The unknown option makes each command print its error document without doing any work. `docs/acceptance/json-calls.json` lists the command lines whose keys [the commands reference](../reference/commands.md) names: `molly:status`, `molly:worker status`, `molly:settings`, and `molly:providers`. A key such as `tasks.scope` is the key `scope` of the object under `tasks`. `--calls <file>` names another calls file.
+
+`schemas.json` has one row per call with `command`, `case`, `arguments`, `exit_code`, `stdout_bytes`, `stdout_sha256`, `json`, `keys`, `documented_keys`, `missing_keys`, `stderr`, and `ok`. A row is `ok` when stdout is one JSON object with nothing before or after it and the object has every documented key. `keys` lists the top-level keys the command printed. The script records the exit code and stderr and does not judge them.
+
+The script exits `0` when every row is `ok` and `molly:check` is the only command without `--json`. It exits `1` when a call printed something else, a documented key is missing, or another command does not define `--json`, and `2` when it cannot read the artisan file, the calls file, the command list, or a command's definition. `--artisan <file>` names another artisan file.
+
+The check does not cover the success document of a command outside the calls file, the types of the values, or commands that need a saved task or run.
+
 ## Declare skipped tests
 
 A record may skip a test only when the manifest declared that skip before the run. Each key in `manifest.not_applicable` names the subcases it applies to in `applies_to` and the tests it excuses in `tests`, written as `tests/Feature/SandboxIsolationTest.php: lets the writer change only the allowed file`. A key whose skip is allowed only on some hosts also carries a `when` condition:
