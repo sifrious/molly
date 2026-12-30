@@ -381,6 +381,7 @@ function checkRecord(array $record, array $subcase, array $manifest, array $cand
     // Files: each listed file must exist inside the evidence directory and match its sha256.
     $root = realpath($evidenceDir);
     $listed = [];
+    $bytes = [];
     $junit = [];
     $discovered = [];
     foreach ($record['files'] as $i => $file) {
@@ -409,6 +410,7 @@ function checkRecord(array $record, array $subcase, array $manifest, array $cand
 
             continue;
         }
+        $bytes[$path] = filesize($real);
         $actual = hash_file('sha256', $real);
         if ($actual !== $sha) {
             $reject('CHECKSUM_MISMATCH', "{$path} listed {$sha}, actual {$actual}");
@@ -425,7 +427,8 @@ function checkRecord(array $record, array $subcase, array $manifest, array $cand
         }
     }
 
-    // Each evidence name in the manifest must be listed under <subcase id>/.
+    // Each evidence name in the manifest must be listed under <subcase id>/ and hold at least
+    // one byte. A record may list empty files, such as a stderr capture, beside other evidence.
     foreach (expectedEvidence($subcase) as $name) {
         $target = $id.'/'.$name;
         $found = str_ends_with($name, '/')
@@ -433,6 +436,12 @@ function checkRecord(array $record, array $subcase, array $manifest, array $cand
             : array_filter($listed, fn (string $path) => $path === $target);
         if ($found === []) {
             $reject('FILE_MISSING', "manifest evidence {$target} is not listed in the record");
+
+            continue;
+        }
+        $present = array_intersect_key($bytes, array_flip($found));
+        if ($present !== [] && array_sum($present) === 0) {
+            $reject('FILE_EMPTY', "manifest evidence {$target} holds no bytes");
         }
     }
 
