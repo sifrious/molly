@@ -88,8 +88,8 @@ impl LoopGate {
             return Ok(Some(self.document(code, needs_person, &problems)));
         }
         let (task, bytes) = load_task(task_file)?;
-        if let Some(code) = self.private_refusal(&task, &bytes) {
-            return Ok(Some(self.private_document(code)));
+        if let Err(RunError::Loop(document)) = self.private_writer_context(&task, &bytes) {
+            return Ok(Some(*document));
         }
         let folder = task_file.parent().unwrap_or(Path::new("."));
         let repository = folder.join(&task.repo);
@@ -192,9 +192,31 @@ impl LoopGate {
             .checkpoint
             .output(3, "grounded_context", bytes, base)
             .map_err(refuse)?;
-        crate::private_step3::WriterContext::from_verified_output(output, bytes, base, &task.id)
-            .map(Some)
-            .map_err(|code| refuse(&code))
+        let context = crate::private_step3::WriterContext::from_verified_output(
+            output, bytes, base, &task.id,
+        )
+        .map_err(|code| refuse(&code))?;
+        let red = gate
+            .checkpoint
+            .output(4, "grounded_red", bytes, base)
+            .map_err(refuse)?;
+        let context = context
+            .with_grounded_red(red, output, task)
+            .map_err(refuse)?;
+        let (path, sha256, command) = context
+            .red_test()
+            .ok_or_else(|| refuse("private_step4_red_invalid"))?;
+        if self.inventory().is_none_or(|records| {
+            !records.items.iter().any(|item| {
+                !item.already_works
+                    && item.test.path == path
+                    && item.test.sha256 == sha256
+                    && item.test.command == command
+            })
+        }) {
+            return Err(refuse("private_step4_red_not_locked"));
+        }
+        Ok(Some(context))
     }
 
     fn private_refusal(&self, task: &Task, bytes: &[u8]) -> Option<&'static str> {

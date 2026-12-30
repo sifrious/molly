@@ -463,3 +463,48 @@ fn private_checkpoint_refuses_skipped_stages_before_model_or_workspace() {
     assert!(!run.root.join("state").exists());
     assert!(!run.root.join("evidence").exists());
 }
+
+#[test]
+fn private_writer_refuses_a_sealed_but_invalid_stage_three_output() {
+    let mut run = Run::new("private-malformed-context", "http://127.0.0.1:1");
+    run.task = copy_task(&run.root);
+    let base = "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa";
+    let mut task: Value = serde_json::from_slice(&std::fs::read(&run.task).unwrap()).unwrap();
+    task["revision"] = json!(base);
+    let task = serde_json::to_vec(&task).unwrap();
+    std::fs::write(&run.task, &task).unwrap();
+
+    let mut checkpoint: molly_run::loop_gate::PrivateProtocol = serde_json::from_value(json!({
+        "schema": "molly.private-protocol/1",
+        "profile": {"id": "generic-probe", "revision": "1", "stages": [
+            {"id": "a", "required_outputs": ["proof"]},
+            {"id": "b", "required_outputs": ["proof"]},
+            {"id": "c", "required_outputs": ["grounded_context"]},
+            {"id": "writer", "required_outputs": ["patch"]},
+        ]},
+        "task_sha256": sha256_hex(&task), "base_revision": base, "receipts": []
+    }))
+    .unwrap();
+    for (stage, name) in [(1, "proof"), (2, "proof"), (3, "grounded_context")] {
+        checkpoint
+            .record_next(
+                stage,
+                &task,
+                base,
+                [(name.to_owned(), json!({"not_a_pack": true}))].into(),
+            )
+            .unwrap();
+    }
+
+    let mut document = ready();
+    document["private_protocol"] = json!({"run_stage": 4, "checkpoint": checkpoint});
+    let file = run.root.join("loop.json");
+    std::fs::write(&file, document.to_string()).unwrap();
+    run.extra = vec!["--loop".into(), file.display().to_string()];
+    let (exit, response) = run.once();
+    assert_eq!(exit, 7, "{response}");
+    assert_eq!(response["error"], "private_protocol_not_ready");
+    assert_eq!(response["code"], "private_step3_malformed_output");
+    assert!(!run.root.join("state").exists());
+    assert!(!run.root.join("evidence").exists());
+}
