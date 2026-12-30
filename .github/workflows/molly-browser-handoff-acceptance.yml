@@ -18,6 +18,7 @@ on:
 
       - fix/mme-9773-hardware-fixture-cleanup
       - fix/mme-9773-measure-fixture-cleanup
+      - fix/mme-9773-catalogue-fixture-cleanup
 
 permissions:
   contents: read
@@ -106,5 +107,11 @@ jobs:
                 tests/Feature/MeasureFixtureCleanupTest.php tests/Unit/Actions/MeasureComplexityRestoreTest.php \
                 tests/Feature/Hardware/HardwareFixtureCleanupTest.php tests/Feature/Hardware/InspectHardwareTest.php
               test -z "$(find "$measure_tmp" -mindepth 1 -maxdepth 1 -type d \( -name 'molly-measure-*' -o -name 'molly-hardware-*' \) -print -quit)" ;;
+            fix/mme-9773-catalogue-fixture-cleanup)
+              catalogue_tmp=$(mktemp -d "$RUNNER_TEMP/molly-catalogue-ci.XXXXXX")
+              TMPDIR="$catalogue_tmp" vendor/bin/pest --colors=never --fail-on-warning --fail-on-risky --fail-on-phpunit-warning \
+                tests/Feature/CatalogueFixtureCleanupTest.php tests/Unit/ModelFit/TrustedModelCatalogueTest.php \
+                tests/Feature/MeasureFixtureCleanupTest.php tests/Feature/Hardware/HardwareFixtureCleanupTest.php
+              test -z "$(find "$catalogue_tmp" -mindepth 1 -maxdepth 1 -type d \( -name 'molly-catalogue-*' -o -name 'molly-measure-*' -o -name 'molly-hardware-*' \) -print -quit)" ;;
             *) exit 2 ;;
           esac
