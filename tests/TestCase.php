@@ -16,6 +16,15 @@ abstract class TestCase extends Orchestra
 {
     private string $testMollyHome;
 
+    /** @var array<string, array{process: string|false, env: bool, envValue: mixed, server: bool, serverValue: mixed}> */
+    private array $testModelEnv = [];
+
+    private const TEST_MODEL_ENV = [
+        'MOLLY_AGENT' => 'null',
+        'MOLLY_LOCAL_MODEL' => 'null',
+        'OLLAMA_URL' => 'http://localhost:11434',
+    ];
+
     protected function setUp(): void
     {
         // A run reads the settings file in the Molly home. Each test case gets an empty home, so it sees
@@ -24,6 +33,19 @@ abstract class TestCase extends Orchestra
         putenv('MOLLY_HOME='.$this->testMollyHome);
         // Symfony hands $_ENV to the processes a test starts. It drops a variable that only putenv() set.
         $_ENV['MOLLY_HOME'] = $this->testMollyHome;
+        // PHPUnit does not overwrite $_SERVER, which Laravel also reads.
+        foreach (self::TEST_MODEL_ENV as $key => $value) {
+            $this->testModelEnv[$key] = [
+                'process' => getenv($key),
+                'env' => array_key_exists($key, $_ENV),
+                'envValue' => $_ENV[$key] ?? null,
+                'server' => array_key_exists($key, $_SERVER),
+                'serverValue' => $_SERVER[$key] ?? null,
+            ];
+            putenv($key.'='.$value);
+            $_ENV[$key] = $_SERVER[$key] = $value;
+        }
+
         parent::setUp();
 
         Http::preventStrayRequests();
@@ -32,6 +54,20 @@ abstract class TestCase extends Orchestra
     protected function tearDown(): void
     {
         parent::tearDown();
+
+        foreach ($this->testModelEnv as $key => $saved) {
+            putenv($saved['process'] === false ? $key : $key.'='.$saved['process']);
+            if ($saved['env']) {
+                $_ENV[$key] = $saved['envValue'];
+            } else {
+                unset($_ENV[$key]);
+            }
+            if ($saved['server']) {
+                $_SERVER[$key] = $saved['serverValue'];
+            } else {
+                unset($_SERVER[$key]);
+            }
+        }
 
         putenv('MOLLY_HOME');
         unset($_ENV['MOLLY_HOME']);

@@ -5,6 +5,7 @@ namespace Sifrious\Molly;
 use Illuminate\Support\ServiceProvider;
 use Laravel\Mcp\Facades\Mcp;
 use Livewire\Livewire;
+use Prism\Prism\PrismServiceProvider;
 use Sifrious\Molly\Acceptance\MacOsVerifierPermissionInspector;
 use Sifrious\Molly\Acceptance\MacOsVerifierPermissionRequester;
 use Sifrious\Molly\Acceptance\VerifierPermissionInspector;
@@ -104,6 +105,8 @@ class MollyServiceProvider extends ServiceProvider
 {
     public function register(): void
     {
+        // Laravel returns the existing provider when the host application already registered Prism.
+        $this->app->register(PrismServiceProvider::class);
         $this->app->bind(FalseGreenVerifier::class, DetectFalseGreen::class);
         $this->app->bind(VerifierPermissionInspector::class, MacOsVerifierPermissionInspector::class);
         $this->app->bind(VerifierPermissionRequester::class, MacOsVerifierPermissionRequester::class);

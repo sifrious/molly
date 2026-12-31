@@ -13,8 +13,15 @@ return [
     'agent' => env('MOLLY_AGENT'),
     'model' => env('MOLLY_LOCAL_MODEL'),
     /*
+     | The Prism provider Molly calls by default: ollama unless MOLLY_PROVIDER names
+     | another Prism provider, such as anthropic or gemini. A step, group or workflow
+     | can choose its own provider and model, which wins over this default.
+     | See docs/reference/configuration.md.
+     */
+    'provider' => env('MOLLY_PROVIDER', 'ollama'),
+    /*
      | The providers Molly may contact, as a comma-separated list of claude-code,
-     | anthropic-api, ollama, amp and typesafe. claude means the first two and
+     | anthropic, gemini, ollama, amp and typesafe. claude means claude-code and anthropic, and
      | all means every one. Null or empty sets no limit. Molly refuses any
      | other provider with PROVIDER_NOT_ALLOWED before it contacts it, and
      | refuses every provider while the list is invalid. See docs/providers.md.

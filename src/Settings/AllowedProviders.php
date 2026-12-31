@@ -12,9 +12,9 @@ use Sifrious\Molly\CodedMessage;
  */
 final readonly class AllowedProviders
 {
-    public const NAMES = ['claude-code', 'anthropic-api', 'ollama', 'amp', 'typesafe'];
+    public const NAMES = ['claude-code', 'anthropic', 'gemini', 'ollama', 'amp', 'typesafe'];
 
-    public const CLAUDE = ['claude-code', 'anthropic-api'];
+    public const CLAUDE = ['claude-code', 'anthropic'];
 
     /** @param  list<string>|null  $names  null allows every provider */
     private function __construct(private ?array $names) {}
@@ -41,6 +41,7 @@ final readonly class AllowedProviders
             $names = [...$names, ...match (true) {
                 $item === 'all' => self::NAMES,
                 $item === 'claude' => self::CLAUDE,
+                $item === 'anthropic-api' => ['anthropic'],
                 in_array($item, self::NAMES, true) => [$item],
                 $item === '' => throw self::invalid('MOLLY_PROVIDERS has an empty item'),
                 default => throw self::invalid('MOLLY_PROVIDERS names '.json_encode($item, JSON_UNESCAPED_SLASHES | JSON_UNESCAPED_UNICODE | JSON_INVALID_UTF8_SUBSTITUTE).', which is not a provider'),
@@ -83,11 +84,20 @@ final readonly class AllowedProviders
 
     public function allows(string $provider): bool
     {
+        // Existing workflow and usage records name the same Anthropic API provider anthropic-api.
+        if ($provider === 'anthropic-api') {
+            $provider = 'anthropic';
+        }
+
         return $this->names === null || in_array($provider, $this->names, true);
     }
 
     public function ensure(string $provider): void
     {
+        if ($provider === 'anthropic-api') {
+            $provider = 'anthropic';
+        }
+
         if ($this->allows($provider)) {
             return;
         }

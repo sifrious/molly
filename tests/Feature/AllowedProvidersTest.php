@@ -88,7 +88,7 @@ function doctorChecks(string $workspace): array
 
 dataset('refusing lists', [
     'claude only' => ['claude', 'PROVIDER_NOT_ALLOWED: '],
-    'invalid' => ['ollama,gemini', 'PROVIDERS_INVALID: '],
+    'invalid' => ['ollama,mistral', 'PROVIDERS_INVALID: '],
 ]);
 
 it('sends no model prompt to Ollama', function (string $list, string $code) {
@@ -372,10 +372,10 @@ it('prints the list for the Ask panel of the Bloom plugin and contacts nobody', 
         ->and(json_decode(Artisan::output(), true))->toBe($payload);
     expectNoProviderContact();
 })->with([
-    'no list' => [null, ['status' => 'ok', 'limited' => false, 'allowed' => ['claude-code', 'anthropic-api', 'ollama', 'amp', 'typesafe']]],
-    'all' => ['all', ['status' => 'ok', 'limited' => false, 'allowed' => ['claude-code', 'anthropic-api', 'ollama', 'amp', 'typesafe']]],
-    'claude' => ['claude', ['status' => 'ok', 'limited' => true, 'allowed' => ['claude-code', 'anthropic-api']]],
-    'a wrong name' => ['cloud', ['status' => 'error', 'error' => 'PROVIDERS_INVALID: MOLLY_PROVIDERS names "cloud", which is not a provider. Use a comma-separated list of claude-code, anthropic-api, ollama, amp, typesafe, claude, or all, or remove MOLLY_PROVIDERS to allow every provider. Then run php artisan config:clear. Molly contacts no provider until the list is valid.']],
+    'no list' => [null, ['status' => 'ok', 'limited' => false, 'allowed' => ['claude-code', 'anthropic', 'gemini', 'ollama', 'amp', 'typesafe']]],
+    'all' => ['all', ['status' => 'ok', 'limited' => false, 'allowed' => ['claude-code', 'anthropic', 'gemini', 'ollama', 'amp', 'typesafe']]],
+    'claude' => ['claude', ['status' => 'ok', 'limited' => true, 'allowed' => ['claude-code', 'anthropic']]],
+    'a wrong name' => ['cloud', ['status' => 'error', 'error' => 'PROVIDERS_INVALID: MOLLY_PROVIDERS names "cloud", which is not a provider. Use a comma-separated list of claude-code, anthropic, gemini, ollama, amp, typesafe, claude, or all, or remove MOLLY_PROVIDERS to allow every provider. Then run php artisan config:clear. Molly contacts no provider until the list is valid.']],
 ]);
 
 it('reads the variable as it is written, so null is a wrong name and not an open list', function (string $value) {

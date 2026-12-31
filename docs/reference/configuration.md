@@ -20,7 +20,8 @@ Restart queue workers after configuration changes.
 | Setting | Default | Purpose |
 | --- | --- | --- |
 | `molly.agent` | `null` (`ollama`) | `ollama` or `amp`. Environment: `MOLLY_AGENT`. |
-| `molly.model` | `null` | The exact local Ollama model name. Environment: `MOLLY_LOCAL_MODEL`. |
+| `molly.model` | `null` | The default model name for the configured provider. For Ollama, the exact installed local model. Environment: `MOLLY_LOCAL_MODEL`. See [Model and provider through Prism](#model-and-provider-through-prism). |
+| `molly.provider` | `ollama` | The default Prism provider. Environment: `MOLLY_PROVIDER`. |
 | `molly.providers` | `null` (no limit) | The providers Molly may contact, as a comma-separated list. Environment: `MOLLY_PROVIDERS`. See [Allowed providers](#allowed-providers). |
 | `molly.timeout` | `null` (`180`) | Seconds allowed for each model request. A request that runs longer fails with `PROVIDER_TIMEOUT`. |
 | `molly.memory.headroom_gb` | `11` | Gigabytes (10^9 bytes) that must stay free beyond an Ollama model's size, both when the fit decision checks total memory and before Molly lets Ollama load the model. See [Memory](#memory). |
@@ -73,6 +74,36 @@ False-green detection is off until you enable it:
 
 [Verification](../verification.md) explains what each verifier checks.
 
+## Model and provider through Prism
+
+Molly sends structured generation, review, story and readiness calls through [Prism](https://github.com/prism-php/prism). Both defaults are read from `config/molly.php`:
+
+- `MOLLY_LOCAL_MODEL` sets `molly.model`, the global default model. The existing name is kept, so `.env` files written by `molly:setup` and `molly-core` continue to work.
+- `MOLLY_PROVIDER` sets `molly.provider`, the Prism provider. When it is not set, Molly uses local Ollama.
+
+```dotenv
+MOLLY_PROVIDER=ollama
+MOLLY_LOCAL_MODEL=your-installed-model
+```
+
+Molly can use any local or cloud model on any step or group. A step, a group and a workflow can each name a `provider` and `model` pair, and the first one that names a model wins:
+
+1. The step.
+2. The group that contains the step.
+3. The workflow.
+4. The run settings: the Orb, the task's overrides, the application with `MOLLY_LOCAL_MODEL`, the machine settings, and then the default. With no override, this is `MOLLY_PROVIDER` and `MOLLY_LOCAL_MODEL`.
+
+An override that names a model but no provider uses `MOLLY_PROVIDER`. `ResolveModelTarget` resolves the pair, and `LocalOllama::promptFor()` sends it through Prism. Step and group agents (MME-10168) and the shared workflow config (MME-10164) can pass their settings to this call; the existing generation and review actions use the run settings until they do.
+
+A cloud provider, such as `anthropic`, uses its own key and URL from Prism's configuration. Molly never switches to a cloud provider on its own. Ollama still has to be a local model on a loopback URL, and every provider must be allowed by `MOLLY_PROVIDERS` when that list is set. The Rust runner and Amp are unchanged.
+
+```dotenv
+# Only needed when a cloud provider is explicitly selected.
+# ANTHROPIC_API_KEY=
+# GEMINI_API_KEY=
+# OPENAI_API_KEY=
+```
+
 ## Allowed providers
 
 `MOLLY_PROVIDERS` lists the providers Molly may contact, separated by commas:
@@ -84,11 +115,12 @@ MOLLY_PROVIDERS=claude,ollama
 | Value | Allows |
 | --- | --- |
 | `claude-code` | Claude Code, through `molly-core` |
-| `anthropic-api` | The Anthropic API, through `molly-core` or the question form of a run |
+| `anthropic` | The Anthropic API, through Prism, `molly-core` or the question form of a run |
+| `gemini` | The Gemini API, through Prism |
 | `ollama` | The local Ollama API and its command-line tool |
 | `amp` | The Amp command-line tool |
 | `typesafe` | [Jev](#jev) requests to TypeSafe |
-| `claude` | `claude-code` and `anthropic-api` |
+| `claude` | `claude-code` and `anthropic` |
 | `all` | Every provider |
 
 When the variable is not set or is empty, Molly limits nothing. Values are case-sensitive, and spaces around them are ignored.
@@ -101,7 +133,7 @@ The PHP loop writes only with `ollama` or `amp`. With `MOLLY_PROVIDERS=claude`, 
 
 An unknown value or an empty item, as in `claude,,ollama`, fails with `PROVIDERS_INVALID`, and Molly contacts no provider until you correct it. `molly:doctor` reports either problem as a failed check.
 
-The question form of a run page and of `molly-core serve` follows the list too. A loopback endpoint counts as `ollama`, whatever serves it. A hosted endpoint is known by its key: `ANTHROPIC_API_KEY` counts as `anthropic-api` and `TYPESAFE_API_KEY` as `typesafe`. Any other hosted endpoint works only without a list. The Ask panel of the Bloom plugin reads the list with `molly:providers --json`. See [The Ask panel in Bloom](../providers.md#the-ask-panel-in-bloom).
+The question form of a run page and of `molly-core serve` follows the list too. A loopback endpoint counts as `ollama`, whatever serves it. A hosted endpoint is known by its key: `ANTHROPIC_API_KEY` counts as `anthropic` and `TYPESAFE_API_KEY` as `typesafe`. Any other hosted endpoint works only without a list. The Ask panel of the Bloom plugin reads the list with `molly:providers --json`. See [The Ask panel in Bloom](../providers.md#the-ask-panel-in-bloom).
 
 The list does not grant permission to spend. A run that uses a metered API also needs [`usage.allow_metered`](../settings.md#what-is-in-it). The question form does not check that setting, as before. After a change, run `php artisan config:clear` and restart the queue worker. See [Providers](../providers.md) for the workflows of each provider.
 
@@ -281,7 +313,8 @@ Passes are off unless both an address and a token are set. Molly reads `MOLLY_HU
 | Variable | Meaning |
 | --- | --- |
 | `MOLLY_AGENT` | `ollama` or `amp` |
-| `MOLLY_LOCAL_MODEL` | Installed Ollama model name |
+| `MOLLY_LOCAL_MODEL` | Global default model name. For Ollama, an installed local model |
+| `MOLLY_PROVIDER` | Default Prism provider. Not set means `ollama` |
 | `MOLLY_PROVIDERS` | The providers Molly may contact. Not set means no limit. See [Allowed providers](#allowed-providers) |
 | `OLLAMA_URL` | Local Ollama endpoint |
 | `OLLAMA_MODELS` | The models directory `molly:preflight` and `molly:install-model` measure when `--destination` is not given |

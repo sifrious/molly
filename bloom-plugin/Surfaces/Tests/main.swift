@@ -189,11 +189,14 @@ do {
         AskProviderList.refusal(provider, endpoint: endpoint, outcome: outcome) != nil
     }
 
-    let open = providers(#"{"status":"ok","limited":false,"allowed":["claude-code","anthropic-api","ollama","amp","typesafe"]}"#)
+    let open = providers(#"{"status":"ok","limited":false,"allowed":["claude-code","anthropic","ollama","amp","typesafe"]}"#)
     check(!refused(.ollama, "", open) && !refused(.openAICompatible, remote, open) && !refused(.openAICompatible, loopback, open) && !refused(.claudeCode, "", open), "without a list every provider may be asked")
     check(AskProviderList(open)?.offered == [.ollama, .claudeCode, .openAICompatible], "without a list Ollama stays first")
 
-    let claude = providers(#"{"status":"ok","limited":true,"allowed":["claude-code","anthropic-api"]}"#)
+    let anthropicAndOllama = providers(#"{"status":"ok","limited":true,"allowed":["anthropic","ollama"]}"#)
+    check(!refused(.ollama, "", anthropicAndOllama), "anthropic-api alias list keeps Ollama enabled")
+
+    let claude = providers(#"{"status":"ok","limited":true,"allowed":["claude-code","anthropic"]}"#)
     check(refused(.ollama, "", claude) && refused(.openAICompatible, loopback, claude) && refused(.openAICompatible, remote, claude), "a Claude list refuses Ollama and every endpoint")
     check(!refused(.claudeCode, "", claude) && AskProviderList(claude)?.offered == [.claudeCode], "a Claude list offers Claude alone")
 

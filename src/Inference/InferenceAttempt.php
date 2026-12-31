@@ -35,6 +35,7 @@ final class InferenceAttempt
             'failure_code' => null,
             'requests' => [],
             'sdk_usage' => null,
+            'done_reason' => null,
             'amp_events' => [],
         ];
     }
@@ -164,6 +165,12 @@ final class InferenceAttempt
         ($this->changed)();
     }
 
+    public function doneReason(?string $reason): void
+    {
+        $this->record['done_reason'] = self::name($reason);
+        ($this->changed)();
+    }
+
     /**
      * SDK usage is kept separately: its zero defaults cannot establish provider-reported counts.
      * The raw response is a fallback for clients whose HTTP events were not observed.
@@ -173,11 +180,11 @@ final class InferenceAttempt
         $usage = $response->usage ?? null;
         if (is_object($usage)) {
             $this->record['sdk_usage'] = [
-                'input_tokens' => self::count($usage->inputTokens ?? null),
-                'output_tokens' => self::count($usage->outputTokens ?? null),
+                'input_tokens' => self::count($usage->inputTokens ?? $usage->promptTokens ?? null),
+                'output_tokens' => self::count($usage->outputTokens ?? $usage->completionTokens ?? null),
                 'cache_read_input_tokens' => self::count($usage->cacheReadInputTokens ?? null),
                 'cache_write_input_tokens' => self::count($usage->cacheWriteInputTokens ?? null),
-                'reasoning_tokens' => self::count($usage->reasoningTokens ?? null),
+                'reasoning_tokens' => self::count($usage->reasoningTokens ?? $usage->thoughtTokens ?? null),
                 'model' => self::name($response->meta->model ?? null),
                 'source' => 'sdk_defaults_possible',
             ];

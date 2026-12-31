@@ -44,23 +44,27 @@ fn a_claude_only_list_refuses_the_local_model_and_never_connects_to_ollama() {
         "{stderr}"
     );
     assert!(
-        stderr.contains("MOLLY_PROVIDERS allows only claude-code, anthropic-api"),
+        stderr.contains("MOLLY_PROVIDERS allows only claude-code, anthropic"),
         "{stderr}"
     );
 }
 
 #[test]
 fn a_value_that_is_not_a_list_stops_the_run_before_it_starts() {
-    let stderr = refused("allow-unknown", "claude,gemini");
+    let stderr = refused("allow-unknown", "claude,mistral");
     assert!(
-        stderr.contains("providers_invalid: MOLLY_PROVIDERS names \"gemini\""),
+        stderr.contains("providers_invalid: MOLLY_PROVIDERS names \"mistral\""),
         "{stderr}"
     );
 }
 
 #[test]
 fn a_list_that_allows_ollama_runs_the_local_model() {
-    for (run_id, providers) in [("allow-blank", ""), ("allow-both", "claude,ollama")] {
+    for (run_id, providers) in [
+        ("allow-blank", ""),
+        ("allow-both", "claude,ollama"),
+        ("allow-anthropic-api-ollama", "anthropic-api,ollama"),
+    ] {
         let model = fake_ollama(vec![Reply::Answer(FIXED)]);
         let run = Run::new(run_id, &model.url);
         let output = run_under(&run, providers);

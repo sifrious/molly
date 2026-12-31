@@ -9,10 +9,17 @@ use crate::{ProviderKind, env};
 
 /// Every name a list may hold, in the order a list is printed. `amp` and `typesafe` are
 /// providers of the PHP package, which reads the same variable; no Rust adapter has them.
-const NAMES: [&str; 5] = ["claude-code", "anthropic-api", "ollama", "amp", "typesafe"];
+const NAMES: [&str; 6] = [
+    "claude-code",
+    "anthropic",
+    "gemini",
+    "ollama",
+    "amp",
+    "typesafe",
+];
 
 /// What the shorthand `claude` stands for.
-const CLAUDE: [&str; 2] = ["claude-code", "anthropic-api"];
+const CLAUDE: [&str; 2] = ["claude-code", "anthropic"];
 
 /// PHP's `trim()` characters, so both readers accept the same text.
 const TRIMMED: [char; 6] = [' ', '\t', '\n', '\r', '\0', '\x0B'];
@@ -81,6 +88,7 @@ impl AllowList {
             match item {
                 "all" => named.extend(NAMES),
                 "claude" => named.extend(CLAUDE),
+                "anthropic-api" => named.push("anthropic"),
                 "" => {
                     return Err(AllowListError(format!(
                         "{} has an empty item",
@@ -115,6 +123,12 @@ impl AllowList {
     /// a hosted endpoint of the dashboard's Ask panel, is allowed only without a list.
     #[must_use]
     pub fn allows_name(&self, name: &str) -> bool {
+        // Existing workflows and accounting records call the same provider anthropic-api.
+        let name = if name == "anthropic-api" {
+            "anthropic"
+        } else {
+            name
+        };
         self.names
             .as_ref()
             .is_none_or(|names| names.contains(&name))
@@ -170,7 +184,7 @@ mod tests {
             " \t\n",
             "all",
             "ollama,all",
-            "claude,ollama,amp,typesafe",
+            "claude,gemini,ollama,amp,typesafe",
         ] {
             assert_eq!(
                 AllowList::parse(value),
@@ -180,13 +194,14 @@ mod tests {
             assert_eq!(allowed(value), every, "{value:?}");
         }
         assert_eq!(allowed("claude"), ["claude-code", "anthropic-api"]);
+        assert_eq!(allowed("anthropic-api,ollama"), ["ollama", "anthropic-api"]);
         assert_eq!(allowed(" claude-code , claude-code"), ["claude-code"]);
         assert_eq!(allowed("ollama"), ["ollama"]);
         assert_eq!(allowed("claude,ollama"), every);
         assert!(allowed("amp,typesafe").is_empty());
         assert_eq!(
             AllowList::parse("ollama,claude").expect("list").to_string(),
-            "claude-code, anthropic-api, ollama"
+            "claude-code, anthropic, ollama"
         );
     }
 
@@ -195,7 +210,7 @@ mod tests {
         for value in [
             "claud",
             "Claude",
-            "all,gemini",
+            "all,mistral",
             "claude,,ollama",
             "claude,",
             ",",
@@ -221,6 +236,6 @@ mod tests {
             .expect("refused");
         assert!(refusal.starts_with("provider_not_allowed:ollama: stage patch asks"));
         assert!(refusal.contains("qwen3-coder:30b"));
-        assert!(refusal.contains("claude-code, anthropic-api"));
+        assert!(refusal.contains("claude-code, anthropic"));
     }
 }
