@@ -60,7 +60,11 @@ fn a_value_that_is_not_a_list_stops_the_run_before_it_starts() {
 
 #[test]
 fn a_list_that_allows_ollama_runs_the_local_model() {
-    for (run_id, providers) in [("allow-blank", ""), ("allow-both", "claude,ollama")] {
+    for (run_id, providers) in [
+        ("allow-blank", ""),
+        ("allow-both", "claude,ollama"),
+        ("allow-anthropic-api-ollama", "anthropic-api,ollama"),
+    ] {
         let model = fake_ollama(vec![Reply::Answer(FIXED)]);
         let run = Run::new(run_id, &model.url);
         let output = run_under(&run, providers);

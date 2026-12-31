@@ -88,6 +88,7 @@ impl AllowList {
             match item {
                 "all" => named.extend(NAMES),
                 "claude" => named.extend(CLAUDE),
+                "anthropic-api" => named.push("anthropic"),
                 "" => {
                     return Err(AllowListError(format!(
                         "{} has an empty item",
@@ -193,6 +194,7 @@ mod tests {
             assert_eq!(allowed(value), every, "{value:?}");
         }
         assert_eq!(allowed("claude"), ["claude-code", "anthropic-api"]);
+        assert_eq!(allowed("anthropic-api,ollama"), ["ollama", "anthropic-api"]);
         assert_eq!(allowed(" claude-code , claude-code"), ["claude-code"]);
         assert_eq!(allowed("ollama"), ["ollama"]);
         assert_eq!(allowed("claude,ollama"), every);

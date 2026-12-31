@@ -41,6 +41,7 @@ final readonly class AllowedProviders
             $names = [...$names, ...match (true) {
                 $item === 'all' => self::NAMES,
                 $item === 'claude' => self::CLAUDE,
+                $item === 'anthropic-api' => ['anthropic'],
                 in_array($item, self::NAMES, true) => [$item],
                 $item === '' => throw self::invalid('MOLLY_PROVIDERS has an empty item'),
                 default => throw self::invalid('MOLLY_PROVIDERS names '.json_encode($item, JSON_UNESCAPED_SLASHES | JSON_UNESCAPED_UNICODE | JSON_INVALID_UTF8_SUBSTITUTE).', which is not a provider'),

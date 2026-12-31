@@ -28,6 +28,7 @@ it('allows the providers a list names', function (string $value, array $names) {
     'all and a name' => ['all,ollama', AllowedProviders::NAMES],
     'every name' => ['typesafe,amp,ollama,gemini,anthropic,claude-code', AllowedProviders::NAMES],
     'anthropic' => ['anthropic', ['anthropic']],
+    'anthropic-api alias' => ['anthropic-api,ollama', ['anthropic', 'ollama']],
     'gemini' => ['gemini,ollama', ['gemini', 'ollama']],
 ]);
 
