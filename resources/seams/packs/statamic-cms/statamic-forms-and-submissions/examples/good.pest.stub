@@ -1,0 +1,17 @@
+<?php
+// Good example: submit through the real form endpoint and assert the stored allowed data.
+it('stores a valid submission through the real form endpoint', function () {
+    $response = $this->post('/forms/contact', [
+        'name' => 'Ada Lovelace',
+        'email' => 'ada@example.test',
+        'message' => 'Hello from the good example.',
+    ]);
+
+    $response->assertOk();
+
+    $submission = Statamic\Facades\FormSubmission::whereForm('contact')->first();
+
+    expect($submission)->not->toBeNull();
+    expect($submission->data()['name'])->toBe('Ada Lovelace');
+    expect($submission->data()['email'])->toBe('ada@example.test');
+});

@@ -1,0 +1,33 @@
+{
+  "schema_version": 1,
+  "seam_id": "statamic-cms/statamic-forms-and-submissions",
+  "pack_version": "1.0.0",
+  "template_version": "1.0.0",
+  "package": {
+    "name": "statamic/cms",
+    "versions": "^5.0 || ^6.0"
+  },
+  "source_guide_id": "MME-6503",
+  "guide_url": "https://linear.app/sifirous/issue/MME-6503",
+  "tickets": {
+    "parent": "MME-6829",
+    "generator": "MME-6830",
+    "verification": "MME-6831"
+  },
+  "layer": "Application coordination",
+  "adapter": "statamic-forms-and-submissions",
+  "capabilities": [
+    "php",
+    "pest",
+    "statamic-forms"
+  ],
+  "files": [
+    "manifest.json",
+    "instructions.md",
+    "input.schema.json",
+    "plan.json",
+    "examples/good.pest.stub",
+    "examples/bad.pest.stub",
+    "templates/feature.pest.stub"
+  ]
+}

@@ -1,0 +1,6 @@
+<?php
+
+// This does not invoke the real form endpoint.
+it('stores a valid submission', function () {
+    expect('Ada Lovelace')->toBeString();
+});
