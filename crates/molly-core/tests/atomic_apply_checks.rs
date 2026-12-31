@@ -33,17 +33,28 @@ fn v1(run: &Run, runtime: &str, implement: &str) {
     );
 }
 
-/// Give the task a second authorized file, so a reply names its files.
-fn two_files(run: &Run) {
+/// Give the task a second authorized file. With `whole_files` the task says
+/// `"bounded_edit": false`, so the model is asked for the files envelope.
+fn two_files(run: &Run, whole_files: bool) {
     let mut task: Value =
         serde_json::from_slice(&std::fs::read(&run.task).expect("task")).expect("json");
     task["authorized_files"] = json!(["src/lib.rs", "src/extra.rs"]);
+    if whole_files {
+        task["bounded_edit"] = json!(false);
+    }
     std::fs::write(&run.task, task.to_string()).expect("task");
 }
 
+/// The files envelope of a task with `"bounded_edit": false`, with new contents for `path`.
 fn envelope(path: &str) -> Reply {
     let files = json!({"summary": "Change it.", "files": [{"path": path, "content": "// x\n"}]});
     answer(format!("```json\n{files}\n```\n"))
+}
+
+/// The exact edits that a task asks for by default, with one edit of `path`.
+fn exact_edit(path: &str) -> Reply {
+    let edits = json!({"edits": [{"path": path, "find": "fn main", "replace": "// x\nfn main"}]});
+    answer(format!("```json\n{edits}\n```\n"))
 }
 
 /// The run fails because its one reply was refused for `reason`: nothing was written and the
@@ -107,10 +118,13 @@ fn a_reply_that_names_a_file_out_of_scope_writes_nothing() {
         ),
         ("apply-unlisted", "src/main.rs", "src/main.rs"),
     ] {
-        let model = fake_ollama(vec![envelope(path)]);
-        let run = own_copy(FIXTURE, run_id, &model.url);
-        two_files(&run);
-        assert_refused(&run, reason);
-        assert!(!run.root.join("outside.rs").exists());
+        // Once in each reply format: the exact edits, and the files envelope.
+        for (whole_files, reply) in [(false, exact_edit(path)), (true, envelope(path))] {
+            let model = fake_ollama(vec![reply]);
+            let run = own_copy(FIXTURE, run_id, &model.url);
+            two_files(&run, whole_files);
+            assert_refused(&run, reason);
+            assert!(!run.root.join("outside.rs").exists());
+        }
     }
 }

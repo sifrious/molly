@@ -13,6 +13,7 @@ mod support;
 use std::path::Path;
 
 use molly_run::materialize;
+use molly_run::standalone_suite::exact_edit_reply;
 use molly_verify::{git, scratch_dir};
 use serde_json::Value;
 use support::standalone::{
@@ -27,9 +28,10 @@ fn base_code() -> String {
     std::fs::read_to_string(fixture(FIXTURE).dir.join("repo/src/lib.rs")).expect("lib.rs")
 }
 
-/// A reply with `code` in one code block, after some words.
+/// A reply that makes `code` of the authorized file with one exact edit, after some words.
 fn code(words: &str, code: &str) -> Reply {
-    answer(format!("{words}\n```rust\n{code}```\n"))
+    let edit = exact_edit_reply("src/lib.rs", &base_code(), code);
+    answer(format!("{words}\n{edit}"))
 }
 
 /// The run's verdict and blockers, after checking that it is not `PASS`.
@@ -133,7 +135,16 @@ fn invalid_model_output_is_never_applied() {
 
 #[test]
 fn an_empty_diff_is_refused() {
-    let model = fake_ollama(vec![code("Done.", &base_code())]);
+    // Two exact edits that undo each other, so the reply applies and the file is as it was.
+    let (find, replace) = (
+        "let mut name: Option<String> = None;",
+        "let mut name = None::<String>;",
+    );
+    let edits = serde_json::json!({"edits": [
+        {"path": "src/lib.rs", "find": find, "replace": replace},
+        {"path": "src/lib.rs", "find": replace, "replace": find},
+    ]});
+    let model = fake_ollama(vec![answer(format!("Done.\n```json\n{edits}\n```\n"))]);
     let run = own_copy(FIXTURE, "control-empty", &model.url);
 
     let blockers = refused(&run, &run.once(), "FAIL");

@@ -11,6 +11,7 @@ mod support;
 use std::path::{Path, PathBuf};
 
 use molly_run::materialize;
+use molly_run::standalone_suite::exact_edit_reply;
 use molly_verify::{git, scratch_dir, sha256_hex};
 use serde_json::{Value, json};
 use support::standalone::{answer, count, document, fixture, is, own_copy, reference};
@@ -341,7 +342,8 @@ fn not_run_and_review_required_stay_apart_from_fail_also_on_replay() {
             case.opens
         ),
     );
-    let code = |text: &str| answer(format!("```rust\n{text}```\n"));
+    // The exact edit that makes `text` of the authorized file.
+    let code = |text: &str| answer(exact_edit_reply("src/lib.rs", &base, text));
     let rows: [(&'static str, Vec<Reply>, &str, i32, &str); 3] = [
         (
             "apart-not-run",

@@ -31,7 +31,7 @@ const TASK_ID: &str = "mme-9525-totals";
 /// every machine and on every replay. A change to the compiler's selection, the evidence format
 /// or the prompt framing that the budget reserves changes it on purpose.
 const FIXTURE_PACK_SHA256: &str =
-    "69f52b754d9489b517d492a546d1299b144cc282d2500843af6ba289bfa9c362";
+    "04ce139558a390d5f3e2acd341bc4aaa7ffcf5a338549ecdb2b20ac74f2f77b3";
 const NO_CODE: &str = "no fenced code block";
 
 const CARGO_TOML: &str = "[package]\nname = \"totals\"\nversion = \"0.1.0\"\nedition = \"2024\"\n";
