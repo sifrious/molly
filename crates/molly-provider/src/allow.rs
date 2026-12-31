@@ -9,7 +9,14 @@ use crate::{ProviderKind, env};
 
 /// Every name a list may hold, in the order a list is printed. `amp` and `typesafe` are
 /// providers of the PHP package, which reads the same variable; no Rust adapter has them.
-const NAMES: [&str; 6] = ["claude-code", "anthropic", "gemini", "ollama", "amp", "typesafe"];
+const NAMES: [&str; 6] = [
+    "claude-code",
+    "anthropic",
+    "gemini",
+    "ollama",
+    "amp",
+    "typesafe",
+];
 
 /// What the shorthand `claude` stands for.
 const CLAUDE: [&str; 2] = ["claude-code", "anthropic"];
@@ -116,7 +123,11 @@ impl AllowList {
     #[must_use]
     pub fn allows_name(&self, name: &str) -> bool {
         // Existing workflows and accounting records call the same provider anthropic-api.
-        let name = if name == "anthropic-api" { "anthropic" } else { name };
+        let name = if name == "anthropic-api" {
+            "anthropic"
+        } else {
+            name
+        };
         self.names
             .as_ref()
             .is_none_or(|names| names.contains(&name))

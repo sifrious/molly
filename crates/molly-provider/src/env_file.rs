@@ -579,7 +579,8 @@ mod tests {
                 .starts_with("providers_invalid: MOLLY_PROVIDERS names \"mistral\"")
         );
         // The same value in the process reads as it did before there was a file.
-        let error = resolve(&[("MOLLY_PROVIDERS", "claude,mistral")], None).expect_err("a variable");
+        let error =
+            resolve(&[("MOLLY_PROVIDERS", "claude,mistral")], None).expect_err("a variable");
         assert_eq!(
             error.to_string(),
             AllowList::parse("claude,mistral")
