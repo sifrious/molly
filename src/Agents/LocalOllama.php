@@ -9,10 +9,15 @@ use JsonException;
 use Laravel\Ai\Contracts\Agent;
 use Laravel\Ai\Exceptions\AiException;
 use Laravel\Ai\Responses\StructuredAgentResponse;
+use Prism\Prism\Exceptions\PrismException;
+use Prism\Prism\Exceptions\PrismStructuredDecodingException;
 use RuntimeException;
 use Sifrious\Molly\Hardware\HardwareProbe;
 use Sifrious\Molly\Inference\InferenceAttempt;
 use Sifrious\Molly\Inference\InferenceTrace;
+use Sifrious\Molly\Inference\ModelTarget;
+use Sifrious\Molly\Inference\PrismModelClient;
+use Sifrious\Molly\Inference\ResolveModelTarget;
 use Sifrious\Molly\ModelFit\InstallationHeadroom;
 use Sifrious\Molly\Settings\AllowedProviders;
 use Sifrious\Molly\Settings\RunSettings;
@@ -27,7 +32,11 @@ use TypeError;
  */
 class LocalOllama
 {
-    public function __construct(private HardwareProbe $probe) {}
+    public function __construct(
+        private HardwareProbe $probe,
+        private ResolveModelTarget $targets,
+        private PrismModelClient $prism,
+    ) {}
 
     public static function validate(mixed $model, mixed $timeout): void
     {
@@ -60,32 +69,80 @@ class LocalOllama
      */
     public function prompt(Agent $agent, string $input, RunSettings $settings): array
     {
-        self::validate($settings->model, $settings->timeoutSeconds);
-        $model = $settings->model;
-
-        return InferenceTrace::observe(InferenceTrace::agentStage($agent), 'ollama', $model,
-            fn (InferenceAttempt $attempt): array => $this->executePrompt($agent, $input, $settings, $attempt));
+        return $this->promptTarget($agent, $input, $settings, $this->targets->handle($settings));
     }
 
-    private function executePrompt(Agent $agent, string $input, RunSettings $settings, InferenceAttempt $attempt): array
+    /**
+     * Prompt the provider and model a step, group or workflow chose, or the default when it
+     * chose none. The target comes from ResolveModelTarget, so a step or group override
+     * (MME-10168, MME-10164) plugs in here without changing this call.
+     *
+     * @param  array<string, mixed>|ModelTarget|null  $step
+     * @param  array<string, mixed>|ModelTarget|null  $group
+     * @param  array<string, mixed>|ModelTarget|null  $workflow
+     */
+    public function promptFor(Agent $agent, string $input, RunSettings $settings, array|ModelTarget|null $step = null, array|ModelTarget|null $group = null, array|ModelTarget|null $workflow = null): array
     {
-        self::validate($settings->model, $settings->timeoutSeconds);
-        $model = $settings->model;
-        $memory = $this->memory($model);
+        return $this->promptTarget($agent, $input, $settings, $this->targets->handle($settings, $step, $group, $workflow));
+    }
+
+    private function promptTarget(Agent $agent, string $input, RunSettings $settings, ModelTarget $target): array
+    {
+        self::validateTarget($target, $settings->timeoutSeconds);
+
+        return InferenceTrace::observe(InferenceTrace::agentStage($agent), $target->provider, $target->model,
+            fn (InferenceAttempt $attempt): array => $this->executePrompt($agent, $input, $settings, $attempt, $target));
+    }
+
+    /**
+     * Check the provider and model before Molly contacts the provider. Ollama keeps its
+     * loopback-only, local-model rule. Another Prism provider is checked against
+     * MOLLY_PROVIDERS and needs a model name.
+     */
+    public static function validateTarget(ModelTarget $target, mixed $timeout): void
+    {
+        if ($target->provider === 'ollama') {
+            self::validate($target->model, $timeout);
+
+            return;
+        }
+
+        AllowedProviders::fromConfig()->ensure($target->provider);
+        if ($target->model === null || trim($target->model) === '') {
+            throw new RuntimeException('LOCAL_PROVIDER_INVALID: Name the model for provider '.$target->provider.'.');
+        }
+        if (! is_int($timeout) || $timeout < 1) {
+            throw new RuntimeException('LOCAL_PROVIDER_INVALID: molly.timeout must be a whole number of seconds, 1 or more, and it is '.json_encode($timeout).'. Set timeout in config/molly.php, then run php artisan config:clear.');
+        }
+    }
+
+    private function executePrompt(Agent $agent, string $input, RunSettings $settings, InferenceAttempt $attempt, ModelTarget $target): array
+    {
+        self::validateTarget($target, $settings->timeoutSeconds);
+        $model = (string) $target->model;
+        $memory = $target->provider === 'ollama' ? $this->memory($model) : ['status' => 'unknown', 'message' => ''];
         if ($memory['status'] === 'exceeds') {
             throw new RuntimeException('MODEL_MEMORY_INSUFFICIENT: '.$memory['message']);
         }
 
         try {
             $attempt->dispatch();
-            $response = $agent->prompt($input, provider: 'ollama', model: $model, timeout: $settings->timeoutSeconds);
+            // Tests that fake a Laravel AI agent keep answering through that fake.
+            if (method_exists($agent, 'isFaked') && $agent::isFaked()) {
+                $response = $agent->prompt($input, provider: $target->provider, model: $model, timeout: $settings->timeoutSeconds);
+                $attempt->sdk($response);
+
+                return $response instanceof StructuredAgentResponse ? $response->toArray() : [];
+            }
+
+            $result = $this->prism->structured($agent, $input, $target, (int) $settings->timeoutSeconds);
         } catch (Throwable $exception) {
-            throw $this->translate($exception, $settings);
+            throw $this->translate($exception, $settings, $target, $agent);
         }
 
-        $attempt->sdk($response);
+        $attempt->sdk($result['response']);
 
-        return $response instanceof StructuredAgentResponse ? $response->toArray() : [];
+        return $result['structured'];
     }
 
     /**
@@ -154,9 +211,18 @@ class LocalOllama
      * Name the provider failure with a Molly code. The message keeps the HTTP status and
      * the model name, never the provider's body, a PHP class name, or a file path.
      */
-    private function translate(Throwable $exception, RunSettings $settings): Throwable
+    private function translate(Throwable $exception, RunSettings $settings, ?ModelTarget $target = null, ?Agent $agent = null): Throwable
     {
-        $model = $settings->model;
+        $model = $target?->model ?? $settings->model;
+        if ($exception instanceof PrismStructuredDecodingException) {
+            $code = match (true) {
+                $agent instanceof TarpitReviewer => 'REVIEW_INVALID',
+                $agent instanceof AcceptanceWriter => 'ACCEPTANCE_INVALID',
+                default => 'GENERATION_INVALID',
+            };
+
+            return new RuntimeException($code.': The model did not return a JSON object Molly can read.', 0, $exception);
+        }
         $request = $this->find($exception, RequestException::class);
         if ($request instanceof RequestException) {
             $status = $request->response->status();
@@ -178,15 +244,21 @@ class LocalOllama
             return new RuntimeException('PROVIDER_UNREACHABLE: Molly could not connect to Ollama at '.rtrim((string) config('ai.providers.ollama.url'), '/').'. Start Ollama with ollama serve, or fix OLLAMA_URL.', 0, $exception);
         }
 
-        $message = $exception instanceof AiException ? $exception->getMessage() : '';
+        $message = $exception instanceof AiException || $exception instanceof PrismException ? $exception->getMessage() : '';
         // Laravel AI passes a body that does not decode to an array straight into a typed
         // parameter, and reports an empty object as an unknown Ollama error.
-        if ($exception instanceof TypeError || $exception instanceof JsonException || str_ends_with($message, 'Unknown Ollama error.')) {
+        if ($exception instanceof TypeError || $exception instanceof JsonException || str_ends_with($message, 'Unknown Ollama error.') || $message === 'Ollama Error: unknown') {
             return new RuntimeException('PROVIDER_RESPONSE_INVALID: Ollama answered, but the body was not a chat response Molly can read. Molly used none of it. Check that OLLAMA_URL points at Ollama and try again.', 0, $exception);
         }
         // A successful HTTP reply whose body is Ollama's own error field.
         if (str_starts_with($message, 'Ollama Error: ')) {
             return new RuntimeException('PROVIDER_ERROR: Ollama reported an error for model '.$model.' instead of a chat response. Molly used none of the reply. Check the Ollama server log, then try again.', 0, $exception);
+        }
+
+        if ($exception instanceof PrismException) {
+            $provider = $target?->provider ?? 'ollama';
+
+            return new RuntimeException('PROVIDER_ERROR: '.$provider.' reported an error for model '.$model.'. Molly used none of the reply. Check the provider log, then try again.', 0, $exception);
         }
 
         return $exception;

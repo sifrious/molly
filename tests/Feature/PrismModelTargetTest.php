@@ -1,0 +1,110 @@
+<?php
+
+use Prism\Prism\Facades\Prism;
+use Prism\Prism\Structured\Request;
+use Prism\Prism\Testing\StructuredResponseFake;
+use Sifrious\Molly\Actions\GenerateChanges;
+use Sifrious\Molly\Actions\ResolveEffectiveRunConfig;
+use Sifrious\Molly\Agents\ChangeWriter;
+use Sifrious\Molly\Agents\LocalOllama;
+use Sifrious\Molly\Agents\ReadinessCheck;
+use Sifrious\Molly\Inference\ResolveModelTarget;
+
+/**
+ * @return list<Request>
+ */
+function prismRequests(mixed $fake): array
+{
+    $seen = [];
+    $fake->assertRequest(function (array $requests) use (&$seen): void {
+        $seen = $requests;
+    });
+
+    return $seen;
+}
+
+function fakePrismProposal(): mixed
+{
+    return Prism::fake([
+        StructuredResponseFake::make()->withStructured(['summary' => 'Return the greeting.', 'files' => [['path' => 'src/Greeting.php', 'content' => '<?php return "Hello";']]]),
+    ]);
+}
+
+it('sends the model call through Prism to Ollama with the configured model', function (): void {
+    $fake = fakePrismProposal();
+    config()->set('molly.model', 'inkling-mini');
+
+    $result = app(GenerateChanges::class)->handle('Add a greeting.', ['src/Greeting.php' => null], 'tests/GreetingTest.php', runSettings());
+
+    expect($result['summary'])->toBe('Return the greeting.');
+    $requests = prismRequests($fake);
+    expect($requests)->toHaveCount(1)
+        ->and($requests[0]->provider())->toBe('ollama')
+        ->and($requests[0]->model())->toBe('inkling-mini')
+        ->and($requests[0]->clientOptions()['timeout'] ?? null)->toBe(180)
+        ->and($requests[0]->schema()->toArray()['required'] ?? [])->toContain('summary', 'files');
+    $system = implode("\n", array_map(fn ($m) => (string) $m->content, $requests[0]->systemPrompts()));
+    expect($system)->toContain('You propose a small Laravel code change.')
+        ->toContain('You MUST respond EXCLUSIVELY with a JSON object');
+});
+
+it('changes the model Prism is called with when MOLLY_LOCAL_MODEL changes', function (): void {
+    $fake = Prism::fake([
+        StructuredResponseFake::make()->withStructured(['answer' => 4]),
+        StructuredResponseFake::make()->withStructured(['answer' => 4]),
+    ]);
+
+    foreach (['first-model:1b', 'second-model:2b'] as $model) {
+        putenv('MOLLY_LOCAL_MODEL='.$model);
+        $_ENV['MOLLY_LOCAL_MODEL'] = $_SERVER['MOLLY_LOCAL_MODEL'] = $model;
+        config()->set('molly.model', (require __DIR__.'/../../config/molly.php')['model']);
+        app(LocalOllama::class)->prompt(ReadinessCheck::make(), 'What is 2 + 2?', app(ResolveEffectiveRunConfig::class)->handle());
+    }
+    putenv('MOLLY_LOCAL_MODEL');
+
+    $models = array_map(fn (Request $request): string => $request->model(), prismRequests($fake));
+    expect($models)->toBe(['first-model:1b', 'second-model:2b']);
+});
+
+it('lets a saved machine model and a task override win over the env default', function (): void {
+    config()->set('molly.model', 'env-model:1b');
+    $resolve = app(ResolveModelTarget::class);
+
+    expect($resolve->handle(runSettings())->model)->toBe('env-model:1b')
+        ->and($resolve->handle(runSettings(['runtime' => ['model' => 'task-model:1b']]))->model)->toBe('task-model:1b');
+});
+
+it('resolves the provider and model from the step, then the group, then the workflow, then the env default', function (): void {
+    config()->set('molly.model', 'env-model:1b');
+    config()->set('molly.provider', 'ollama');
+    $resolve = app(ResolveModelTarget::class);
+    $settings = runSettings();
+
+    $step = $resolve->handle($settings, ['provider' => 'anthropic', 'model' => 'step-model'], ['model' => 'group-model'], ['model' => 'workflow-model']);
+    $group = $resolve->handle($settings, null, ['provider' => 'gemini', 'model' => 'group-model'], ['model' => 'workflow-model']);
+    $workflow = $resolve->handle($settings, null, null, ['model' => 'workflow-model']);
+    $default = $resolve->handle($settings);
+
+    expect($step->toArray())->toBe(['provider' => 'anthropic', 'model' => 'step-model'])
+        ->and($group->toArray())->toBe(['provider' => 'gemini', 'model' => 'group-model'])
+        ->and($workflow->toArray())->toBe(['provider' => 'ollama', 'model' => 'workflow-model'])
+        ->and($default->toArray())->toBe(['provider' => 'ollama', 'model' => 'env-model:1b']);
+});
+
+it('calls Prism with the provider and model a step chose', function (): void {
+    $fake = fakePrismProposal();
+    config()->set('molly.model', 'env-model:1b');
+
+    app(LocalOllama::class)->promptFor(ChangeWriter::make(), 'Add a greeting.', runSettings(), ['provider' => 'ollama', 'model' => 'step-model:3b']);
+
+    $requests = prismRequests($fake);
+    expect($requests)->toHaveCount(1)
+        ->and($requests[0]->model())->toBe('step-model:3b');
+});
+
+it('uses MOLLY_PROVIDER as the default provider', function (): void {
+    config()->set('molly.provider', 'anthropic');
+    config()->set('molly.model', 'claude-test');
+
+    expect(app(ResolveModelTarget::class)->handle(runSettings())->toArray())->toBe(['provider' => 'anthropic', 'model' => 'claude-test']);
+});

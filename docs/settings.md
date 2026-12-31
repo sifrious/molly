@@ -42,6 +42,8 @@ So `MOLLY_AGENT` or `MOLLY_LOCAL_MODEL` in an application overrides the agent or
 
 `config/molly.php` holds `null` for these five settings, which leaves them to your machine. A copy published by an older Molly holds values such as `'timeout' => 180`. They apply to that application until you change them to `null`.
 
+Model calls through Prism can also choose a provider and model for a step, a group or a workflow. The order is step, then group, then workflow, then the run settings above, which use `MOLLY_LOCAL_MODEL` and `MOLLY_PROVIDER` as defaults. See [Model and provider through Prism](reference/configuration.md#model-and-provider-through-prism).
+
 `MOLLY_PROVIDERS` in an application limits which providers that application may contact, whichever place the agent comes from. Molly refuses a run whose agent is not on the list and does not pick another. See [Providers](providers.md) and [Allowed providers](reference/configuration.md#allowed-providers).
 
 `molly-core` can also read `MOLLY_PROVIDERS` from `.env` in the folder of `settings.json`. The Laravel package does not read that file. See [The Molly env file](providers.md#the-molly-env-file).

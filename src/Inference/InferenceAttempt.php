@@ -173,11 +173,11 @@ final class InferenceAttempt
         $usage = $response->usage ?? null;
         if (is_object($usage)) {
             $this->record['sdk_usage'] = [
-                'input_tokens' => self::count($usage->inputTokens ?? null),
-                'output_tokens' => self::count($usage->outputTokens ?? null),
+                'input_tokens' => self::count($usage->inputTokens ?? $usage->promptTokens ?? null),
+                'output_tokens' => self::count($usage->outputTokens ?? $usage->completionTokens ?? null),
                 'cache_read_input_tokens' => self::count($usage->cacheReadInputTokens ?? null),
                 'cache_write_input_tokens' => self::count($usage->cacheWriteInputTokens ?? null),
-                'reasoning_tokens' => self::count($usage->reasoningTokens ?? null),
+                'reasoning_tokens' => self::count($usage->reasoningTokens ?? $usage->thoughtTokens ?? null),
                 'model' => self::name($response->meta->model ?? null),
                 'source' => 'sdk_defaults_possible',
             ];
