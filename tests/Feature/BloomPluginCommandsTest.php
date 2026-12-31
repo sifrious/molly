@@ -89,6 +89,7 @@ it('reaches the same actions from Bloom as from the terminal', function (): void
         'molly:start' => ['StartTask'],
         'molly:status' => ['ShowRuntimeStatus'],
         'molly:stop' => ['StopTask'],
+        'molly:story' => ['CreateTaskFromStory'],
         'molly:task' => ['InspectTask', 'ReadTaskAttempts', 'ShowTask'],
         'molly:tasks' => ['ListTasks'],
         'molly:usage' => ['GetProviderUsage'],
