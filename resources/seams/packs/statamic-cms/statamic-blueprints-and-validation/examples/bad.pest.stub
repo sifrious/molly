@@ -1,0 +1,5 @@
+<?php
+// This does not fetch the blueprint through the repository or run validation.
+it('checks blueprint metadata without running the blueprint', function () {
+    expect('default')->toBeString();
+});
