@@ -41,7 +41,10 @@ done < <(printf '%s\n' "$staged" | grep -E '^tests/.*\.php$' || true)
 
 if [[ ${#tests[@]} -gt 0 ]]; then
     echo "pre-commit: pest (staged tests)"
-    vendor/bin/pest --colors=never --fail-on-warning --fail-on-risky --fail-on-phpunit-warning "${tests[@]}"
+    # The shell can leak DB_* and SLACK_DB_* values, and phpunit.xml sets the database without force, so unset them as pre-push does.
+    env -u DB_CONNECTION -u DB_DATABASE -u DB_HOST -u DB_PASSWORD -u DB_PORT -u DB_USERNAME -u DB_URL \
+        -u SLACK_DB_CONNECTION -u SLACK_DB_DATABASE -u SLACK_DB_HOST -u SLACK_DB_PASSWORD -u SLACK_DB_PORT -u SLACK_DB_USERNAME -u SLACK_DB_URL \
+        vendor/bin/pest --colors=never --fail-on-warning --fail-on-risky --fail-on-phpunit-warning "${tests[@]}"
 elif [[ "$src_changed" -eq 1 ]]; then
     echo "pre-commit: src PHP is staged and no test file is staged. Run composer test before you push." >&2
 fi

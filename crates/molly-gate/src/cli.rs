@@ -75,7 +75,8 @@ fn failed(error: &CommandError) -> Outcome {
     }
 }
 
-const HELP: &str = "molly-gate lock-test --task <task.json> --test <path> [--reason <text>] [--by <name>] [--timeout-s <n>] -- <command with {junit}>
+const HELP: &str = "molly-gate approve-auto-lock [--by <name>] [--reason <text>]
+molly-gate lock-test --task <task.json> --test <path> [--auto] [--reason <text>] [--by <name>] [--timeout-s <n>] -- <command with {junit}>
 molly-gate approve --task <task.json> --run-id <id> (--verdict <evidence>/<id>/verdict.json --evidence <evidence> | --without-pass) [--by <name>]
 molly-gate decide --item <id> [--item <id> ...] --choice accepted|rejected|set_aside|reopened [--note <text>] [--by <name>]
 molly-gate pin-tier --task <task.json> --tier local|haiku|sonnet|opus [--reason <text>] [--by <name>]
@@ -93,7 +94,7 @@ pub(crate) struct Args {
     rest: Vec<String>,
 }
 
-const FLAGS: &[&str] = &["--approval", "--witness", "--without-pass"];
+const FLAGS: &[&str] = &["--approval", "--witness", "--without-pass", "--auto"];
 
 pub(crate) fn parse(words: &[String]) -> Result<Args, String> {
     let mut options = Vec::new();
@@ -229,6 +230,7 @@ pub fn run(words: &[String]) -> Outcome {
         Err(message) => return usage(&message),
     };
     let result = match command.as_str() {
+        "approve-auto-lock" => approve_auto_lock(&args),
         "lock-test" => lock_test(&args),
         "approve" => approve(&args),
         "decide" => decide(&args),
@@ -248,9 +250,62 @@ fn bad(message: String) -> Outcome {
     usage(&message)
 }
 
+fn approve_auto_lock(args: &Args) -> Result<Outcome, Outcome> {
+    args.only(&["--by", "--reason"]).map_err(bad)?;
+    let home = user_home()?;
+    approve_auto_lock_in(args, home)
+}
+
+fn approve_auto_lock_in(args: &Args, home: GateHome) -> Result<Outcome, Outcome> {
+    let relaxed = crate::log::person_check_relaxed(&home)
+        .map_err(|failure| failed(&CommandError::from(failure)))?;
+    let reason = args
+        .one("--reason")
+        .unwrap_or("Approved automatic step-4 test locking for the local Molly runner.")
+        .trim()
+        .to_owned();
+    let summary = format!(
+        "Approve automatic step-4 test locking in {}/settings.json.\nReason: {reason}\nThe runner may lock tests it authors via `molly-gate lock-test --auto`; locked tests remain immutable once locked.",
+        home.dir().display()
+    );
+    let person = Person::confirm(args.one("--by"), &summary, relaxed)
+        .map_err(|refused| not_a_person(&refused))?;
+    let approved_at = crate::time::rfc3339(now_ms());
+    let config = crate::log::AutoLockConfig {
+        approved_by: person.name().to_owned(),
+        approved_at: approved_at.clone(),
+        reason: Some(reason.clone()),
+    };
+    let path = crate::log::write_auto_lock_config(&home, &config)
+        .map_err(|failure| failed(&CommandError::from(failure)))?;
+    Ok(Outcome {
+        code: 0,
+        stderr: format!(
+            "Approved automatic test locking for {} at {} in {}.\n",
+            config.approved_by,
+            config.approved_at,
+            path.display()
+        ),
+        stdout: Some(json!({
+            "status": "approved",
+            "settings_path": path.to_string_lossy(),
+            "approved_by": config.approved_by,
+            "approved_at": approved_at,
+            "reason": reason,
+        })),
+    })
+}
+
 fn lock_test(args: &Args) -> Result<Outcome, Outcome> {
-    args.only(&["--task", "--test", "--reason", "--by", "--timeout-s"])
-        .map_err(bad)?;
+    args.only(&[
+        "--task",
+        "--test",
+        "--reason",
+        "--by",
+        "--timeout-s",
+        "--auto",
+    ])
+    .map_err(bad)?;
     let timeout = match args.one("--timeout-s") {
         Some(text) => text
             .parse::<u64>()
@@ -259,20 +314,44 @@ fn lock_test(args: &Args) -> Result<Outcome, Outcome> {
             .ok_or_else(|| usage("--timeout-s is 1 to 3600."))?,
         None => 600,
     };
+    let auto = args.flag("--auto");
     let request = LockRequest {
         task_file: PathBuf::from(args.required("--task").map_err(bad)?),
         test: args.required("--test").map_err(bad)?.to_owned(),
         reason: args
             .one("--reason")
-            .unwrap_or("Human approved the Pest test as the locked acceptance test.")
+            .unwrap_or(if auto {
+                "Auto-locked step-4 RED test under recorded auto_lock approval."
+            } else {
+                "Human approved the Pest test as the locked acceptance test."
+            })
             .to_owned(),
         command: args.rest.clone(),
         timeout: Duration::from_secs(timeout),
     };
     let home = user_home()?;
-    let prepared = prepare_lock(&home, &request).map_err(|failure| failed(&failure))?;
-    let records = confirm_and_record(&home, args.one("--by"), prepared)?;
-    let lock = lock_output(&records[0]);
+    let lock = if auto {
+        let record = crate::commands::record_auto_lock(&home, &request).map_err(|failure| {
+            if failure.code == "AUTO_LOCK_NOT_APPROVED" {
+                Outcome {
+                    code: EXIT_NOT_A_PERSON,
+                    stdout: Some(json!({
+                        "status": "error",
+                        "code": failure.code,
+                        "message": failure.message,
+                    })),
+                    stderr: format!("{}\n", failure.message),
+                }
+            } else {
+                failed(&failure)
+            }
+        })?;
+        lock_output(&record)
+    } else {
+        let prepared = prepare_lock(&home, &request).map_err(|failure| failed(&failure))?;
+        let records = confirm_and_record(&home, args.one("--by"), prepared)?;
+        lock_output(&records[0])
+    };
     Ok(Outcome {
         code: 0,
         stderr: format!(
@@ -559,11 +638,12 @@ fn read_only_home(args: &Args) -> Result<GateHome, Outcome> {
 /// command always records an ancestry and a terminal code, so a record without them was not
 /// written by molly-gate as released. `show` reports the same findings.
 fn findings(record: &crate::log::Record) -> Vec<&'static str> {
-    let unattested = record.by["ancestry"].as_array().is_none_or(Vec::is_empty)
-        || !matches!(
-            record.by["confirmation"].as_str(),
-            Some("tty_code" | "tty_code_relaxed")
-        );
+    let confirmation_ok = match record.by["confirmation"].as_str() {
+        Some("tty_code" | "tty_code_relaxed") => true,
+        Some("auto_lock") => record.kind == "test_lock",
+        _ => false,
+    };
+    let unattested = record.by["ancestry"].as_array().is_none_or(Vec::is_empty) || !confirmation_ok;
     if unattested {
         vec!["not_attested"]
     } else {
@@ -612,6 +692,13 @@ fn audit(args: &Args) -> Result<Outcome, Outcome> {
         .map(|record| record.id.as_str())
         .collect();
     document["relaxed_person_check"] = json!(relaxed);
+    let auto_locked: Vec<&str> = log
+        .records
+        .iter()
+        .filter(|record| record.by["confirmation"] == json!("auto_lock"))
+        .map(|record| record.id.as_str())
+        .collect();
+    document["auto_locked"] = json!(auto_locked);
     if args.flag("--witness") {
         let findings = crate::witness::check(&log);
         if !findings.is_empty() {
@@ -738,5 +825,54 @@ fn flagged_or_ok(document: Value, flags: &[&str]) -> Outcome {
             "A decision shown is flagged ({}). Run molly-gate audit --witness.\n",
             flags.join(", ")
         ),
+    }
+}
+
+#[cfg(test)]
+mod auto_lock_approval_tests {
+    use std::process::Command;
+
+    use super::*;
+
+    #[test]
+    fn approve_auto_lock_refuses_non_person_invocation() {
+        const CHILD: &str = "MOLLY_TEST_ISOLATED_AUTO_LOCK";
+        if std::env::var_os(CHILD).is_none() {
+            // A separate process makes this a non-person invocation even in a person's terminal.
+            // The refusal marker can only take authority away.
+            let output = Command::new(std::env::current_exe().unwrap())
+            .args([
+                "--exact",
+                "cli::auto_lock_approval_tests::approve_auto_lock_refuses_non_person_invocation",
+                "--nocapture",
+            ])
+            .env(CHILD, "1")
+            .env("MOLLY_GATE_REFUSE", "1")
+            .output()
+            .unwrap();
+            assert!(
+                output.status.success(),
+                "stdout: {}\nstderr: {}",
+                String::from_utf8_lossy(&output.stdout),
+                String::from_utf8_lossy(&output.stderr)
+            );
+            return;
+        }
+
+        let root = std::env::temp_dir().join(format!(
+            "molly-gate-isolated-auto-lock-{}",
+            std::process::id()
+        ));
+        let _ = std::fs::remove_dir_all(&root);
+        let gate = root.join("gate");
+        let out = approve_auto_lock_in(
+            &parse(&["--by".to_owned(), "Mary".to_owned()]).unwrap(),
+            GateHome::at(&gate),
+        )
+        .unwrap_or_else(|outcome| outcome);
+        let wrote = gate.exists();
+        let _ = std::fs::remove_dir_all(&root);
+        assert_eq!(out.code, EXIT_NOT_A_PERSON, "stderr: {}", out.stderr);
+        assert!(!wrote, "a refused approval must not write the gate home");
     }
 }

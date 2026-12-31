@@ -547,8 +547,20 @@ pub fn delta(step: &Step<'_>, entries: &[Value], code: &str, attempt: usize) -> 
             })
         })
         .collect();
+    // Only a blocking finding fails the attempt, as PHP's ReviewChanges::passed() and the
+    // docs say: a new accidental finding of severity warning is recorded, not refused.
+    let outcome = if receipt.outcome() == "new_accidental_found"
+        && !receipt
+            .new_accidental()
+            .iter()
+            .any(|finding| finding.severity == "blocking")
+    {
+        "no_new_accidental"
+    } else {
+        receipt.outcome()
+    };
     json!({
-        "outcome": receipt.outcome(),
+        "outcome": outcome,
         "receipt_sha256": sha,
         "file": file,
         "new_accidental": new,
