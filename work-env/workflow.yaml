@@ -1,0 +1,34 @@
+schema_version: workflow.v1
+version: 1
+name: merry-claude
+runtime: { execution: native-rust, inference: claude, providers: [claude-code], durable: false }
+workspace: { isolation: required, protect_tests: true, freeze_base_revision: true }
+retrieval: { strategy: lexical, max_context_tokens: 4096, require_provenance: true }
+stages:
+  - { id: inspect, uses: graph.retrieve }
+  - id: baseline
+    uses: tarpit.baseline
+    model: claude-sonnet-5-5
+    profile: { model_source: stage, tools: [], write_paths: [], token_cap: null, output_schema: tarpit.review.v1 }
+  - id: route
+    uses: route.select
+    profile: { model_source: none, tools: [], write_paths: [], token_cap: null, output_schema: none }
+  - id: implement
+    uses: agent.patch
+    max_attempts: 1
+    retry_to: route
+    profile: { model_source: route, tools: [], write_paths: [authorized_files], token_cap: null, output_schema: molly.multi_patch.v1 }
+  - { id: verify, uses: verification.independent }
+  - id: repair
+    uses: agent.repair
+    when: verification.failed
+    retry_to: verify
+    max_attempts: 2
+    profile: { model_source: route, tools: [], write_paths: [authorized_files], token_cap: null, output_schema: molly.multi_patch.v1 }
+  - id: critique
+    uses: tarpit.delta
+    model: claude-sonnet-5-5
+    retry_to: route
+    profile: { model_source: stage, tools: [], write_paths: [], token_cap: null, output_schema: tarpit.review.v1 }
+  - { id: conclude, uses: evidence.finalize, requires: verification.passed }
+supervision: { mode: exception_only, report: [blocked, budget_exhausted, completed] }

@@ -1,0 +1,447 @@
+# DRAFT FILE FORMAT for MME-10216 (export and import of a loop configuration).
+# Hand-exported for Merry. Neither Molly nor Merry imports this draft file yet.
+# Model values below name environment variables; put only model names in those variables.
+schema_version: loop-config-draft.v1
+draft:
+  ticket: MME-10216
+  status: draft
+  executable_export_import: false
+source:
+  repository: sifrious/molly
+  revision: e14ed559b5d379bb898272887799ca8e03220fb3
+  paths:
+    - crates/molly-loop/src
+    - docs/rust/loop.md
+    - docs/decisions/2026-12-30-command-bus-from-prompt-to-completed-ticket.md
+    - crates/molly-run/workflows/bug-repair.yaml
+    - crates/molly-run/workflows/independent-verification.yaml
+  shared_contracts: contracts/wave0
+  merry_agent_definitions: resources/loop/agents
+config:
+  name: molly-default-for-merry
+  level: default
+  scope: sifrious/merry
+  levels: [project, global, default]
+  resolution_order: [project, global, default]
+  copyable: true
+  import:
+    default_action: create_copy
+    reject_unknown_or_invalid_steps: true
+    reject_dropped_configured_steps: true
+    reject_secrets_and_machine_paths: true
+  pin_revision_per_run: true
+
+models:
+  provider: claude
+  transport: logged_in_claude_cli
+  authentication: work_subscription
+  description: Every agent uses the configured model. Resolve the tier variable first, then the default variable.
+  default:
+    model_env: MOLLY_LOCAL_MODEL
+    provider_env: MOLLY_PROVIDER
+  tiers:
+    planner:
+      model_env: MERRY_LOOP_PLANNER_MODEL
+      suggested: opus
+    executor:
+      model_env: MERRY_LOOP_EXECUTOR_MODEL
+      suggested: sonnet
+    reviewer:
+      model_env: MERRY_LOOP_REVIEWER_MODEL
+      suggested: opus
+  fallback_to_other_providers: false
+  separate_sessions: true
+
+workflow:
+  deterministic_graph_facts_win: true
+  model_role: Interpret and act only on grounded evidence.
+  step_types: built_in_only
+  typed_inputs_and_outputs: true
+  reject_mismatched_wiring: true
+  configured_steps_skippable: false
+  legacy_note: >-
+    Molly's older record format allows drafts, publish, monitor and compare to be
+    recorded as not_needed with a reason. This draft follows the later command-bus
+    rule: run every configured step. If a step has no work, record that result
+    and its reason without skipping the step.
+  pin_base_revision: true
+  workspace:
+    isolation: required
+    protect_tests: true
+  durable_journal: true
+  changed_record_invalidates_later_records: true
+  identical_returned_record: stop_no_progress
+  may_change_code_only_after: [hypothesis, evidence, statement, inventory]
+
+groups:
+  - id: identify
+    steps: [hypothesis, evidence, statement]
+    agent: { id: identify, model_tier: planner, tools: [graph.query, text.search, records.read] }
+    gate: All three steps pass, and the statement can be acted on without seeing the original signal.
+    on_fail: { to: hypothesis, max_attempts: 3 }
+  - id: act
+    steps: [inventory, fix, system_check, plan_comparison, drafts, publish]
+    agent: { id: act, model_tier: executor, tools: [graph.query, text.search, records.read] }
+    gate: The change stays inside the plan and solves the problem.
+    on_fail: { to: statement, max_attempts: 3 }
+  - id: build
+    parent: act
+    steps: [inventory, fix]
+    agent: { id: build, model_tier: executor, tools: [records.read] }
+    gate: Every story failed for its stated reason and now passes.
+    on_fail: { to: inventory, max_attempts: 3, preserve_locked_tests: true }
+  - id: reconcile
+    parent: act
+    steps: [system_check, plan_comparison]
+    agent: { id: reconcile, model_tier: reviewer, tools: [records.read, graph.query] }
+    gate: No clash is open and every unknown is named.
+    on_fail: { to: system_check, max_attempts: 3 }
+  - id: deliver
+    parent: act
+    steps: [drafts, publish]
+    agent: { id: deliver, model_tier: executor, tools: [records.read] }
+    gate: Every draft is published with a receipt or waits for a person.
+    on_fail: { to: drafts, max_attempts: 3 }
+  - id: maintain
+    steps: [monitor, compare, follow_up]
+    agent: { id: maintain, model_tier: executor, tools: [records.read] }
+    gate: Expectations are current and the next run can find the evidence.
+    on_fail: { to: monitor, max_attempts: 3 }
+
+steps:
+  - number: 1
+    id: hypothesis
+    group: identify
+    agent: { id: hypothesis, model_tier: planner, runs: [program, model] }
+    input:
+      schema: loop-change.v1
+      fields: [signal, existing_tickets, history]
+    output:
+      schema: loop-hypothesis.v1
+      fields: [triage, motive, environment, seam_options, pattern_options, overlap, absence]
+    gate:
+      - Preserve the original signal and its SHA-256.
+      - State one claim that could be proved wrong.
+      - Name the authority for every main claim.
+      - Search for earlier and overlapping work and existing tickets.
+    transitions:
+      pass: evidence
+      fail: { to: hypothesis, max_attempts: 3 }
+
+  - number: 2
+    id: evidence
+    group: identify
+    agent: { id: evidence, model_tier: executor, runs: [program, model] }
+    input:
+      schema: loop-hypothesis.v1
+      from: [hypothesis]
+    output:
+      schema: loop-evidence.v1
+      fields: [outcome, reproduction, control, conditions, before, tried, corrected, corrected_by, found_at, absence]
+      outcome_values: [reproduced, not_reproduced, expectation_wrong, already_exists]
+    gate:
+      - Reproduce the problem for the stated reason.
+      - Include at least one control where the problem does not happen; the control passes every time.
+      - Record complete conditions and citations.
+    transitions:
+      pass: statement
+      fail: { to: hypothesis, max_attempts: 3 }
+      not_reproduced: { to: hypothesis, max_attempts: 3 }
+      expectation_wrong: { end: expectation_wrong }
+      already_exists: { end: already_exists }
+
+  - number: 3
+    id: statement
+    group: identify
+    agent: { id: statement, model_tier: planner, runs: [model, person] }
+    input:
+      from: [hypothesis, evidence]
+    output:
+      schema: loop-statement.v1
+      fields: [actor, motion, condition, expected, observed, location, disproved_by, stories, plan, rejected, must_not_change, after, signals, findings, insights, seams, handoff]
+    gate:
+      - One reading of the problem, one location, a check that can fail, and at least one user story.
+      - Every claim is cited; no claim rests on an assumption.
+      - List every seam with its documentation, patterns and advice, so failing tests can be built from the seam information alone.
+      - Include specific cited examples from documentation, or state that none were found.
+      - Run the complexity review; a plan with unnecessary parts does not pass.
+      - The planner freezes a detailed handoff containing authorized files, acceptance checks and undo.
+    transitions:
+      pass: inventory
+      fail: { to: evidence, max_attempts: 3 }
+
+  - number: 4
+    id: inventory
+    group: act
+    agent: { id: inventory, model_tier: executor, runs: [program, model] }
+    execution:
+      target_deterministic_share: 0.95
+      generate_from: statement.seams
+    input:
+      from: [statement]
+    output:
+      schema: loop-inventory.v1
+      fields:
+        - items: [story, already_works, test, captures]
+        - test: [path, sha256, command, stated_reason, output, runs]
+        - callers
+        - searches
+        - already_failing
+    gate:
+      - Exactly one locked test per story.
+      - Each new test fails on the frozen base revision for its stated reason.
+      - At least one story fails before the change.
+      - A test marked already_works passes.
+      - On-screen stories include a confirmed screenshot.
+      - Lock tests before step 5; see test_lock.
+    transitions:
+      pass: fix
+      fail: { to: statement, max_attempts: 3, preserve_locked_tests: true }
+
+  - number: 5
+    id: fix
+    aliases: [build]
+    group: act
+    agent: { id: fix, model_tier: executor, runs: [program, model] }
+    input:
+      from: [statement, inventory]
+    output:
+      schema: loop-fix.v1
+      fields: [delivery, diff, files, lines_added, author, given, removed, items, control]
+    gate:
+      - Write only files authorized by the frozen handoff.
+      - The diff and the listed files are identical.
+      - No locked test is edited, formatted, replaced or deleted.
+      - Every locked test passes, and no test passes fewer times than before.
+      - After captures correspond to before captures.
+      - Run pre_commit checks.
+      - An independent verifier reports PASS before later steps treat the fix as verified.
+    transitions:
+      pass: system_check
+      fail: { to: fix, max_attempts: 3, include: [failures] }
+
+  - number: 6
+    id: system_check
+    group: act
+    agent: { id: system_check, model_tier: executor, runs: [program, model] }
+    input:
+      from: [statement, fix]
+    output:
+      schema: loop-system-check.v1
+      fields: [fix, results]
+      result_values: [holds, clash, unknown]
+    gate:
+      - Check the same fix recorded by step 5.
+      - Give a supported result for every system named in the plan.
+      - Run the undefined-symbol check and the normal Merry tests and gate.
+    transitions:
+      pass: plan_comparison
+      clash: { to: plan_comparison }
+      fail: { to: fix, max_attempts: 3, include: [findings] }
+
+  - number: 7
+    id: plan_comparison
+    group: act
+    agent: { id: plan_comparison, model_tier: reviewer, runs: [program, separate_review_session] }
+    input:
+      from: [statement, fix, system_check]
+    output:
+      schema: loop-plan-comparison.v1
+      fields: [resolutions, clashes, open, rechecks]
+    gate:
+      - Compare the change with the frozen plan.
+      - Reviewer did not write the change.
+      - Every clash has a resolution and every difference is accepted with a reason.
+      - Locked tests run again after any repair and still pass.
+    transitions:
+      pass: drafts
+      rejected: { to: fix, max_attempts: 3, include: [review_findings], rerun: [system_check, plan_comparison] }
+      plan_invalid: { to: statement, max_attempts: 3, preserve_locked_tests: true }
+
+  - number: 8
+    id: drafts
+    group: act
+    agent: { id: drafts, model_tier: executor, runs: [program, model] }
+    input:
+      from: [statement, fix, plan_comparison]
+    output:
+      schema: loop-drafts.v1
+      fields: [items]
+      item_fields: [content, permanent_location, sha256]
+    gate:
+      - Every documentation or communication draft has a permanent location and a digest.
+      - Temporary and .claude folders are not permanent locations.
+    transitions:
+      pass: publish
+      fail: { to: plan_comparison, max_attempts: 3 }
+
+  - number: 9
+    id: publish
+    group: act
+    agent: { id: publish, model_tier: executor, runs: [program, person] }
+    input:
+      from: [drafts]
+    output:
+      schema: loop-publish.v1
+      fields: [items]
+      item_fields: [approval, receipt]
+    gate:
+      - Independent verification passed for the exact change being published.
+      - A person approved anything other people will see.
+      - What was published is identical to the approved draft.
+      - Record a receipt, or record the person handed the publication.
+    transitions:
+      pass: monitor
+      waiting_for_person: { wait: person }
+      fail: { to: drafts, max_attempts: 3 }
+
+  - number: 10
+    id: monitor
+    group: maintain
+    agent: { id: monitor, model_tier: executor, runs: [program], model_when: interpretation_needed }
+    input:
+      from: [fix, publish]
+    output:
+      schema: loop-monitor.v1
+      fields: [every_minutes, targets, crawls, watch]
+    settings:
+      max_minutes_between_crawls: 30
+      merry_watch_days: 7
+    gate:
+      - The crawl reaches every target.
+      - Locked tests still hold.
+      - Every changed page or flag is checked, and a missing crawl is recorded as missing.
+    transitions:
+      pass: compare
+      original_signal_returned: { to: fix, max_attempts: 3, include: [monitor_findings], otherwise_end: not_fixed }
+
+  - number: 11
+    id: compare
+    group: maintain
+    agent: { id: compare, model_tier: reviewer, runs: [program, separate_review_session] }
+    input:
+      from: [statement, fix, monitor]
+    output:
+      schema: loop-compare.v1
+      fields: [lines_added, new_names, differences, review]
+    gate:
+      - Compare the finished change with the plan.
+      - Every added line or name beyond the plan, and every other difference, is accepted with a reason or returned.
+    transitions:
+      pass: follow_up
+      rejected: { to: fix, max_attempts: 3, include: [review_findings] }
+      plan_invalid: { to: statement, max_attempts: 3, preserve_locked_tests: true }
+
+  - number: 12
+    id: follow_up
+    group: maintain
+    agent: { id: follow_up, model_tier: executor, runs: [program], model_when: interpretation_needed }
+    input:
+      from: [hypothesis, evidence, statement, inventory, fix, system_check, plan_comparison, drafts, publish, monitor, compare]
+    output:
+      schema: loop-follow-up.v1
+      fields: [receipts, decisions, insights, work]
+    settings:
+      max_depth: 3
+      max_new_runs: 10
+      deduplicate: true
+      above_limit: ask_person
+    gate:
+      - Record a decision.
+      - Every insight has evidence or a usable link.
+      - Every monitor flag has a work item or a recorded refusal as a duplicate or over the limit.
+    transitions:
+      pass: end
+      fail: { to: compare, max_attempts: 3 }
+
+test_lock:
+  step: inventory
+  automatic: true
+  requires: A person's one-time approval of automatic locking, recorded outside the agent workspace.
+  without_approval: stop_and_ask_person
+  preconditions: [red_baseline_for_stated_reason, one_test_per_story, php_lint_and_format_before_locking]
+  record: [path, sha256, command, stated_reason, base_revision, failure_output, runs]
+  recheck_at: [fix, independent_verification, system_check, plan_comparison, publish]
+  locked_tests_read_only: true
+  loop_may_edit_locked_tests: false
+  change_requires: A person starts a new decision; the loop never unlocks or rewrites a locked test itself.
+
+retries:
+  default_max_attempts_per_loop_back: 3
+  note: >-
+    Molly's loop facilitator stops on an identical returned record and leaves counting
+    to its caller. Molly's bug-repair workflow allows 2 implementation attempts,
+    2 repair attempts and 12 attempts in total. The 12-step draft uses 3 per loop-back,
+    matching Merry's MERRY_LOOP_MAX_ROUNDS default and the local runner's review attempts.
+  source_workflow_defaults:
+    implement_max_attempts: 2
+    repair_max_attempts: 2
+    max_total_attempts: 12
+    max_duration_s: 14400
+  include_findings_in_retry: true
+  on_exhausted: stop_and_ask_person
+  blocking_question: only_a_person_can_answer
+
+scheduling:
+  concurrent_builds: 1
+  build_step: fix
+  ready_queue: scoped_tickets_that_completed_identify
+  a_waiting_run_does_not_block_other_runs: true
+
+generation:
+  calls_per_file: 1
+  include_sibling_example: true
+  apply_to: [test_generation, implementation, repair]
+  write_only: authorized_files
+
+context:
+  truncate_inputs: false
+  input_character_limit: null
+  initial: graph_slice
+  initial_slice: [ticket, named_seams, sibling_example, locked_tests, directly_used_api]
+  lookup_tools: [graph.query, graph.traverse, text.search, repo.read, api.lookup, ticket.read]
+  require_provenance: [path, revision, sha256]
+  on_missing_context: look_up_or_request_context
+
+api_grounding:
+  enabled: true
+  source: installed_dependencies_and_repository
+  include: [classes, methods, signatures, commands, fields, test_helpers]
+  undefined_symbol_check:
+    enabled: true
+    run_after: [implementation, repair]
+    on_undefined: { to: fix, max_attempts: 3, include: [findings, near_match_suggestions] }
+    unavailable_dependency: record_as_unverified
+
+pre_commit:
+  - check: locked_test_digests
+  - check: undefined_symbols
+  - check: php_lint
+    command: php -l <changed-php-file>
+  - check: format
+    command: pint --no-interaction -- <changed-unlocked-php-files>
+    exclude_locked_tests: true
+    rerun_tests_if_files_change: true
+  - check: tests
+    command: composer test
+
+pre_commit_on_failure: { to: fix, max_attempts: 3 }
+
+verification:
+  independent:
+    separate_process: true
+    reviewer_model_tier: reviewer
+    deterministic_tests_decide: true
+    model_review_cannot_override_failed_tests: true
+    run_in: separate_checkout
+    verdicts: [PASS, FAIL, REVIEW_REQUIRED, NOT_RUN]
+  pass_requires:
+    - locked_tests_unchanged_and_passing
+    - at_least_one_test_ran
+    - no_failed_tests
+    - diff_within_authorized_files
+    - verdict_bound_to_candidate_diff_digest
+  warnings: record_and_apply_existing_core_rules
+  missing_skipped_or_not_run: never_counts_as_pass
+  full_suite_runs_in_pre_push: false
+  conclude_requires: verification.passed
