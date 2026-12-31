@@ -104,6 +104,12 @@ pub fn php_command(fixture_env: &[(&str, &Path)], repo: &Path, args: &[&str]) ->
     for name in LEAKED_ENV {
         command.env_remove(name);
     }
+    // .env.example in the repo root is picked up by Testbench's Commander when it copies a .env
+    // into the fixture. That file sets no APP_ENV or APP_DEBUG, so Laravel would default to
+    // production mode: MCP would not register and exception messages would be hidden. Set both
+    // explicitly so dotenv (which does not override existing vars) leaves them alone.
+    command.env("APP_ENV", "testing");
+    command.env("APP_DEBUG", "true");
     for (name, value) in fixture_env {
         command.env(name, value);
     }
