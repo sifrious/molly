@@ -125,6 +125,8 @@ pub enum LogError {
     /// added by hand.
     Interrupted(String),
     Io(String),
+    /// An automatic lock would replace a decision that only a person may replace.
+    Refused(String),
 }
 
 impl std::fmt::Display for LogError {
@@ -139,6 +141,7 @@ impl std::fmt::Display for LogError {
                 "DECISION_LOG_INVALID: {reason} Molly reads no decision from this log until a person records the next one, which shows the unfinished one first and completes it."
             ),
             LogError::Io(reason) => write!(formatter, "DECISION_LOG_UNREADABLE: {reason}"),
+            LogError::Refused(reason) => write!(formatter, "HUMAN_APPROVAL_REQUIRED: {reason}"),
         }
     }
 }
@@ -261,6 +264,145 @@ fn open_checked(path: &Path, meta: &std::fs::Metadata) -> Result<File, LogError>
         )));
     }
     Ok(file)
+}
+
+/// One-time approval in `~/.molly/gate/settings.json` allowing the local runner to lock the
+/// step-4 RED test it authored via `molly-gate lock-test --auto`. Locking still runs and
+/// verifies the RED baseline, hashes the test and bootstrap files, and forbids editing the locked
+/// test afterward.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct AutoLockConfig {
+    pub approved_by: String,
+    pub approved_at: String,
+    pub reason: Option<String>,
+}
+
+/// Read the `auto_lock` section of `~/.molly/gate/settings.json`. A missing file, missing
+/// section, or `"enabled": false` returns `Ok(None)`. Malformed values return `Err` so a typo
+/// never enables automatic locking by accident.
+pub fn auto_lock_config(home: &GateHome) -> Result<Option<AutoLockConfig>, LogError> {
+    let path = home.dir().join("settings.json");
+    let Some(owner) = check_dir(home)? else {
+        return Ok(None);
+    };
+    if std::fs::symlink_metadata(&path).is_err() {
+        return Ok(None);
+    }
+    let meta = check_file(&path, owner)?;
+    let mut raw = String::new();
+    open_checked(&path, &meta)?
+        .read_to_string(&mut raw)
+        .map_err(|error| LogError::Io(error.to_string()))?;
+    let settings: serde_json::Value = serde_json::from_str(&raw)
+        .map_err(|error| LogError::Io(format!("settings.json is not JSON ({error}).")))?;
+    let Some(section) = settings.get("auto_lock") else {
+        return Ok(None);
+    };
+    let obj = section.as_object().ok_or_else(|| {
+        LogError::Io("settings.json: auto_lock must be a JSON object.".to_owned())
+    })?;
+    let enabled = obj
+        .get("enabled")
+        .and_then(serde_json::Value::as_bool)
+        .ok_or_else(|| {
+            LogError::Io("settings.json: auto_lock.enabled must be a boolean.".to_owned())
+        })?;
+    if !enabled {
+        return Ok(None);
+    }
+    let approved_by = obj
+        .get("approved_by")
+        .and_then(serde_json::Value::as_str)
+        .map(str::trim)
+        .filter(|s| !s.is_empty())
+        .ok_or_else(|| {
+            LogError::Io(
+                "settings.json: auto_lock.approved_by must be a non-empty string.".to_owned(),
+            )
+        })?
+        .to_owned();
+    let approved_at = obj
+        .get("approved_at")
+        .and_then(serde_json::Value::as_str)
+        .map(str::trim)
+        .filter(|s| !s.is_empty())
+        .ok_or_else(|| {
+            LogError::Io(
+                "settings.json: auto_lock.approved_at must be a non-empty string.".to_owned(),
+            )
+        })?
+        .to_owned();
+    let reason = obj
+        .get("reason")
+        .and_then(serde_json::Value::as_str)
+        .map(str::trim)
+        .filter(|s| !s.is_empty())
+        .map(str::to_owned);
+    Ok(Some(AutoLockConfig {
+        approved_by,
+        approved_at,
+        reason,
+    }))
+}
+
+/// Write or update the `auto_lock` section of `~/.molly/gate/settings.json` (`0600` inside a
+/// `0700` gate folder), preserving any other existing settings such as `person_check`.
+pub(crate) fn write_auto_lock_config(
+    home: &GateHome,
+    config: &AutoLockConfig,
+) -> Result<std::path::PathBuf, LogError> {
+    use std::io::Write;
+    ensure_dir(home)?;
+    let path = home.dir().join("settings.json");
+    let mut settings = if std::fs::symlink_metadata(&path).is_ok() {
+        let owner =
+            check_dir(home)?.ok_or_else(|| LogError::Io("gate folder missing".to_owned()))?;
+        let meta = check_file(&path, owner)?;
+        let mut raw = String::new();
+        open_checked(&path, &meta)?
+            .read_to_string(&mut raw)
+            .map_err(|error| LogError::Io(error.to_string()))?;
+        let parsed: serde_json::Value = serde_json::from_str(&raw)
+            .map_err(|error| LogError::Io(format!("settings.json is not JSON ({error}).")))?;
+        parsed
+            .as_object()
+            .cloned()
+            .ok_or_else(|| LogError::Io("settings.json must be a JSON object.".to_owned()))?
+    } else {
+        serde_json::Map::new()
+    };
+    let mut auto_lock = serde_json::Map::new();
+    auto_lock.insert("enabled".to_owned(), json!(true));
+    auto_lock.insert("approved_by".to_owned(), json!(config.approved_by));
+    auto_lock.insert("approved_at".to_owned(), json!(config.approved_at));
+    if let Some(reason) = &config.reason {
+        auto_lock.insert("reason".to_owned(), json!(reason));
+    }
+    settings.insert("auto_lock".to_owned(), serde_json::Value::Object(auto_lock));
+    let temporary = home
+        .dir()
+        .join(format!("settings.{}.tmp", std::process::id()));
+    let _ = std::fs::remove_file(&temporary);
+    let mut file = OpenOptions::new()
+        .create_new(true)
+        .write(true)
+        .mode(0o600)
+        .open(&temporary)
+        .map_err(|error| LogError::Io(format!("settings.json: {error}")))?;
+    let serialized = serde_json::to_string_pretty(&serde_json::Value::Object(settings))
+        .map_err(|error| LogError::Io(error.to_string()))?;
+    file.write_all(
+        format!(
+            "{serialized}
+"
+        )
+        .as_bytes(),
+    )
+    .and_then(|()| file.sync_all())
+    .map_err(|error| LogError::Io(format!("settings.json: {error}")))?;
+    std::fs::rename(&temporary, &path)
+        .map_err(|error| LogError::Io(format!("settings.json: {error}")))?;
+    Ok(path)
 }
 
 /// Whether `~/.molly/gate/settings.json` relaxes the person check: `{"person_check":
@@ -550,6 +692,48 @@ fn ensure_dir(home: &GateHome) -> Result<(), LogError> {
     Ok(())
 }
 
+/// Why automatic locking cannot record this test. Only a person may replace a lock or accept
+/// changed bootstrap files after the task's first lock.
+pub(crate) fn auto_lock_refusal(log: &Log, body: &Value, check_bootstrap: bool) -> Option<String> {
+    let task = &body["task_id"];
+    let test = &body["test_path"];
+    if let Some(existing) = log.latest("test_lock", |old| {
+        old["task_id"] == *task && old["test_path"] == *test
+    }) {
+        return Some(format!(
+            "{} is already locked for task {} ({}). Automatic locking cannot replace an existing lock. A person must run molly-gate lock-test without --auto to replace it.",
+            test.as_str().unwrap_or_default(),
+            task.as_str().unwrap_or_default(),
+            existing.id
+        ));
+    }
+    if check_bootstrap {
+        for existing in log.records.iter().rev() {
+            if existing.kind != "test_lock" || existing.body["task_id"] != *task {
+                continue;
+            }
+            let latest = log.latest("test_lock", |old| {
+                old["task_id"] == *task && old["test_path"] == existing.body["test_path"]
+            });
+            if latest.is_none_or(|latest| latest.seq != existing.seq) {
+                continue;
+            }
+            let changed =
+                crate::digest::bootstrap_changes(&existing.body["bootstrap"], &body["bootstrap"]);
+            if !changed.is_empty() {
+                return Some(format!(
+                    "{} changed after task {} locked {} ({}). Automatic locking cannot accept changed bootstrap files. A person must run molly-gate lock-test without --auto.",
+                    changed.join(", "),
+                    task.as_str().unwrap_or_default(),
+                    existing.body["test_path"].as_str().unwrap_or_default(),
+                    existing.id
+                ));
+            }
+        }
+    }
+    None
+}
+
 /// Append one decision. Only a [`Person`] can call this. The log is verified first, under an
 /// exclusive lock, and a log that fails is never extended. When the last write did not finish,
 /// `head` is completed first and standard error says so.
@@ -566,6 +750,16 @@ pub(crate) fn append(
     let lock = Lock::take(home)?;
 
     let (log, ahead) = load(home)?;
+    if person.evidence()["confirmation"] == json!("auto_lock") {
+        if kind != "test_lock" {
+            return Err(LogError::Refused(
+                "Automatic approval can only lock a test.".to_owned(),
+            ));
+        }
+        if let Some(reason) = auto_lock_refusal(&log, &body, true) {
+            return Err(LogError::Refused(reason));
+        }
+    }
     if let (true, Some(last)) = (ahead, log.records.last()) {
         write_head(home, last.seq, &last.sha256)?;
         eprintln!(

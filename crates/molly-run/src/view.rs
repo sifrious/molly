@@ -242,11 +242,27 @@ pub fn judged(entries: &[Value], attempt: usize) -> Option<Value> {
             )
     });
     if let Some(delta) = delta {
-        if delta["result"]["outcome"] != "no_new_accidental" {
-            verified["verdict"] = delta_verdict(&delta["result"]);
+        let result = &delta["result"];
+        let warnings_only =
+            result["outcome"] == "new_accidental_found" && stored_warnings_only(result);
+        if result["outcome"] != "no_new_accidental" && !warnings_only {
+            verified["verdict"] = delta_verdict(result);
         }
     }
     Some(verified)
+}
+
+/// An older journal may store warning-only findings as `new_accidental_found`. A result with no
+/// findings, or with findings whose severity is missing, is not such a journal entry.
+fn stored_warnings_only(result: &Value) -> bool {
+    result["new_accidental"].as_array().is_some_and(|findings| {
+        !findings.is_empty()
+            && findings.iter().all(|finding| {
+                finding["severity"]
+                    .as_str()
+                    .is_some_and(|severity| severity != "blocking")
+            })
+    })
 }
 
 /// The verdict a Tarpit delta result stands for, given that the verifier passed the candidate.
@@ -255,10 +271,26 @@ pub fn delta_verdict(result: &Value) -> Value {
     match result["outcome"].as_str() {
         Some("no_new_accidental") => serde_json::json!({"outcome": "PASS", "blockers": []}),
         Some("new_accidental_found") => {
-            let blockers: Vec<String> = result["new_accidental"]
+            // Only blocking findings refuse the candidate; a warning is recorded, not a failure.
+            // A journal written before this rule may list only warnings under this outcome.
+            let blocking: Vec<&Value> = result["new_accidental"]
                 .as_array()
                 .into_iter()
                 .flatten()
+                .filter(|finding| finding["severity"] == "blocking")
+                .collect();
+            if blocking.is_empty() {
+                if stored_warnings_only(result) {
+                    return serde_json::json!({"outcome": "PASS", "blockers": []});
+                }
+                return serde_json::json!({
+                    "outcome": "FAIL",
+                    "blockers": ["tarpit_new_accidental: missing or malformed findings"],
+                    "refused_by": "tarpit",
+                });
+            }
+            let blockers: Vec<String> = blocking
+                .into_iter()
                 .map(|finding| {
                     format!(
                         "tarpit_new_accidental: {} {} line {}",
@@ -451,4 +483,57 @@ pub fn lost_request(entry: &Value) -> Value {
         "epoch": entry["lost_epoch"].as_u64().unwrap_or(0),
         "note": "Sent before the holder was killed, so the reply was lost.",
     })
+}
+
+#[cfg(test)]
+mod delta_tests {
+    use super::*;
+    use serde_json::json;
+
+    fn with_delta(delta: Value) -> (Value, Value) {
+        let original = json!({"outcome": "PASS", "checks": [{"check": "commands"}]});
+        let entries = [
+            json!({"phase": "result", "command": "verify", "inputs": {"attempt": 1, "diff_sha256": "aa"}, "result": {"verdict": original}}),
+            json!({"phase": "result", "command": "tarpit_delta", "inputs": {"attempt": 1, "diff_sha256": "aa"}, "result": delta}),
+        ];
+        (
+            original,
+            judged(&entries, 1).expect("verified attempt")["verdict"].clone(),
+        )
+    }
+
+    #[test]
+    fn stored_warning_only_delta_keeps_the_verifier_verdict() {
+        let (original, verdict) = with_delta(json!({
+            "outcome": "new_accidental_found",
+            "new_accidental": [{"severity": "warning", "path": "src/lib.rs", "code": "B", "line": 2}],
+        }));
+        assert_eq!(verdict, original);
+
+        let (_, blocked) = with_delta(json!({
+            "outcome": "new_accidental_found",
+            "new_accidental": [
+                {"severity": "warning", "path": "src/lib.rs", "code": "B", "line": 2},
+                {"severity": "blocking", "path": "src/lib.rs", "code": "B", "line": 3},
+            ],
+        }));
+        assert_eq!(blocked["outcome"], "FAIL");
+        assert_eq!(
+            blocked["blockers"],
+            json!(["tarpit_new_accidental: src/lib.rs B line 3"])
+        );
+    }
+
+    #[test]
+    fn stored_delta_without_readable_findings_does_not_pass() {
+        for delta in [
+            json!({"outcome": "new_accidental_found"}),
+            json!({"outcome": "new_accidental_found", "new_accidental": []}),
+            json!({"outcome": "new_accidental_found", "new_accidental": "warning"}),
+            json!({"outcome": "new_accidental_found", "new_accidental": [{"path": "src/lib.rs"}]}),
+        ] {
+            assert_eq!(delta_verdict(&delta)["outcome"], "FAIL");
+            assert_eq!(with_delta(delta.clone()).1["outcome"], "FAIL");
+        }
+    }
 }

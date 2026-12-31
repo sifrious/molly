@@ -4,6 +4,7 @@ namespace Sifrious\Molly\Actions;
 
 use Sifrious\Molly\Knowledge\ComposerLock;
 use Sifrious\Molly\Knowledge\GraphManifest;
+use Sifrious\Molly\Workspace\Directory;
 use Sifrious\Molly\Workspace\ObserveCheckout;
 use Throwable;
 
@@ -33,6 +34,9 @@ final class CheckGraphFreshness
      */
     public function handle(string $root, ?array $unitIds = null): array
     {
+        // Refuse a linked graphs directory or manifest: its target can lie outside the workspace.
+        Directory::molly($root, 'graphs/manifest.json');
+
         try {
             $manifest = GraphManifest::load($root);
         } catch (Throwable $exception) {

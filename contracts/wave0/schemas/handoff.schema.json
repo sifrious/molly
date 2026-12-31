@@ -94,7 +94,7 @@
       "properties": {
         "test_path": { "$ref": "common.schema.json#/$defs/repo_path", "description": "Must be covered by task.protected and named in task.required_tests." },
         "digest": { "$ref": "common.schema.json#/$defs/sha256" },
-        "locked_by": { "type": "string", "minLength": 1, "maxLength": 120, "description": "The person who ran the lock command. Never an agent." },
+        "locked_by": { "type": "string", "minLength": 1, "maxLength": 120, "description": "The person who ran the lock command, or the person whose recorded one-time approval allowed molly-gate to lock the test automatically in step 4. The loop may never edit a locked test." },
         "locked_at": { "$ref": "common.schema.json#/$defs/datetime" },
         "decision_id": { "type": "string", "minLength": 1, "maxLength": 100, "description": "The id of the decision line R5 wrote for the lock." },
         "red_baseline": {

@@ -46,7 +46,7 @@ Who relies on it:
 4. **The PHP bridge talks to Rust through one binary, `molly-core`, over a versioned JSON contract on stdin and stdout** (MOLLY-RUST-02). For PHP consumers it is opt-in (`MOLLY_RUST_CORE`, default off). When the binary is missing, too old or fails, the PHP implementation runs and the fallback reason is recorded. No PHP extension, no FFI, no running service. A Rust binary is never required to `composer require sifrious/molly`, matching the MME-9313 rule that native work must not be imposed on PHP customers.
 5. **Parity tests are corpus files, not mocks.** For each slice, a PHP script loads the real PHP class and writes `resources/parity/<capability>/expected.json` with the SHA-256 of the PHP source it ran. `cargo test` and Pest both read that file. If the PHP class changes without regenerating the corpus, both test suites fail. A `--live` mode runs the built binary on every case and compares to the PHP output directly.
 6. **Tarpit F is ported, not redefined.** The Rust port waits for #158 and #159 (MME-9360 and MME-9361) and uses their rule IDs, evidence schema and fixtures, as the December 4 handoff on MME-5212 requires.
-7. **No GitHub Actions.** Verification runs locally: `cargo fmt --check`, `cargo clippy --all-targets -- -D warnings`, `cargo test`, the Pest parity tests and `scripts/parity/*.php --check`.
+7. **Local verification and GitHub Actions.** GitHub Actions runs the full test suites. Verification also runs locally: `cargo fmt --check`, `cargo clippy --all-targets -- -D warnings`, `cargo test`, the Pest parity tests and `scripts/parity/*.php --check`.
 
 ## Workspace layout
 
@@ -119,7 +119,7 @@ The model proposes, Rust enforces, and the independent verifier decides. The tas
 * Deterministic code never calls a model. No paid fallback.
 * No measurement is combined into a score.
 * Security boundaries (workspace isolation, symlink refusal, protected tests, approval gates, destructive MCP flags) are ported whole, not simplified.
-* PRs say "Refs", never merge themselves, and add no GitHub Actions.
+* PRs say "Refs" and never merge themselves. Keep the GitHub Actions workflows used for hosted CI and verification.
 
 ## Decisions recorded December 6, 2026
 

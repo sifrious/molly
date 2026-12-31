@@ -134,6 +134,8 @@ final class BootstrapProjectKnowledgeGraphs
     public function unitIds(string $projectRoot): array
     {
         $root = rtrim(str_replace('\\', '/', $projectRoot), '/');
+        // Unit IDs come from the manifest, so refuse a linked one before reading it.
+        Directory::molly($root, 'graphs/manifest.json');
         $lock = $this->lock->read($root);
         $ids = ['laravel:laravel/framework'];
         foreach (self::SUPPORTED_DEPENDENCIES as $package => $namespace) {
