@@ -2,7 +2,7 @@
 
 Molly can generate and verify tests for stateless JSON controllers and non-interactive Artisan commands. Both use the same saved planning review, protected-test lock, completion policy and receipt store. A coordinating model can choose cases and propose implementation changes. Only application actions record verification results.
 
-The initial executable packs cover `laravel-framework/controllers` and `laravel-framework/commands` on Laravel 12 or 13. `resources/seams/catalogue.json` retains all 155 source guides and their 465 implementation issues, including their fixture and failure guidance. The other 153 adapters are pending. A catalogue entry does not mean that its generator or platform checks have run. The [coverage matrix](#coverage-matrix) extends each entry to Rust, Go and Java without claiming an equivalent.
+The initial executable packs cover `laravel-framework/controllers` and `laravel-framework/commands` on Laravel 12 or 13. The Event Listeners seam (`laravel-framework/event-listeners`) dispatches through actual app registration, tests ShouldQueue routing/serialization and duplicate delivery independently, and never uses Event::fake() for the listener under test. `resources/seams/catalogue.json` retains all 155 source guides and their 465 implementation issues, including their fixture and failure guidance. The other 153 adapters are pending. A catalogue entry does not mean that its generator or platform checks have run. The [coverage matrix](#coverage-matrix) extends each entry to Rust, Go and Java without claiming an equivalent.
 
 ## Publish and inspect
 
