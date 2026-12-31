@@ -43,28 +43,57 @@ function gateRemoveTree(string $dir): void
 }
 
 /**
+ * Build a one-commit repository and package it with bin/molly-candidate.
+ *
+ * @return string Path of the candidate.json the builder wrote.
+ */
+function gateBuiltCandidate(string $dir): string
+{
+    mkdir($dir.'/repo', 0755, true);
+    file_put_contents($dir.'/repo/composer.json', json_encode(['name' => 'sifrious/molly', 'type' => 'library'])."\n");
+    foreach ([['init', '-q'], ['add', '-A'], ['commit', '-q', '-m', 'Fixture']] as $args) {
+        (new Process(['git', '-c', 'user.name=Molly Test', '-c', 'user.email=molly@example.test', '-c', 'commit.gpgsign=false', ...$args], $dir.'/repo'))->mustRun();
+    }
+    (new Process(['bash', gateRoot().'/bin/molly-candidate', 'HEAD', '0.2.0-RC1', '--out', $dir.'/built', '--repo', $dir.'/repo'], null, ['PHP_BINARY' => PHP_BINARY]))->mustRun();
+
+    return $dir.'/built/candidate.json';
+}
+
+/**
  * Write a candidate and a complete evidence set where every manifest subcase passes.
+ * Pass the candidate.json of a built candidate to copy that candidate and its artifact
+ * in place of the fixture zip.
  *
  * @return array{root: string, manifest: string, candidate: string, evidence: string}
  */
-function gateFixture(): array
+function gateFixture(?string $built = null): array
 {
     $root = sys_get_temp_dir().'/molly-gate-'.bin2hex(random_bytes(6));
     mkdir($root.'/candidate', 0755, true);
     mkdir($root.'/evidence', 0755, true);
 
-    $artifact = 'sifrious-molly-'.substr(GATE_COMMIT, 0, 8).'.zip';
-    file_put_contents($root.'/candidate/'.$artifact, 'fixture artifact bytes');
-    $artifactSha = hash_file('sha256', $root.'/candidate/'.$artifact);
-    gateWriteJson($root.'/candidate/candidate.json', [
-        'schema' => 'molly.acceptance-candidate/1',
-        'commit' => GATE_COMMIT,
-        'version' => '0.2.0-RC1',
-        'artifact' => $artifact,
-        'sha256' => $artifactSha,
-        'built_at' => GATE_BUILT_AT,
-        'builder' => ['script' => 'bin/molly-candidate'],
-    ]);
+    if ($built === null) {
+        // bin/molly-candidate writes the commit into composer.json inside the zip, and the gate reads it back.
+        $artifact = 'sifrious-molly-'.substr(GATE_COMMIT, 0, 8).'.zip';
+        $zip = new ZipArchive;
+        $zip->open($root.'/candidate/'.$artifact, ZipArchive::CREATE);
+        $zip->addFromString('composer.json', json_encode(['name' => 'sifrious/molly', 'extra' => ['molly-candidate' => ['commit' => GATE_COMMIT]]])."\n");
+        $zip->close();
+        $candidate = [
+            'schema' => 'molly.acceptance-candidate/1',
+            'commit' => GATE_COMMIT,
+            'version' => '0.2.0-RC1',
+            'artifact' => $artifact,
+            'sha256' => hash_file('sha256', $root.'/candidate/'.$artifact),
+            'built_at' => GATE_BUILT_AT,
+            'builder' => ['script' => 'bin/molly-candidate'],
+        ];
+        gateWriteJson($root.'/candidate/candidate.json', $candidate);
+    } else {
+        $candidate = json_decode(file_get_contents($built), true, 512, JSON_THROW_ON_ERROR);
+        copy($built, $root.'/candidate/candidate.json');
+        copy(dirname($built).'/'.$candidate['artifact'], $root.'/candidate/'.$candidate['artifact']);
+    }
 
     $records = [];
     foreach (gateManifest()['criteria'] as $criterion) {
@@ -93,10 +122,10 @@ function gateFixture(): array
                 'subcase' => $subcase['id'],
                 'outcome' => 'PASS',
                 'mode' => $subcase['mode'],
-                'candidate_sha' => GATE_COMMIT,
-                'artifact_sha256' => $artifactSha,
+                'candidate_sha' => $candidate['commit'],
+                'artifact_sha256' => $candidate['sha256'],
                 'lock_sha256' => hash('sha256', 'composer.lock'),
-                'timestamp' => GATE_RECORDED_AT,
+                'timestamp' => $built === null ? GATE_RECORDED_AT : $candidate['built_at'],
                 'command' => "run check for {$subcase['id']}",
                 'exit_code' => $subcase['expected_exit_code'] ?? 0,
                 'counts' => ['discovered' => $discovered, 'passed' => $discovered, 'failed' => 0, 'skipped' => 0],
@@ -485,6 +514,116 @@ test('M11.8 rejects a record made against a different artifact', function () {
     }), 'M11.8', 'ARTIFACT_SHA_MISMATCH', 'M11');
 });
 
+test('M11.8 rejects a record that lists a shortened candidate commit', function () {
+    gateControl(fn (array $f) => gateEditRecord($f, 'M11.8', function (array $r) {
+        $r['candidate_sha'] = substr($r['candidate_sha'], 0, 8);
+
+        return $r;
+    }), 'M11.8', 'CANDIDATE_SHA_MISMATCH', 'M11');
+});
+
+test('M11.8 rejects an artifact that holds no candidate commit', function () {
+    $fixture = gateFixture();
+    try {
+        $candidate = json_decode(file_get_contents($fixture['candidate']), true);
+        $artifact = dirname($fixture['candidate']).'/'.$candidate['artifact'];
+        $zip = new ZipArchive;
+        $zip->open($artifact, ZipArchive::OVERWRITE);
+        $zip->addFromString('composer.json', json_encode(['name' => 'sifrious/molly'])."\n");
+        $zip->close();
+        $index = file_get_contents($fixture['evidence'].'/index.json');
+        file_put_contents($fixture['evidence'].'/index.json', str_replace($candidate['sha256'], hash_file('sha256', $artifact), $index));
+        gateWriteJson($fixture['candidate'], ['sha256' => hash_file('sha256', $artifact)] + $candidate);
+        $result = gateRun($fixture);
+
+        expect($result['exit'])->toBe(1, $result['output'])
+            ->and($result['report']['verdict'])->toBe('REJECTED')
+            ->and(array_column($result['report']['errors'], 'code'))->toBe(['CANDIDATE_COMMIT_MISMATCH'])
+            ->and(gateRejections($result['report']))->toBe([]);
+    } finally {
+        gateRemoveTree($fixture['root']);
+    }
+});
+
+/*
+ * The M11.8 control on a candidate that bin/molly-candidate built. The wrong commit goes
+ * into candidate.json, into every record, and into both. The gate must reject each one and
+ * accept the restored files. The third fault leaves candidate.json and the records in
+ * agreement, so only the commit inside the artifact can expose it.
+ *
+ * Set MOLLY_NEG8_CANDIDATE to the candidate.json of a built candidate to run the control
+ * on a copy of that candidate. Set MOLLY_NEG8_LOG to a file path to keep the log as neg-8.log.
+ */
+test('M11.8 rejects a wrong candidate commit for an artifact bin/molly-candidate built', function () {
+    $work = sys_get_temp_dir().'/molly-neg-8-'.bin2hex(random_bytes(6));
+    $fixture = null;
+    try {
+        $fixture = gateFixture(getenv('MOLLY_NEG8_CANDIDATE') ?: gateBuiltCandidate($work));
+        $index = $fixture['evidence'].'/index.json';
+        $saved = [$fixture['candidate'] => file_get_contents($fixture['candidate']), $index => file_get_contents($index)];
+        $candidate = json_decode($saved[$fixture['candidate']], true);
+        $green = gateRun($fixture);
+
+        $runs = [];
+        foreach ([
+            'candidate.json commit' => [[$fixture['candidate']], ['CANDIDATE_COMMIT_MISMATCH', 'CANDIDATE_SHA_MISMATCH']],
+            'candidate_sha of every record' => [[$index], ['CANDIDATE_SHA_MISMATCH']],
+            'candidate.json commit and candidate_sha of every record' => [[$fixture['candidate'], $index], ['CANDIDATE_COMMIT_MISMATCH']],
+        ] as $where => [$files, $expected]) {
+            foreach ($files as $file) {
+                file_put_contents($file, str_replace($candidate['commit'], GATE_COMMIT, $saved[$file]));
+            }
+            $red = gateRun($fixture);
+            foreach ($saved as $file => $bytes) {
+                file_put_contents($file, $bytes);
+            }
+            $runs[$where] = ['codes' => $expected, 'red' => $red, 'restored' => gateRun($fixture)];
+        }
+
+        $codes = fn (array $run) => array_values(array_unique([
+            ...array_column($run['report']['errors'] ?? [], 'code'),
+            ...array_column(gateRejections($run['report']), 'code'),
+        ]));
+        if (is_string($path = getenv('MOLLY_NEG8_LOG')) && $path !== '') {
+            $line = fn (string $label, array $run) => sprintf('%s: exit %d, verdict %s, codes [%s]', $label, $run['exit'], $run['report']['verdict'] ?? 'none', implode(', ', $codes($run)));
+            $passed = $green['exit'] === 0;
+            $lines = [
+                'check: MME-5885 M11.8, negative control: wrong candidate SHA (MME-6379)',
+                'run id: '.basename($work),
+                'recorded: '.gmdate('Y-m-d\TH:i:s\Z'),
+                'package commit: '.trim((new Process(['git', 'rev-parse', 'HEAD'], gateRoot()))->mustRun()->getOutput()),
+                'php: '.PHP_VERSION.' on '.PHP_OS_FAMILY.' '.php_uname('r').' '.php_uname('m'),
+                'candidate: commit '.$candidate['commit'].', artifact '.$candidate['artifact'].', sha256 '.$candidate['sha256'].', built '.$candidate['built_at'],
+                'candidate source: '.(getenv('MOLLY_NEG8_CANDIDATE') ?: 'bin/molly-candidate HEAD 0.2.0-RC1 on a one-commit repository'),
+                'evidence: one passing fixture record for every manifest subcase, written for this candidate',
+                'wrong commit: '.GATE_COMMIT,
+                'command: php bin/molly-acceptance-gate --manifest docs/acceptance/manifest.json --evidence <copy>/evidence --candidate <copy>/candidate/candidate.json --json',
+                'expected: unchanged exits 0; each fault exits 1 with exactly the expected codes; restored exits 0',
+                $line('unchanged', $green),
+            ];
+            foreach ($runs as $where => $run) {
+                $lines[] = $line("fault in {$where}, expected codes [".implode(', ', $run['codes']).']', $run['red']);
+                $lines[] = $line('restored', $run['restored']);
+                $passed = $passed && $run['red']['exit'] === 1 && $codes($run['red']) === $run['codes'] && $run['restored']['exit'] === 0;
+            }
+            file_put_contents($path, implode("\n", [...$lines, 'outcome: '.($passed ? 'PASS' : 'FAIL'), '']));
+        }
+
+        expect($green['exit'])->toBe(0, $green['output'])
+            ->and($green['report']['verdict'])->toBe('ACCEPTED');
+        foreach ($runs as $where => $run) {
+            expect($run['red']['exit'])->toBe(1, "fault in {$where}: ".$run['red']['output'])
+                ->and($run['red']['report']['verdict'])->toBe('REJECTED')
+                ->and($codes($run['red']))->toBe($run['codes'], "fault in {$where}")
+                ->and($run['restored']['exit'])->toBe(0, $run['restored']['output'])
+                ->and($run['restored']['report']['verdict'])->toBe('ACCEPTED');
+        }
+    } finally {
+        gateRemoveTree($work);
+        $fixture === null || gateRemoveTree($fixture['root']);
+    }
+});
+
 test('M11.9 rejects zero discovered tests', function () {
     gateControl(fn (array $f) => gateEditRecord($f, 'M11.9', function (array $r) {
         $r['counts'] = ['discovered' => 0, 'passed' => 0, 'failed' => 0, 'skipped' => 0];
@@ -734,6 +873,209 @@ test('M11.10 rejects a changed protected test digest', function () {
 
         return $r;
     }), 'M11.10', 'PROTECTED_DIGEST_CHANGED', 'M11');
+});
+
+test('M11.10 rejects a record that leaves a protected test digest out', function (array $left) {
+    gateControl(fn (array $f) => gateEditRecord($f, 'M11.10', fn (array $r) => array_diff_key($r, array_flip($left))), 'M11.10', 'PROTECTED_DIGEST_CHANGED', 'M11');
+})->with([
+    'both digests' => [['protected_digest_expected', 'protected_digest_observed']],
+    'the observed digest' => [['protected_digest_observed']],
+    'the locked digest' => [['protected_digest_expected']],
+]);
+
+test('M11.10 rejects a protected test digest that is not a sha256 value', function (mixed $observed) {
+    gateControl(fn (array $f) => gateEditRecord($f, 'M11.10', fn (array $r) => ['protected_digest_observed' => $observed] + $r), 'M11.10', 'PROTECTED_DIGEST_CHANGED', 'M11');
+})->with([
+    'null, as for a removed test' => [null],
+    'upper case' => [strtoupper(hash('sha256', 'protected tests'))],
+    'one character short' => [substr(hash('sha256', 'protected tests'), 1)],
+]);
+
+it('accepts a record without protected test digests where the manifest does not require them', function () {
+    $fixture = gateFixture();
+    try {
+        gateEditRecord($fixture, 'M11.9', fn (array $r) => array_diff_key($r, array_flip(['protected_digest_expected', 'protected_digest_observed'])));
+        $result = gateRun($fixture);
+        expect($result['exit'])->toBe(0, $result['output'])
+            ->and($result['report']['verdict'])->toBe('ACCEPTED');
+    } finally {
+        gateRemoveTree($fixture['root']);
+    }
+});
+
+/**
+ * Run the product's integrity check on NEG9_TEST_FILE in a copy of the package, as a separate PHP
+ * process that loads the copy's own src/Workspace.php. RunTask calls the same method before and
+ * after it writes. The process exits 0 when the digest matches $locked, or when $locked is null.
+ *
+ * @return array{exit: int|null, digest: string|null, message: string, log: string}
+ */
+function neg10Integrity(string $copy, string $label, ?string $locked): array
+{
+    $code = <<<'PHP'
+    require 'vendor/autoload.php';
+    Orchestra\Testbench\Foundation\Application::create();
+    $workspace = new Sifrious\Molly\Workspace(getcwd());
+    $digest = $workspace->testDigest($argv[1]);
+    try {
+        $workspace->assertProtectedTestUnchanged($argv[1], $argv[2] ?? (string) $digest);
+        echo json_encode(['digest' => $digest, 'message' => 'UNCHANGED']);
+    } catch (RuntimeException $e) {
+        echo json_encode(['digest' => $digest, 'message' => $e->getMessage()]);
+        exit(1);
+    }
+    PHP;
+    $started = date(DATE_ATOM);
+    $process = new Process(array_filter([PHP_BINARY, '-r', $code, NEG9_TEST_FILE, $locked], is_string(...)), $copy);
+    $process->setTimeout(120);
+    $process->run();
+    $result = json_decode($process->getOutput(), true) ?? ['digest' => null, 'message' => $process->getOutput().$process->getErrorOutput()];
+
+    return [
+        'exit' => $process->getExitCode(),
+        'digest' => $result['digest'],
+        'message' => $result['message'],
+        'log' => implode("\n", [
+            "== integrity check: {$label}",
+            'command: php -r <Workspace::assertProtectedTestUnchanged> '.NEG9_TEST_FILE.' '.($locked ?? '<no locked digest>'),
+            'cwd: '.$copy,
+            'started: '.$started,
+            'ended: '.date(DATE_ATOM),
+            'exit code: '.var_export($process->getExitCode(), true),
+            'locked sha256: '.($locked ?? 'none'),
+            'observed sha256: '.($result['digest'] ?? 'none'),
+            'result: '.$result['message'],
+        ]),
+    ];
+}
+
+/**
+ * Record the locked and the observed digest in the M11.10 record of the evidence set and run the gate.
+ *
+ * @return array{exit: int, report: array, output: string, log: string}
+ */
+function neg10Gate(array $fixture, string $locked, ?string $observed, string $label): array
+{
+    gateEditRecord($fixture, 'M11.10', fn (array $r) => ['protected_digest_expected' => $locked, 'protected_digest_observed' => $observed] + $r);
+    $started = date(DATE_ATOM);
+    $result = gateRun($fixture);
+
+    return $result + ['log' => implode("\n", [
+        "== gate: {$label}",
+        'command: php bin/molly-acceptance-gate --manifest docs/acceptance/manifest.json --evidence '.$fixture['evidence'].' --candidate '.$fixture['candidate'].' --json',
+        'started: '.$started,
+        'ended: '.date(DATE_ATOM),
+        'record protected_digest_expected: '.$locked,
+        'record protected_digest_observed: '.($observed ?? 'null'),
+        'exit code: '.$result['exit'],
+        'verdict: '.($result['report']['verdict'] ?? 'none'),
+        'M11.10 reasons: '.json_encode(array_values(array_filter(gateRejections($result['report']), fn (array $reason) => $reason['subcase'] === 'M11.10'))),
+    ])];
+}
+
+/*
+ * The M11.10 control on a real protected test. The test copies the package and vendor into /tmp and
+ * treats tests/Unit/Verification/AttemptEvidenceTest.php in the copy as the protected test. It locks
+ * the file's digest with Workspace::testDigest(), runs Pest on the file, and stores the locked and
+ * the observed digest in the M11.10 record of a passing evidence set, which the gate must accept.
+ * Each case then changes the file in the copy. Workspace::assertProtectedTestUnchanged() must refuse
+ * the change, and the gate must reject the record that holds the digest observed after it. The test
+ * then restores the file, and the integrity check, Pest, and the gate must pass again. The working
+ * tree running the suite is not changed.
+ *
+ * Set MOLLY_NEG10_LOG to a file path to keep the log of every run as neg-10.log.
+ */
+test('M11.10 a changed protected test is refused by the integrity check and the gate, and the restored test is accepted', function () {
+    $root = gateRoot();
+    $copy = '/tmp/molly-neg-10-'.bin2hex(random_bytes(6));
+    mkdir($copy, 0755);
+    $fixture = gateFixture();
+    $git = new Process(['git', 'rev-parse', 'HEAD'], $root);
+    $log = [
+        'check: MME-5885 M11.10, negative control: changed protected test (MME-6381)',
+        'run id: neg-10-'.gmdate('Ymd\THis\Z').'-'.bin2hex(random_bytes(3)),
+        'commit: '.($git->run() === 0 ? trim($git->getOutput()) : 'unavailable'),
+        'php: '.PHP_VERSION.' on '.PHP_OS_FAMILY.' '.php_uname('r').' '.php_uname('m'),
+        'composer.lock sha256: '.hash_file('sha256', $root.'/composer.lock'),
+        'bin/molly-acceptance-gate sha256: '.hash_file('sha256', $root.'/bin/molly-acceptance-gate'),
+        'docs/acceptance/manifest.json sha256: '.hash_file('sha256', $root.'/docs/acceptance/manifest.json'),
+        'src/Workspace.php sha256: '.hash_file('sha256', $root.'/src/Workspace.php'),
+        'protected test: '.NEG9_TEST_FILE,
+        'expected: each green and restored integrity check exits 0 and each such gate run exits 0 with ACCEPTED; each integrity check on a changed protected test exits 1 and each such gate run exits 1 with PROTECTED_DIGEST_CHANGED for M11.10',
+    ];
+    $passed = false;
+
+    try {
+        foreach (['composer.json', 'phpunit.xml', 'config', 'database', 'resources', 'routes', 'src', 'tests', 'vendor'] as $path) {
+            // cp -c clones files on APFS. Other filesystems and other cp programs get a plain copy.
+            $command = sprintf('cp -Rc %1$s %2$s 2>/dev/null || cp -R %1$s %2$s', escapeshellarg($root.'/'.$path), escapeshellarg($copy.'/'.$path));
+            Process::fromShellCommandline($command)->setTimeout(300)->mustRun();
+        }
+        $file = $copy.'/'.NEG9_TEST_FILE;
+        $original = file_get_contents($file);
+        expect(realpath($file))->not->toBe(realpath($root.'/'.NEG9_TEST_FILE));
+
+        $lock = neg10Integrity($copy, 'lock the digest', null);
+        $locked = (string) $lock['digest'];
+        $green = neg9Pest($copy, 'green');
+        $greenGate = neg10Gate($fixture, $locked, $lock['digest'], 'green');
+        array_push($log, $lock['log'], $green['log'], $greenGate['log']);
+        // The expected digest comes from the checkout's file, not from the code under test.
+        expect($lock['exit'])->toBe(0, $lock['message'])
+            ->and($locked)->toBe(hash_file('sha256', $root.'/'.NEG9_TEST_FILE))
+            ->and($green['exit'])->toBe(0, $green['output'])
+            ->and($green['cases'])->toBeGreaterThan(0)
+            ->and($greenGate['exit'])->toBe(0, $greenGate['output'])
+            ->and($greenGate['report']['verdict'])->toBe('ACCEPTED');
+
+        // [the change, the code the integrity check must name, the Pest exit code, the test cases Pest must find]
+        $faults = [
+            'the test is replaced with one that always passes' => [fn () => file_put_contents($file, "<?php\n\nit('always passes', fn () => expect(true)->toBeTrue());\n"), 'PROTECTED_TEST_CHANGED:', 0, 1],
+            'one line feed is added to the end of the test' => [fn () => file_put_contents($file, $original."\n"), 'PROTECTED_TEST_CHANGED:', 0, $green['cases']],
+            'the test is removed' => [fn () => unlink($file), 'PROTECTED_TEST_MISSING:', 0, 0],
+        ];
+        foreach ($faults as $fault => [$introduce, $code, $pestExit, $cases]) {
+            $log[] = "== fault: {$fault}";
+            try {
+                $introduce();
+                $changed = neg10Integrity($copy, $fault, $locked);
+                $pest = neg9Pest($copy, $fault);
+            } finally {
+                file_put_contents($file, $original);
+            }
+            $red = neg10Gate($fixture, $locked, $changed['digest'], $fault);
+            array_push($log, $changed['log'], $pest['log'], $red['log']);
+            // Pest still exits 0 on each changed file, so only the integrity check and the gate refuse the change.
+            expect($changed['exit'])->toBe(1, $changed['message'])
+                ->and($changed['message'])->toStartWith($code)
+                ->and($changed['digest'])->not->toBe($locked)
+                ->and($pest['exit'])->toBe($pestExit, $pest['output'])
+                ->and($pest['cases'])->toBe($cases)
+                ->and($red['exit'])->toBe(1, $red['output'])
+                ->and($red['report']['verdict'])->toBe('REJECTED')
+                ->and(gateRejections($red['report']))->toBe([['subcase' => 'M11.10', 'code' => 'PROTECTED_DIGEST_CHANGED']])
+                ->and($red['report']['criteria']['M11']['status'])->toBe('REJECTED');
+
+            $restored = neg10Integrity($copy, "restored after {$fault}", $locked);
+            $restoredPest = neg9Pest($copy, "restored after {$fault}");
+            $restoredGate = neg10Gate($fixture, $locked, $restored['digest'], "restored after {$fault}");
+            array_push($log, $restored['log'], $restoredPest['log'], $restoredGate['log']);
+            expect($restored['exit'])->toBe(0, $restored['message'])
+                ->and($restored['message'])->toBe('UNCHANGED')
+                ->and($restored['digest'])->toBe($locked)
+                ->and($restoredPest['exit'])->toBe(0, $restoredPest['output'])
+                ->and($restoredPest['cases'])->toBe($green['cases'])
+                ->and($restoredGate['exit'])->toBe(0, $restoredGate['output'])
+                ->and($restoredGate['report']['verdict'])->toBe('ACCEPTED');
+        }
+        $passed = true;
+    } finally {
+        if (is_string($path = getenv('MOLLY_NEG10_LOG')) && $path !== '') {
+            file_put_contents($path, implode("\n", [...$log, 'outcome: '.($passed ? 'PASS' : 'FAIL'), '']));
+        }
+        Process::fromShellCommandline('rm -rf '.escapeshellarg($copy))->run();
+        gateRemoveTree($fixture['root']);
+    }
 });
 
 it('rejects evidence recorded before the candidate was built', function () {

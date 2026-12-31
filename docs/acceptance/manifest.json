@@ -2088,7 +2088,8 @@
           "owner": "E",
           "outcome": "UNVERIFIED",
           "mandatory": true,
-          "test_bearing": true
+          "test_bearing": true,
+          "protected_digests": true
         }
       ]
     },
@@ -2741,6 +2742,15 @@
       "change": "Added min_discovered 1111 to M10.3. bin/molly-acceptance-gate counts the test cases in the record's junit files and rejects a suite run below 1111 (BELOW_BASELINE), suite runs of one candidate that discover different counts, and a counts.discovered that differs from the junit total (DISCOVERY_MISMATCH).",
       "reason": "MME-6367. The expected result of M10.3 already states the 048ad82 baseline of 1111 and that the count equals the CI count for the same candidate, but the gate read neither. It accepted an M10.3 record with 3 discovered tests and no junit file. The expected-result text is unchanged. The gate holds one candidate, so it cannot compare the count with the previous candidate; a lower count than the previous candidate still needs a written reason from the person who records the run.",
       "invalidates": "none; M10.3 is UNVERIFIED for the current candidate, and the RC10 PASS stays a historical record for d0f4e6e"
+    },
+    {
+      "date": "2026-12-30",
+      "subcases": [
+        "M11.10"
+      ],
+      "change": "Added protected_digests true to M11.10. bin/molly-acceptance-gate rejects an M11.10 record that leaves out protected_digest_expected or protected_digest_observed, or holds a value that is not a sha256, with PROTECTED_DIGEST_CHANGED.",
+      "reason": "MME-6381. The expected result of M11.10 is that the integrity check rejects a changed protected test, but the gate compared the two digests only when a record carried one of them. It accepted an M11.10 record with neither digest. The expected-result text is unchanged. The gate compares the two digests a record reports and holds no protected test, so it cannot compute either digest.",
+      "invalidates": "none; M11.10 is UNVERIFIED for the current candidate, and the RC10 result stays a historical record for d0f4e6e"
     }
   ]
 }

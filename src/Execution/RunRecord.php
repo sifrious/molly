@@ -70,6 +70,29 @@ final class RunRecord
     }
 
     /**
+     * The Orb an attempt ran on and how it ended, for the lifecycle event that ends it. Empty for a run without an Orb.
+     *
+     * @param  array<string, mixed>  $report  the report the run ended with
+     * @return array<string, mixed>
+     */
+    public static function endingPayload(array $report): array
+    {
+        $target = $report['execution_target'] ?? null;
+        if (! is_array($target) || ($target['kind'] ?? null) !== 'orb') {
+            return [];
+        }
+
+        return ['execution_target' => [
+            'kind' => 'orb',
+            'orb_id' => $target['target_id'] ?? null,
+            'orb_name' => $target['orb']['name'] ?? null,
+            'worktree' => $target['worktree'] ?? null,
+            'result' => $target['result'] ?? null,
+            'diff_sha256' => $target['diff']['sha256'] ?? null,
+        ]];
+    }
+
+    /**
      * The verifier record, and the task/run ids for the diff and receipt, of a run that is about to end.
      * A stop before Pest still records verification as not_run. A stop before a patch records the diff as
      * not_produced. The ids are the trace, not a claim that a model ran.

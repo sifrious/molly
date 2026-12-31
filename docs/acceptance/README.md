@@ -192,6 +192,30 @@ The test copies `src`, `tests`, and the Composer autoload files to a temporary f
 
 Limits: the control introduces one fault and runs one test. A pass shows that this assertion reads the reason `VerifyChanges::handle()` returns. It does not measure how many other faults the suite would catch. The log records the checkout's `HEAD`, and the test does not check that the working tree is clean.
 
+## Run the wrong candidate SHA control
+
+The test `M11.8 rejects a wrong candidate commit for an artifact bin/molly-candidate built` in `tests/Acceptance/AcceptanceGateTest.php` runs check `M11.8`. Run the test from a checkout of the candidate commit, and name the `candidate.json` that `bin/molly-candidate` wrote:
+
+```bash
+MOLLY_NEG8_CANDIDATE=~/molly-acceptance/0.2.0-RC1/candidate.json \
+MOLLY_NEG8_LOG=~/molly-acceptance/evidence/M11.8/neg-8.log \
+vendor/bin/pest tests/Acceptance/AcceptanceGateTest.php --filter 'M11.8 rejects a wrong candidate commit'
+```
+
+The test copies `candidate.json` and the zip to a temporary folder and writes one passing record for every manifest subcase beside the copy, so the built candidate and the evidence directory stay unchanged. `bin/molly-acceptance-gate` must accept the copy with exit `0`. The test then writes another commit in three places, one at a time, and the gate must exit `1` each time with exactly these codes:
+
+| Wrong commit in | Codes |
+| --- | --- |
+| `candidate.json` `commit` | `CANDIDATE_COMMIT_MISMATCH`, `CANDIDATE_SHA_MISMATCH` |
+| `candidate_sha` of every record | `CANDIDATE_SHA_MISMATCH` |
+| `candidate.json` `commit` and `candidate_sha` of every record | `CANDIDATE_COMMIT_MISMATCH` |
+
+After each fault the test restores both files, and the gate must exit `0` again. Without `MOLLY_NEG8_CANDIDATE`, the test builds a candidate from a one-commit repository with `bin/molly-candidate`.
+
+`MOLLY_NEG8_LOG` names the file that receives the log: the run ID, the time, the checkout's `HEAD`, the PHP version, the candidate, the wrong commit, the gate command, and each run's exit code, verdict, and codes. Without the variable, the test writes no log. The folder that holds the log must already exist.
+
+Limits: the records are fixture records that pass, not the evidence of a real acceptance run, so the control shows that the gate ties records and `candidate.json` to the commit inside the zip, and nothing about the other subcases. The gate reads the commit from `composer.json` inside the zip and does not compare the zip's files with that commit in git. A rebuilt zip with another commit inside and a matching `candidate.json` `sha256` passes the commit check.
+
 ## Run the zero discovered tests control
 
 `tests/Acceptance/AcceptanceGateTest.php` runs check `M11.9`. Run the tests from a checkout of the candidate commit, since the zip leaves `tests` out:
@@ -209,6 +233,24 @@ The test then introduces three faults in turn: `tests/Unit/Verification/AttemptE
 The other `M11.9` tests in the file edit fixture records without running Pest. They cover a record with `counts.discovered` of 0, a junit file with no test case in two shapes, an empty suite run listed beside a run that holds tests, a test-bearing record with `counts` of `null`, and the boundary of one discovered test, which the gate accepts.
 
 Limits: the evidence set is a fixture, and only the `M11.9` suite run comes from a real Pest run. The control runs one test directory, not the full suite. Outside subcases that set `min_discovered`, the gate does not compare `counts.discovered` with the junit files, so a record may still report more tests than its junit files hold. A record that lists no junit file is checked on `counts` alone. The log records the checkout's `HEAD`, and the test does not check that the working tree is clean.
+
+## Run the changed protected test control
+
+`tests/Acceptance/AcceptanceGateTest.php` runs check `M11.10`. Run the tests from a checkout of the candidate commit, since the zip leaves `tests` out:
+
+```bash
+MOLLY_NEG10_LOG=~/molly-acceptance/evidence/M11.10/neg-10.log vendor/bin/pest tests/Acceptance/AcceptanceGateTest.php --filter 'M11.10'
+```
+
+The test `M11.10 a changed protected test is refused by the integrity check and the gate, and the restored test is accepted` copies the package and `vendor` to a folder under `/tmp`, so the checkout stays unchanged. The protected test is `tests/Unit/Verification/AttemptEvidenceTest.php` in the copy. A PHP process in the copy locks the file's digest with `Workspace::testDigest()` from the copy's `src/Workspace.php`, and the digest must equal the sha256 of the same file in the checkout. The test stores the locked and the observed digest in the `M11.10` record of a passing fixture evidence set. `bin/molly-acceptance-gate` must exit `0` with `ACCEPTED`.
+
+The test then introduces three faults in turn: the file holds one test that always passes, the file ends with one more line feed, and the file is removed. For each fault, `Workspace::assertProtectedTestUnchanged()` must throw and the PHP process must exit `1`. The message starts with `PROTECTED_TEST_CHANGED:` for the two changed files and with `PROTECTED_TEST_MISSING:` for the removed file. Pest exits `0` on `tests/Unit/Verification` under all three faults, so a suite run alone does not show the change. The gate must exit `1`, and `PROTECTED_DIGEST_CHANGED` for `M11.10` must be the only rejection. The test restores the file, and the integrity check, the same Pest command, and the gate must pass again.
+
+`MOLLY_NEG10_LOG` names the file that receives the log: the run ID, the commit, the PHP version, the digests of `composer.lock`, the gate, the manifest, and `src/Workspace.php`, and each integrity check, Pest, and gate run's command, start and end time, exit code, and result. Without the variable, the test writes no log. The folder that holds the log must already exist.
+
+The manifest marks `M11.10` with `protected_digests: true`. The gate rejects an `M11.10` record that leaves out either digest. The other `M11.10` tests in the file edit fixture records: a different observed digest, a record without both digests or without one of them, and an observed digest that is `null`, upper case, or one character short. A record of a subcase without `protected_digests` may still leave both digests out.
+
+Limits: the evidence set is a fixture, and only the two digests in the `M11.10` record come from the copy. The control calls the `Workspace` method that `RunTask` calls and does not start a Molly run. `tests/Feature/ProtectedTestTest.php` covers the run, with a fake writer. The gate compares the two digests a record reports and holds no protected test, so it cannot compute either digest. The log records the checkout's `HEAD`, and the test does not check that the working tree is clean.
 
 ## Declare skipped tests
 
@@ -246,7 +288,7 @@ bin/molly-acceptance-gate \
   --candidate ~/molly-acceptance/0.2.0-RC1/candidate.json
 ```
 
-The gate prints one row per criterion with accepted and mandatory subcase counts, then one line per rejection. Add `--json` to print the JSON report instead, or `--report gate.json` to also write the report to a file. The gate needs PHP 8.1 or later and no Composer packages, so it runs on a machine that holds only the candidate, the manifest, and the evidence. It reads junit files with PHP's `dom` extension, which PHP enables by default.
+The gate prints one row per criterion with accepted and mandatory subcase counts, then one line per rejection. Add `--json` to print the JSON report instead, or `--report gate.json` to also write the report to a file. The gate needs PHP 8.1 or later and no Composer packages, so it runs on a machine that holds only the candidate, the manifest, and the evidence. It reads junit files with PHP's `dom` extension, which PHP enables by default, and the candidate commit inside the zip with the `zip` extension. Without the `zip` extension the gate exits `2`.
 
 | Exit | Meaning |
 | --- | --- |
@@ -285,7 +327,7 @@ Each rejected subcase lists every code that applies.
 | `STALE_EVIDENCE` | `timestamp` is earlier than `candidate.json` `built_at`. |
 | `TIMED_OUT` | `timed_out` is true, or `duration_s` exceeds the manifest `timeout_s`. |
 | `EXIT_CODE_MISMATCH` | `exit_code` differs from the manifest subcase's `expected_exit_code` (default 0), or the record claims a different expected exit. |
-| `PROTECTED_DIGEST_CHANGED` | `protected_digest_observed` differs from `protected_digest_expected`. |
+| `PROTECTED_DIGEST_CHANGED` | `protected_digest_observed` differs from `protected_digest_expected`, or one of the two is not a sha256 value. Also rejected: the manifest subcase sets `protected_digests`, and the record leaves a digest out. |
 | `MALFORMED_CLAIMS` | The `claims.json` evidence of M01.5 is not JSON with schema `molly.acceptance-claims/1`, has no claims, or has a claim with no `id` or a repeated `id`. |
 | `UNMAPPED_CLAIM` | A claim in `claims.json` has no entry in `tests` with a `file` and a `name`, and no entry in `subcases`. The detail names the claim. |
 | `STALE_CLAIM` | A claim in `claims.json` lists a subcase the manifest does not have. |
@@ -296,6 +338,7 @@ Gate-level errors reject the whole run:
 | --- | --- |
 | `CANDIDATE_ARTIFACT_MISSING` | The zip named in `candidate.json` is not next to it. |
 | `CANDIDATE_ARTIFACT_MISMATCH` | The zip's sha256 differs from `candidate.json`. |
+| `CANDIDATE_COMMIT_MISMATCH` | The commit that `bin/molly-candidate` wrote to `extra.molly-candidate.commit` in the zip's `composer.json` differs from `candidate.json` `commit`, or the zip holds no such commit. |
 | `MALFORMED_INDEX` | `index.json` has the wrong `schema` or no `records` list. |
 | `UNKNOWN_SUBCASE` | A record names a subcase the manifest does not have. |
 
@@ -319,13 +362,14 @@ On a machine that is not a Mac, both permissions are `unsupported`. That is a pr
 ## Limitations
 
 - A record with `counts: null` skips the test-count checks unless the manifest marks the subcase `test_bearing: true`, in which case counts are required.
+- A record may leave out both protected test digests unless the manifest marks the subcase `protected_digests: true`. Only M11.10 sets it, so a record of an M06 subcase without digests is not rejected.
 - `lock_sha256` and `intervention` are recorded and reported but not compared against anything.
 - The gate checks that each claim in the M01.5 `claims.json` names a test or a manifest subcase. It holds no source tree, so it cannot check that a named test exists. `tests/Unit/Acceptance/LaunchClaimsTest.php` checks the test names in `docs/acceptance/claims.json` against the test files.
 - The gate takes each junit file's `os_family` and `php` from `test_runs`. The junit format does not record them, so the gate cannot compare them with the run itself.
 
 ## Tests
 
-`tests/Acceptance/AcceptanceGateTest.php` builds a complete, passing evidence set for every subcase in the frozen manifest, then breaks one thing per test and checks that the gate rejects it with the expected code. Each negative control restores the evidence and checks that the gate accepts it again. The M01.5 controls add an unmapped claim, a claim mapped to a subcase the manifest does not have, and malformed claims evidence. `tests/Acceptance/CandidateBuildTest.php` builds a throwaway repository twice, once under a different umask, and compares the sha256 values. `tests/Acceptance/HelpMatrixTest.php` runs `bin/molly-help-matrix` against a stub artisan file for each exit code, and against this package's own commands. `tests/Acceptance/WrongExpectedOutputControlTest.php` is the M11.3 control described above. `tests/Feature/DocExamplesRunnerTest.php` checks the plan against the pages and runs `bin/molly-doc-examples` on a small page with a passing, a failing and three not-run steps.
+`tests/Acceptance/AcceptanceGateTest.php` builds a complete, passing evidence set for every subcase in the frozen manifest, then breaks one thing per test and checks that the gate rejects it with the expected code. Each negative control restores the evidence and checks that the gate accepts it again. The M11.8 control on a built candidate is described above. The M01.5 controls add an unmapped claim, a claim mapped to a subcase the manifest does not have, and malformed claims evidence. `tests/Acceptance/CandidateBuildTest.php` builds a throwaway repository twice, once under a different umask, and compares the sha256 values. `tests/Acceptance/HelpMatrixTest.php` runs `bin/molly-help-matrix` against a stub artisan file for each exit code, and against this package's own commands. `tests/Acceptance/WrongExpectedOutputControlTest.php` is the M11.3 control described above. `tests/Feature/DocExamplesRunnerTest.php` checks the plan against the pages and runs `bin/molly-doc-examples` on a small page with a passing, a failing and three not-run steps.
 
 ```bash
 vendor/bin/pest tests/Acceptance
