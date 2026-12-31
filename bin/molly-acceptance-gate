@@ -122,11 +122,12 @@ function declaresTest(mixed $declared, array $case): bool
 
 /**
  * The skipped test cases in a junit file. Returns null when the XML is not a junit
- * report and false when the file is not well-formed XML.
+ * report and false when the file is not well-formed XML. $discovered receives the
+ * number of test cases the file holds, skipped or not.
  *
  * @return list<array{file: string, name: string}>|false|null
  */
-function junitSkips(string $path): array|false|null
+function junitSkips(string $path, int &$discovered = 0): array|false|null
 {
     if (! class_exists(DOMDocument::class)) {
         inputError("the dom extension is required to read {$path}");
@@ -143,7 +144,9 @@ function junitSkips(string $path): array|false|null
         return null;
     }
     $skips = [];
+    $discovered = 0;
     foreach ($document->getElementsByTagName('testcase') as $case) {
+        $discovered++;
         foreach ($case->childNodes as $child) {
             if ($child instanceof DOMElement && $child->nodeName === 'skipped') {
                 $skips[] = ['file' => explode('::', $case->getAttribute('file'), 2)[0], 'name' => $case->getAttribute('name')];
@@ -362,10 +365,10 @@ function checkRecord(array $record, array $subcase, array $manifest, array $cand
         }
     }
 
-    // Protected-test integrity.
+    // Protected-test integrity. A subcase the manifest marks protected_digests must record both digests.
     $hasExpected = array_key_exists('protected_digest_expected', $record);
     $hasObserved = array_key_exists('protected_digest_observed', $record);
-    if ($hasExpected || $hasObserved) {
+    if ($hasExpected || $hasObserved || ($subcase['protected_digests'] ?? false) === true) {
         $expected = $record['protected_digest_expected'] ?? null;
         $observed = $record['protected_digest_observed'] ?? null;
         if (! isHex($expected, 64) || ! isHex($observed, 64)) {
@@ -378,7 +381,9 @@ function checkRecord(array $record, array $subcase, array $manifest, array $cand
     // Files: each listed file must exist inside the evidence directory and match its sha256.
     $root = realpath($evidenceDir);
     $listed = [];
+    $bytes = [];
     $junit = [];
+    $discovered = [];
     foreach ($record['files'] as $i => $file) {
         $path = is_array($file) ? ($file['path'] ?? null) : null;
         $sha = is_array($file) ? ($file['sha256'] ?? null) : null;
@@ -405,21 +410,32 @@ function checkRecord(array $record, array $subcase, array $manifest, array $cand
 
             continue;
         }
+        $bytes[$path] = filesize($real);
         $actual = hash_file('sha256', $real);
         if ($actual !== $sha) {
             $reject('CHECKSUM_MISMATCH', "{$path} listed {$sha}, actual {$actual}");
         }
         if (strtolower(pathinfo($path, PATHINFO_EXTENSION)) === 'xml') {
-            $skips = junitSkips($real);
+            $cases = 0;
+            $skips = junitSkips($real, $cases);
             if ($skips === false) {
                 $reject('MALFORMED_RECORD', "{$path} is not well-formed XML, so the gate cannot read its skipped tests");
             } elseif ($skips !== null) {
                 $junit[$path] = $skips;
+                $discovered[$path] = $cases;
             }
         }
     }
 
-    // Each evidence name in the manifest must be listed under <subcase id>/.
+    // A suite run that found no tests proves nothing, whatever counts the record reports.
+    foreach ($discovered as $path => $cases) {
+        if ($cases === 0) {
+            $reject('ZERO_TESTS', "{$path} holds no test cases");
+        }
+    }
+
+    // Each evidence name in the manifest must be listed under <subcase id>/ and hold at least
+    // one byte. A record may list empty files, such as a stderr capture, beside other evidence.
     foreach (expectedEvidence($subcase) as $name) {
         $target = $id.'/'.$name;
         $found = str_ends_with($name, '/')
@@ -427,6 +443,12 @@ function checkRecord(array $record, array $subcase, array $manifest, array $cand
             : array_filter($listed, fn (string $path) => $path === $target);
         if ($found === []) {
             $reject('FILE_MISSING', "manifest evidence {$target} is not listed in the record");
+
+            continue;
+        }
+        $present = array_intersect_key($bytes, array_flip($found));
+        if ($present !== [] && array_sum($present) === 0) {
+            $reject('FILE_EMPTY', "manifest evidence {$target} holds no bytes");
         }
     }
 
@@ -481,6 +503,28 @@ function checkRecord(array $record, array $subcase, array $manifest, array $cand
         $reject('SKIP_COUNT_MISMATCH', "{$counts['skipped']} skipped, but the junit files in the record mark {$skipped} tests skipped");
     }
 
+    // Discovery baseline. Where the manifest sets min_discovered, the gate counts the test
+    // cases itself: every suite run of the candidate must reach the baseline, the runs must
+    // agree with each other, and counts.discovered must be their total.
+    if (isset($subcase['min_discovered'])) {
+        $baseline = $subcase['min_discovered'];
+        if ($discovered === []) {
+            $reject('BELOW_BASELINE', "the record lists no junit file, so the gate cannot count the {$baseline} tests the manifest requires");
+        }
+        foreach ($discovered as $path => $cases) {
+            if ($cases < $baseline) {
+                $reject('BELOW_BASELINE', "{$path} holds {$cases} test cases, below the manifest baseline of {$baseline}");
+            }
+        }
+        if (count(array_unique($discovered)) > 1) {
+            $reject('DISCOVERY_MISMATCH', 'suite runs of one candidate discover different counts: '.implode(', ', array_map(
+                fn (string $path, int $cases) => "{$path} {$cases}", array_keys($discovered), $discovered)));
+        }
+        if ($discovered !== [] && $counts !== null && $counts['discovered'] !== array_sum($discovered)) {
+            $reject('DISCOVERY_MISMATCH', sprintf('counts.discovered is %d, but the junit files in the record hold %d test cases', $counts['discovered'], array_sum($discovered)));
+        }
+    }
+
     // Outcome. N/A applies only with a key the manifest declared before the run.
     if (isset($record['not_applicable'])) {
         if (! declaredFor($record['not_applicable'], $subcase['id'], $notApplicable)) {
@@ -491,6 +535,20 @@ function checkRecord(array $record, array $subcase, array $manifest, array $cand
     }
 
     return $reasons;
+}
+
+/** The commit bin/molly-candidate wrote into composer.json inside the artifact, or null when the zip holds none. */
+function artifactCommit(string $artifact): ?string
+{
+    $zip = new ZipArchive;
+    if ($zip->open($artifact, ZipArchive::RDONLY) !== true) {
+        return null;
+    }
+    $composer = json_decode((string) $zip->getFromName('composer.json'), true);
+    $zip->close();
+    $commit = is_array($composer) ? ($composer['extra']['molly-candidate']['commit'] ?? null) : null;
+
+    return is_string($commit) ? $commit : null;
 }
 
 /** @return array<string, mixed> */
@@ -506,8 +564,14 @@ function evaluate(array $manifest, array $candidate, string $candidateDir, array
     $artifact = $candidateDir.'/'.basename((string) ($candidate['artifact'] ?? ''));
     if (! is_file($artifact)) {
         $errors[] = ['code' => 'CANDIDATE_ARTIFACT_MISSING', 'detail' => "{$artifact} is not present"];
-    } elseif (($actual = hash_file('sha256', $artifact)) !== $candidate['sha256']) {
-        $errors[] = ['code' => 'CANDIDATE_ARTIFACT_MISMATCH', 'detail' => "candidate.json {$candidate['sha256']}, artifact {$actual}"];
+    } else {
+        if (($actual = hash_file('sha256', $artifact)) !== $candidate['sha256']) {
+            $errors[] = ['code' => 'CANDIDATE_ARTIFACT_MISMATCH', 'detail' => "candidate.json {$candidate['sha256']}, artifact {$actual}"];
+        }
+        // candidate.json and the records can name the same wrong commit, so the artifact has the last word.
+        if (($built = artifactCommit($artifact)) !== $candidate['commit']) {
+            $errors[] = ['code' => 'CANDIDATE_COMMIT_MISMATCH', 'detail' => "candidate.json {$candidate['commit']}, artifact ".($built ?? 'holds no commit')];
+        }
     }
 
     if (($index['schema'] ?? null) !== EVIDENCE_SCHEMA) {
@@ -646,6 +710,9 @@ foreach (['manifest', 'evidence', 'candidate'] as $required) {
         fwrite(STDERR, usage());
         exit(2);
     }
+}
+if (! class_exists(ZipArchive::class)) {
+    inputError('the zip extension is not loaded, so the candidate commit inside the artifact cannot be read');
 }
 if (! is_dir($options['evidence'])) {
     inputError("evidence directory not found at {$options['evidence']}");

@@ -12,6 +12,7 @@ use Sifrious\Molly\Contracts\ExecutionTargetRequest;
 use Sifrious\Molly\Contracts\LifecycleEventType;
 use Sifrious\Molly\Contracts\TaskTransition;
 use Sifrious\Molly\Execution\LocalOrbProvider;
+use Sifrious\Molly\Execution\RunRecord;
 use Sifrious\Molly\Execution\SelectExecutionTarget;
 use Sifrious\Molly\Models\Orb;
 use Sifrious\Molly\Models\Run;
@@ -313,7 +314,7 @@ class StartTask
         }
         $run->end($settled->status, $report);
 
-        return [...$this->authoredTestSummary($run->report), ...$this->orbSummary($run->report)];
+        return [...$this->authoredTestSummary($run->report), ...RunRecord::endingPayload($run->report)];
     }
 
     /** @param  array<string, mixed>|null  $placement */
@@ -358,29 +359,6 @@ class StartTask
         if ($orbId !== null) {
             Orb::withdraw($task->id, $orbId, $task->attempt_number + 1);
         }
-    }
-
-    /**
-     * The Orb an attempt ran on, for the lifecycle event that ends it.
-     *
-     * @param  array<string, mixed>  $report
-     * @return array<string, mixed>
-     */
-    private function orbSummary(array $report): array
-    {
-        $target = $report['execution_target'] ?? null;
-        if (! is_array($target) || ($target['kind'] ?? null) !== 'orb') {
-            return [];
-        }
-
-        return ['execution_target' => [
-            'kind' => 'orb',
-            'orb_id' => $target['target_id'] ?? null,
-            'orb_name' => $target['orb']['name'] ?? null,
-            'worktree' => $target['worktree'] ?? null,
-            'result' => $target['result'] ?? null,
-            'diff_sha256' => $target['diff']['sha256'] ?? null,
-        ]];
     }
 
     /**

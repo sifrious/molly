@@ -1,6 +1,6 @@
 import SwiftUI
 
-/// `molly.tasks`: saved tasks from `molly:tasks --json`, a plain-English create form, and the
+/// `molly.tasks`: saved tasks from `molly:tasks --json`, a plain-English create and story form, and the
 /// task detail with start, stop, retry, and approve.
 struct MollyTasksScreen: View {
     @State private var showingCreate = false
@@ -74,6 +74,7 @@ struct CreateTaskSheet: View {
     @State private var files = ""
     @State private var testPath = ""
     @State private var workspace = ""
+    @State private var derivesCriteria = false
     @State private var action = ActionState()
 
     var body: some View {
@@ -83,14 +84,22 @@ struct CreateTaskSheet: View {
                     .font(.body)
                     .frame(minHeight: 90)
                 TextField("Name (optional)", text: $name)
+                Toggle("Derive acceptance criteria from this story", isOn: $derivesCriteria)
             }
             Section("Scope") {
                 TextField("Workspace", text: $workspace, prompt: Text(model.projectPath ?? "Repository path"))
                 TextField("Allowed files, comma separated", text: $files)
-                TextField("Required Pest test (optional)", text: $testPath)
-                Text("Molly saves the task without running a model or changing files. Start it from the task page.")
+                TextField(derivesCriteria ? "Pest test Molly writes" : "Required Pest test (optional)", text: $testPath)
+                Text(derivesCriteria
+                    ? "Molly asks the configured model for numbered acceptance criteria and saves a test-authoring task with them. Start it from the task page."
+                    : "Molly saves the task without running a model or changing files. Start it from the task page.")
                     .font(.caption)
                     .foregroundStyle(.secondary)
+            }
+            if let criteria = action.last?.json?.at("acceptance.text")?.string {
+                Section("Acceptance criteria") {
+                    Text(criteria).textSelection(.enabled)
+                }
             }
             ActionStatusView(state: action)
         }
@@ -99,14 +108,15 @@ struct CreateTaskSheet: View {
         .toolbar {
             ToolbarItem(placement: .cancellationAction) { Button("Close") { dismiss() } }
             ToolbarItem(placement: .confirmationAction) {
-                Button("Save Task") { create() }
+                Button(derivesCriteria ? "Derive Criteria" : "Save Task") { create() }
                     .disabled(prompt.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty || action.running != nil)
             }
         }
     }
 
     private func create() {
-        var arguments = ["molly:create", prompt, "--json"]
+        // molly:story derives the criteria and saves them on the task. molly:create saves the prompt as written.
+        var arguments = derivesCriteria ? ["molly:story", prompt, "--json"] : ["molly:create", prompt, "--json"]
         let workspacePath = workspace.isEmpty ? model.projectPath : workspace
         if let workspacePath { arguments.append("--workspace=\(workspacePath)") }
         for file in files.split(separator: ",").map({ $0.trimmingCharacters(in: .whitespaces) }) where !file.isEmpty {
@@ -115,7 +125,8 @@ struct CreateTaskSheet: View {
         if !testPath.isEmpty { arguments.append("--test=\(testPath)") }
         if !name.isEmpty { arguments.append("--name=\(name)") }
         Task {
-            await action.run(arguments) { _ in dismiss() }
+            // A derived list stays on screen until the person closes the sheet.
+            await action.run(arguments) { outcome in if outcome.json?["acceptance"] == nil { dismiss() } }
         }
     }
 }

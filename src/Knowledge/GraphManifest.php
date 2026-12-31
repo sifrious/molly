@@ -239,7 +239,7 @@ final class GraphManifest
             if ($recordedLock !== $lockHash) {
                 $unitReasons[] = 'lock_changed';
             }
-            if ($package !== null && $package !== 'project' && ($packages[$package] ?? null) !== ($unit['exact_version'] ?? null)) {
+            if ($package !== null && str_contains($package, '/') && ($packages[$package] ?? null) !== ($unit['exact_version'] ?? null)) {
                 $unitReasons[] = 'version_changed';
             }
 
@@ -252,7 +252,7 @@ final class GraphManifest
                     'lock_hash' => $recordedLock,
                     'exact_version' => $unit['exact_version'] ?? null,
                 ],
-                'current_version' => $package === null || $package === 'project' ? null : ($packages[$package] ?? null),
+                'current_version' => $package === null || ! str_contains($package, '/') ? null : ($packages[$package] ?? null),
             ];
             array_push($reasons, ...$unitReasons);
         }

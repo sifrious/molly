@@ -10,6 +10,7 @@ use Illuminate\Support\Facades\Http;
 use RuntimeException;
 use Sifrious\Molly\Agents\LocalOllama;
 use Sifrious\Molly\Settings\AllowedProviders;
+use Sifrious\Molly\Workspace\Directory;
 
 class ConfigureAgent
 {
@@ -91,17 +92,19 @@ class ConfigureAgent
 
         $mode = file_exists($path) ? fileperms($path) & 0777 : 0600;
         $temporary = dirname($path).'/.'.basename($path).'.molly-'.bin2hex(random_bytes(6));
-        $handle = @fopen($temporary, 'x');
+        // Keep the reason the system gave, such as "No space left on device".
+        $because = fn (string $reason): string => $reason !== '' ? ' ('.$reason.')' : '';
+        [$handle, $reason] = Directory::attempt(fn () => fopen($temporary, 'x'));
         if ($handle === false) {
-            throw $failed('it could not create a temporary file in '.dirname($path));
+            throw $failed('it could not create a temporary file in '.dirname($path).$because($reason));
         }
 
         try {
-            $written = @fwrite($handle, $contents);
-            $flushed = @fflush($handle);
+            [$written, $reason] = Directory::attempt(fn () => fwrite($handle, $contents));
+            [$flushed, $flushReason] = Directory::attempt(fn (): bool => fflush($handle));
             fclose($handle);
             if ($written !== strlen($contents) || ! $flushed) {
-                throw $failed('the disk accepted only part of the new contents');
+                throw $failed('the disk accepted only part of the new contents'.$because($reason ?: $flushReason));
             }
             if (! @chmod($temporary, $mode) || ! @rename($temporary, $path)) {
                 throw $failed('it could not move the temporary file into place');

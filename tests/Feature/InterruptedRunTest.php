@@ -181,6 +181,48 @@ it('waits with the end of a killed run until its last check is gone', function (
         ->and(rowsWithoutATask()[0]['report'])->toBe([...$before[0]['report'], 'error' => INTERRUPTED_RUN]);
 });
 
+/*
+ * M03.4: a killed run leaves run.lock, checks.lock and checks.lease in .molly. The files alone hold nothing: a lock
+ * is held only while a process has it open. The next molly:run is refused with WORKSPACE_BUSY while a check of the
+ * killed run still works. Once no process holds a lock, the next molly:run takes the locks, writes a new lease and
+ * ends the killed run. The run in this test was killed after it wrote app/Flag.php, and no process restores that
+ * file, so the next run ends with NO_CHANGES: the model proposes the bytes that are already there.
+ */
+it('refuses a new run with WORKSPACE_BUSY while a check of a killed run works, and takes the locks that remain once it ended', function (): void {
+    $this->root = queuedExecutionFixture(testSleep: 4, testTimeout: 30);
+    $killed = killFixtureRun(fn (): bool => processesMentioning(basename($this->root).'/vendor/bin/pest') !== []);
+    $before = rowsWithoutATask();
+    $lease = File::get($this->root.'/.molly/checks.lease');
+
+    $refused = fixtureRun();
+    $refused->wait();
+    $left = processesMentioning(basename($this->root).'/vendor/bin/pest');
+    $meanwhile = rowsWithoutATask();
+    waitUntil(fn (): bool => processesMentioning(basename($this->root)) === [], 'the last check ended', 30);
+    $remaining = array_filter(['run.lock', 'checks.lock', 'checks.lease'], fn (string $file): bool => is_file($this->root.'/.molly/'.$file));
+    $next = fixtureRun();
+    $next->wait();
+    $rows = rowsWithoutATask();
+
+    expect($left)->not->toBe([])
+        ->and($refused->getExitCode())->toBe(1)
+        ->and(json_decode($refused->getOutput(), true, flags: JSON_THROW_ON_ERROR))->toBe(['id' => null, 'status' => 'failed', 'report' => ['error' => 'WORKSPACE_BUSY: Another Molly run is using this project.']])
+        ->and(trim($refused->getErrorOutput()))->toBe('WORKSPACE_BUSY: Another Molly run is using this project.')
+        ->and($meanwhile)->toBe($before)
+        ->and($before[0]['status'])->toBe('running')
+        ->and($remaining)->toBe(['run.lock', 'checks.lock', 'checks.lease'])
+        ->and($rows)->toHaveCount(2)
+        ->and($rows[0]['id'])->toBe($killed)
+        ->and($rows[0]['status'])->toBe('failed')
+        ->and($rows[0]['report'])->toBe([...$before[0]['report'], 'error' => INTERRUPTED_RUN])
+        ->and($next->getOutput().$next->getErrorOutput())->not->toContain('WORKSPACE_BUSY')
+        ->and($next->getExitCode())->toBe(1)
+        ->and($rows[1]['status'])->toBe('failed')
+        ->and($rows[1]['report']['error'])->toBe('NO_CHANGES: The agent returned no changes. The task was not verified as new work.')
+        ->and(File::get($this->root.'/app/Flag.php'))->toBe("<?php\nreturn true;\n")
+        ->and(File::get($this->root.'/.molly/checks.lease'))->not->toBe($lease);
+});
+
 dataset('ways to look at one run', [
     'molly:show' => [function (string $id): array {
         expect(Artisan::call('molly:show', ['run' => $id, '--json' => true]))->toBe(0);

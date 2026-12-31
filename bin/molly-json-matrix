@@ -1,0 +1,193 @@
+#!/usr/bin/env php
+<?php
+
+/*
+ * Acceptance check M05.4: every molly: and clever: command prints valid JSON with --json.
+ *
+ * Reads `artisan list --format=json` and each command's `--help --format=json`. Every command
+ * that defines --json is called with --json and an option it does not define, so the command
+ * prints its error document and does no work. Each command line in the calls file is then
+ * called with --json. Both kinds of call write one row to schemas.json.
+ *
+ * A row is ok when stdout is one JSON object and nothing else, and the object has every
+ * documented key. An error document has `status` and `error`. The calls file names the keys of
+ * each of its command lines; `tasks.scope` is the key `scope` of the object under `tasks`.
+ * The exit code and stderr are recorded and not judged.
+ *
+ * Exit 0: every row is ok and molly:check is the only command without --json.
+ * Exit 1: a call printed something else, a key is missing, or another command lacks --json.
+ * Exit 2: the command could not read its inputs.
+ *
+ * This script has no Composer dependencies so it can run against a consumer application that
+ * only holds the installed candidate.
+ */
+
+const MATRIX_SCHEMA = 'molly.json-matrix/1';
+const UNKNOWN_OPTION = '--molly-json-matrix-unknown';
+const ERROR_KEYS = ['status', 'error'];
+const WITHOUT_JSON = ['molly:check'];
+
+function usage(): string
+{
+    return <<<'TXT'
+Usage: molly-json-matrix [--artisan <file>] [--calls <json-calls.json>] [--out <schemas.json>]
+
+  --artisan  The consumer application's artisan file. Defaults to ./artisan.
+  --calls    The command lines with documented keys. Defaults to docs/acceptance/json-calls.json
+             in this repository.
+  --out      Where to write the matrix. Defaults to ./schemas.json.
+
+TXT;
+}
+
+function stop(string $message): never
+{
+    fwrite(STDERR, $message.PHP_EOL);
+    exit(2);
+}
+
+/** @return array{exit: int, stdout: string, stderr: string} */
+function artisan(string $artisan, array $arguments): array
+{
+    $errors = tmpfile();
+    $process = proc_open(
+        [PHP_BINARY, $artisan, ...$arguments, '--no-interaction'],
+        [['file', '/dev/null', 'r'], ['pipe', 'w'], $errors],
+        $pipes,
+    );
+    if (! is_resource($process)) {
+        stop("Could not run {$artisan}.");
+    }
+    $stdout = stream_get_contents($pipes[1]);
+    fclose($pipes[1]);
+    $exit = proc_close($process);
+    rewind($errors);
+
+    return ['exit' => $exit, 'stdout' => (string) $stdout, 'stderr' => trim((string) stream_get_contents($errors))];
+}
+
+/** Whether the document has the key at a dotted path, where every step but the last is an object. */
+function hasKey(object $document, string $path): bool
+{
+    $steps = explode('.', $path);
+    $last = array_pop($steps);
+    foreach ($steps as $step) {
+        $document = $document->{$step} ?? null;
+        if (! is_object($document)) {
+            return false;
+        }
+    }
+
+    return property_exists($document, $last);
+}
+
+$options = getopt('', ['artisan:', 'calls:', 'out:', 'help']);
+if ($options === false || isset($options['help'])) {
+    fwrite(isset($options['help']) ? STDOUT : STDERR, usage());
+    exit(isset($options['help']) ? 0 : 2);
+}
+
+$artisan = $options['artisan'] ?? getcwd().'/artisan';
+$callsFile = $options['calls'] ?? dirname(__DIR__).'/docs/acceptance/json-calls.json';
+$out = $options['out'] ?? getcwd().'/schemas.json';
+
+is_file($artisan) || stop("No artisan file at {$artisan}.");
+is_file($callsFile) || stop("No calls file at {$callsFile}.");
+
+$documented = json_decode((string) file_get_contents($callsFile), true)['calls'] ?? null;
+is_array($documented) || stop("{$callsFile} has no calls list.");
+foreach ($documented as $call) {
+    if (! is_string($call['command'] ?? null) || ! is_array($call['arguments'] ?? null) || ! is_array($call['keys'] ?? null) || $call['keys'] === []) {
+        stop("{$callsFile} has a call without a command, arguments, or keys.");
+    }
+}
+
+$list = artisan($artisan, ['list', '--format=json']);
+$decoded = json_decode($list['stdout'], true);
+if ($list['exit'] !== 0 || ! is_array($decoded) || ! is_array($decoded['commands'] ?? null)) {
+    stop("`artisan list --format=json` exited {$list['exit']} without a command list.");
+}
+
+$names = [];
+foreach ($decoded['commands'] as $command) {
+    if (is_string($command['name'] ?? null) && preg_match('/^(molly|clever):/', $command['name']) === 1) {
+        $names[] = $command['name'];
+    }
+}
+sort($names);
+$names !== [] || stop('artisan registers no molly: or clever: command.');
+
+$problems = [];
+$withoutJson = [];
+$calls = [];
+foreach ($names as $name) {
+    $help = artisan($artisan, [$name, '--help', '--format=json']);
+    $defined = json_decode($help['stdout'], true)['definition']['options'] ?? null;
+    if ($help['exit'] !== 0 || ! is_array($defined)) {
+        stop("`artisan {$name} --help --format=json` exited {$help['exit']} without a definition.");
+    }
+
+    if (! array_key_exists('json', $defined)) {
+        $withoutJson[] = $name;
+        if (! in_array($name, WITHOUT_JSON, true)) {
+            $problems[] = "{$name} does not define --json.";
+        }
+
+        continue;
+    }
+
+    $calls[] = [$name, 'invalid_arguments', ['--json', UNKNOWN_OPTION], ERROR_KEYS];
+}
+foreach ($documented as $call) {
+    $calls[] = [$call['command'], 'documented', [...$call['arguments'], '--json'], array_values($call['keys'])];
+}
+
+$rows = [];
+foreach ($calls as [$name, $case, $arguments, $keys]) {
+    $result = artisan($artisan, [$name, ...$arguments]);
+    $document = json_decode($result['stdout']);
+    $json = $document instanceof stdClass;
+    $missing = $json ? array_values(array_filter($keys, fn (string $key): bool => ! hasKey($document, $key))) : $keys;
+    $top = $json ? array_map(strval(...), array_keys(get_object_vars($document))) : [];
+    sort($top);
+
+    if (! $json) {
+        $problems[] = "{$name} {$case} did not print one JSON object on stdout.";
+    } elseif ($missing !== []) {
+        $problems[] = "{$name} {$case} lacks ".implode(', ', $missing).'.';
+    }
+
+    $rows[] = [
+        'command' => $name,
+        'case' => $case,
+        'arguments' => $arguments,
+        'exit_code' => $result['exit'],
+        'stdout_bytes' => strlen($result['stdout']),
+        'stdout_sha256' => hash('sha256', $result['stdout']),
+        'json' => $json,
+        'keys' => $top,
+        'documented_keys' => $keys,
+        'missing_keys' => $missing,
+        'stderr' => $result['stderr'],
+        'ok' => $json && $missing === [],
+    ];
+}
+
+$matrix = [
+    'schema' => MATRIX_SCHEMA,
+    'check' => 'M05.4',
+    'ok' => $problems === [],
+    'commands' => count($names),
+    'without_json' => $withoutJson,
+    'rows' => $rows,
+];
+
+$json = json_encode($matrix, JSON_PRETTY_PRINT | JSON_UNESCAPED_SLASHES | JSON_THROW_ON_ERROR).PHP_EOL;
+file_put_contents($out, $json) !== false || stop("Could not write {$out}.");
+
+foreach ($problems as $problem) {
+    fwrite(STDERR, $problem.PHP_EOL);
+}
+printf("%d commands, %d calls, %d problems. Wrote %s\n", count($names), count($calls), count($problems), $out);
+
+exit($problems === [] ? 0 : 1);

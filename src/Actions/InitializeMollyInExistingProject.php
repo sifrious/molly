@@ -23,6 +23,7 @@ use Throwable;
  * - Refuses a workspace that is not a Git repository with at least one commit, before any write
  * - Refuses a PHP without the dom, pdo, or pdo_sqlite extension, before any write
  * - Reports NETWORK_UNAVAILABLE when Composer exits 100, restores composer.json and composer.lock, and registers nothing
+ * - Reports DEPENDENCY_CONFLICT when Composer exits 2 over a package Molly requires, and names both constraints
  * - Creates `.molly/` and project metadata when missing
  * - Appends `.molly/` to `.gitignore` only when absent
  * - Publishes `config/molly.php` only when the destination file does not exist
@@ -41,6 +42,9 @@ final class InitializeMollyInExistingProject
 
     /** Composer exits with this code when a download fails for lack of a network or DNS. */
     private const COMPOSER_NETWORK_EXIT_CODE = 100;
+
+    /** Composer exits with this code when the dependency set cannot be resolved. */
+    private const COMPOSER_UNRESOLVABLE_EXIT_CODE = 2;
 
     public function __construct(
         private ProjectRegistry $registry,
@@ -315,12 +319,17 @@ final class InitializeMollyInExistingProject
             }
             $error = $result->errorOutput().$result->output();
             $offline = $result->exitCode() === self::COMPOSER_NETWORK_EXIT_CODE;
+            $conflict = $result->exitCode() === self::COMPOSER_UNRESOLVABLE_EXIT_CODE ? $this->dependencyConflict($error) : null;
         } catch (Throwable $exception) {
             $error = $exception->getMessage();
             $offline = false;
+            $conflict = null;
         }
         if ($offline) {
             throw $this->networkUnavailable($error);
+        }
+        if ($conflict !== null) {
+            throw $conflict;
         }
 
         throw new RuntimeException('MOLLY_RELEASE_UNAVAILABLE: Composer could not resolve sifrious/molly:'.self::RELEASE_CONSTRAINT
@@ -360,6 +369,10 @@ final class InitializeMollyInExistingProject
         if ($result->exitCode() === self::COMPOSER_NETWORK_EXIT_CODE) {
             throw $this->networkUnavailable($result->errorOutput().$result->output());
         }
+        if ($result->exitCode() === self::COMPOSER_UNRESOLVABLE_EXIT_CODE
+            && ($conflict = $this->dependencyConflict($result->errorOutput().$result->output())) !== null) {
+            throw $conflict;
+        }
         if (! $result->successful()) {
             throw new RuntimeException('COMPOSER_REQUIRE_FAILED: '.$this->processError($result->errorOutput().$result->output()));
         }
@@ -371,6 +384,27 @@ final class InitializeMollyInExistingProject
         return new RuntimeException('NETWORK_UNAVAILABLE: Composer exited with code '.self::COMPOSER_NETWORK_EXIT_CODE
             .' because it could not reach a package repository, so sifrious/molly is not installed. No Molly setup was performed. '
             .'Check the network connection, DNS, and proxy settings, then run the command again. '
+            .$this->processError($output));
+    }
+
+    /**
+     * Composer names the package Molly requires and why no version fits. A missing Molly tag has no
+     * such line, so that failure stays MOLLY_RELEASE_UNAVAILABLE or COMPOSER_REQUIRE_FAILED.
+     */
+    private function dependencyConflict(string $output): ?RuntimeException
+    {
+        if (preg_match('/sifrious\/molly(?:\[[^\]]*\]| \S+) requires? (\S+) (.+?) ->/', $output, $match) !== 1) {
+            return null;
+        }
+        [, $package, $constraint] = $match;
+        $pinned = preg_match('/conflicts with your root composer\.json require \((.+?)\)/', $output, $root) === 1
+            ? ' and composer.json requires '.$package.' '.$root[1]
+            : '';
+
+        return new RuntimeException('DEPENDENCY_CONFLICT: Composer exited with code '.self::COMPOSER_UNRESOLVABLE_EXIT_CODE
+            .' because sifrious/molly requires '.$package.' '.$constraint.$pinned.', so sifrious/molly is not installed. No Molly setup was performed. '
+            .'Run composer why-not '.$package.' "'.$constraint.'" to list what holds the installed version, change that constraint to allow '
+            .$constraint.', then run the command again. '
             .$this->processError($output));
     }
 
@@ -418,6 +452,12 @@ final class InitializeMollyInExistingProject
                     throw $exception;
                 }
                 $database = DB::connection($exception->getConnectionName())->getDatabaseName();
+                // On a full disk SQLite cannot create its journal and reports "unable to open
+                // database file", which reads like a wrong path, so add the free space.
+                $free = is_dir(dirname($database)) ? @disk_free_space(dirname($database)) : false;
+                if ($free !== false && $free < 1024 * 1024) {
+                    $reason .= '; '.(int) $free.' bytes free on its disk';
+                }
 
                 throw new RuntimeException('DATABASE_UNWRITABLE: Molly could not run migrations in '.$database.' ('.$reason.'). Check free disk space and that the database file and its directory are writable.', 0, $exception);
             }

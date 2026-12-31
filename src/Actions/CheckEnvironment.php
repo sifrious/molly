@@ -18,6 +18,7 @@ use Sifrious\Molly\Settings\AllowedProviders;
 use Sifrious\Molly\Settings\RunSettings;
 use Sifrious\Molly\Workspace\GitBinary;
 use Sifrious\Molly\Workspace\ObserveCheckout;
+use Symfony\Component\Process\ExecutableFinder;
 use Throwable;
 
 class CheckEnvironment
@@ -137,7 +138,9 @@ class CheckEnvironment
     private function checkPest(string|false $workspace, callable $add): void
     {
         $pest = $workspace !== false && is_file($workspace.'/vendor/bin/pest');
-        $add('Pest', $pest, $pest ? 'pest_ready' : 'pest_missing', $pest ? 'Pest is installed in the workspace.' : 'Install Pest in the workspace before running a task.');
+        $add('Pest', $pest, $pest ? 'pest_ready' : 'pest_missing', $pest
+            ? 'Pest is installed in the workspace.'
+            : ($workspace === false ? '' : 'No Pest executable was found at '.$workspace.'/vendor/bin/pest. ').'Install Pest in the workspace before running a task.');
     }
 
     /** @param  callable(string, bool, string, string): void  $add */
@@ -305,7 +308,10 @@ class CheckEnvironment
                 'Ollama',
                 false,
                 'ollama_unreachable',
-                'Could not reach Ollama at '.$url.'. Start Ollama (`ollama serve`) or fix ai.providers.ollama.url / OLLAMA_URL. Unreachable is different from a missing model.',
+                'Could not reach Ollama at '.$url.'. '.((new ExecutableFinder)->find('ollama') === null
+                    // An absent executable is named, so the advice is not to start a program that is not installed.
+                    ? 'No ollama executable was found on PATH ('.(getenv('PATH') ?: 'empty').'). Install Ollama or add it to PATH, then start it with `ollama serve`,'
+                    : 'Start Ollama (`ollama serve`)').' or fix ai.providers.ollama.url / OLLAMA_URL. Unreachable is different from a missing model.',
             );
         }
 
