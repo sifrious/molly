@@ -41,6 +41,14 @@ final class CheckSeamState implements StepHandler
                 ['recipient_acknowledgement' => true], ['candidate' => $candidate, 'acknowledgement' => $ack],
                 $passed ? null : new SeamError('HANDOFF_INVALID', 'The receiving agent must verify and acknowledge this revision and its evidence.', $revision->id));
         }
+        if ($step === 'event-listeners') {
+            $observed = $revision->progress()->results['event-listeners']['observed'] ?? [];
+            $expected = $revision->progress()->results['event-listeners']['expected'] ?? [];
+            if (($observed['dispatched'] ?? false) !== true || ($observed['duplicate_delivery'] ?? false) !== true) {
+                return new StepResult(VerificationState::Fail, $expected, $observed,
+                    new SeamError('OBSERVABLE_MISMATCH', 'Event listener dispatch or duplicate delivery was not observed.', $revision->id));
+            }
+        }
         if ($step === 'cleanup') {
             $sensitivity = $revision->progress()->results['sensitivity']['observed'] ?? [];
             if (($sensitivity['cleaned_up'] ?? false) !== true) {

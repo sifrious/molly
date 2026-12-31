@@ -36,6 +36,14 @@ class PestTestAuthoring
     {
         $issues = [];
 
+        if (preg_match('/\bEvent::fake\s*\(/', $content)) {
+            $issues[] = 'Do not use Event::fake() for the listener under test; dispatch through actual app registration.';
+        }
+
+        if (preg_match('/\bShouldQueue\b/', $content) && ! preg_match('/\bQueue::fake\s*\(/', $content)) {
+            $issues[] = 'ShouldQueue cases must assert queue routing/serialization through the real queue path.';
+        }
+
         if (! $this->opensAsPhp($content)) {
             $issues[] = 'Start the file with <?php; Pest found no tests in a file without the opening tag.';
         }
