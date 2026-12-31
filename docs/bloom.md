@@ -13,7 +13,7 @@ The Molly plugin adds eight screens to Bloom's sidebar. Each screen runs an Arti
 | Screen | Commands |
 | --- | --- |
 | Molly | Project picker from `~/.molly/projects.json`, `molly:project-new`, `molly:project-init`, `molly:graphs-bootstrap`, and the graph manifest at `.molly/graphs/manifest.json` |
-| Tasks | `molly:tasks`, `molly:create`, `molly:inspect --task`, `molly:start`, `molly:stop`, `molly:retry`, `molly:approve --approve` |
+| Tasks | `molly:tasks`, `molly:create`, `molly:story` when Derive acceptance criteria from this story is on, `molly:inspect --task`, `molly:start`, `molly:stop`, `molly:retry`, `molly:approve --approve` |
 | Runs | `molly:task` for a task's attempts, `molly:inspect --run`, `molly:receipt`, `molly:providers`, and `git -C WORKSPACE diff` |
 | Conversations | `molly:inspect --conversations` and `molly:inspect --conversation` |
 | Graph | `molly:project:query`, with the sources recorded for every node and edge |
