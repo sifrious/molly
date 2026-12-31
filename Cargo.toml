@@ -18,6 +18,7 @@ members = [
     "crates/molly-settings",
     "crates/molly-tarpit",
     "crates/molly-verify",
+    "crates/molly-workflows",
 ]
 # Fixture repos are standalone crates copied into temporary repos, never built here.
 exclude = ["crates/molly-run/fixtures"]
