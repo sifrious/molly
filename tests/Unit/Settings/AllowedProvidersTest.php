@@ -10,23 +10,25 @@ function allowedNames(mixed $value): array
     return array_values(array_filter(AllowedProviders::NAMES, $allowed->allows(...)));
 }
 
-it('names the five providers molly-core names', function () {
-    expect(AllowedProviders::NAMES)->toBe(['claude-code', 'anthropic-api', 'ollama', 'amp', 'typesafe']);
+it('names the six providers molly-core names', function () {
+    expect(AllowedProviders::NAMES)->toBe(['claude-code', 'anthropic', 'gemini', 'ollama', 'amp', 'typesafe']);
 });
 
 it('allows the providers a list names', function (string $value, array $names) {
     expect(allowedNames($value))->toBe($names)
-        ->and(AllowedProviders::parse($value)->restricts())->toBe(count($names) < 5);
+        ->and(AllowedProviders::parse($value)->restricts())->toBe(count($names) < 6);
 })->with([
     'one' => ['ollama', ['ollama']],
-    'claude shorthand' => ['claude', ['claude-code', 'anthropic-api']],
-    'claude and ollama' => ['claude,ollama', ['claude-code', 'anthropic-api', 'ollama']],
+    'claude shorthand' => ['claude', ['claude-code', 'anthropic']],
+    'claude and ollama' => ['claude,ollama', ['claude-code', 'anthropic', 'ollama']],
     'spaces around items' => ["  ollama ,\tamp ", ['ollama', 'amp']],
     'a name twice' => ['ollama,ollama', ['ollama']],
-    'shorthand and its member' => ['claude,claude-code', ['claude-code', 'anthropic-api']],
+    'shorthand and its member' => ['claude,claude-code', ['claude-code', 'anthropic']],
     'all' => ['all', AllowedProviders::NAMES],
     'all and a name' => ['all,ollama', AllowedProviders::NAMES],
-    'every name' => ['typesafe,amp,ollama,anthropic-api,claude-code', AllowedProviders::NAMES],
+    'every name' => ['typesafe,amp,ollama,gemini,anthropic,claude-code', AllowedProviders::NAMES],
+    'anthropic' => ['anthropic', ['anthropic']],
+    'gemini' => ['gemini,ollama', ['gemini', 'ollama']],
 ]);
 
 it('allows every provider without a list', function (?string $value) {
@@ -38,12 +40,12 @@ it('allows every provider without a list', function (?string $value) {
 it('refuses a list it cannot read, naming the problem and the accepted values', function (mixed $value, string $problem) {
     expect(fn () => AllowedProviders::parse($value))->toThrow(function (RuntimeException $exception) use ($problem): void {
         expect($exception->getMessage())->toStartWith('PROVIDERS_INVALID: ')
-            ->toContain($problem, 'claude-code, anthropic-api, ollama, amp, typesafe, claude, or all');
+            ->toContain($problem, 'claude-code, anthropic, gemini, ollama, amp, typesafe, claude, or all');
     });
 })->with([
     'unknown' => ['openai', '"openai"'],
-    'unknown beside a known name' => ['ollama,gemini', '"gemini"'],
-    'unknown beside all' => ['all,gemini', '"gemini"'],
+    'unknown beside a known name' => ['ollama,mistral', '"mistral"'],
+    'unknown beside all' => ['all,mistral', '"mistral"'],
     'other case' => ['Claude', '"Claude"'],
     'empty item' => ['claude,,ollama', 'empty item'],
     'trailing comma' => ['claude,', 'empty item'],
@@ -55,9 +57,9 @@ it('refuses a list it cannot read, naming the problem and the accepted values', 
 ]);
 
 it('refuses every provider while the list is invalid', function (string $provider) {
-    config(['molly.providers' => 'ollama,gemini']);
+    config(['molly.providers' => 'ollama,mistral']);
 
-    expect(AllowedProviders::refusal($provider))->toStartWith('PROVIDERS_INVALID: ')->toContain('"gemini"');
+    expect(AllowedProviders::refusal($provider))->toStartWith('PROVIDERS_INVALID: ')->toContain('"mistral"');
 })->with(AllowedProviders::NAMES);
 
 it('names the provider, the list, and the fix when it refuses', function () {
@@ -65,7 +67,7 @@ it('names the provider, the list, and the fix when it refuses', function () {
 
     expect(AllowedProviders::refusal('claude-code'))->toBeNull()
         ->and(AllowedProviders::refusal('ollama'))->toStartWith('PROVIDER_NOT_ALLOWED: ')
-        ->toContain('does not allow ollama', 'claude-code, anthropic-api', 'add ollama to MOLLY_PROVIDERS', 'php artisan config:clear', 'molly-core run with a Claude workflow')
+        ->toContain('does not allow ollama', 'claude-code, anthropic', 'add ollama to MOLLY_PROVIDERS', 'php artisan config:clear', 'molly-core run with a Claude workflow')
         ->and(AllowedProviders::refusal('typesafe'))->not->toContain('molly-core run');
 
     config(['molly.providers' => 'amp']);

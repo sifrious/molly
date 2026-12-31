@@ -141,6 +141,11 @@ class LocalOllama
         }
 
         $attempt->sdk($result['response']);
+        $attempt->doneReason($result['done_reason']);
+
+        if ($result['done_reason'] === 'length') {
+            throw new RuntimeException('PROVIDER_RESPONSE_TRUNCATED: '.$target->provider.' stopped the reply for model '.$model.' before it was complete (done_reason=length). Molly did not use the partial reply. Give the model more room for its reply or context, then try again.');
+        }
 
         return $result['structured'];
     }

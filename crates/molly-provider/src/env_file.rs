@@ -416,7 +416,7 @@ mod tests {
         // A line of the file that the process overrides is not read as a list.
         let settings = resolve(
             &[("MOLLY_PROVIDERS", "ollama")],
-            Some("MOLLY_PROVIDERS=gemini\n"),
+            Some("MOLLY_PROVIDERS=mistral\n"),
         )
         .expect("the process value");
         assert_eq!(allowed(&settings), ["ollama"]);
@@ -565,24 +565,24 @@ mod tests {
 
     #[test]
     fn a_list_that_is_not_a_list_says_where_it_was_read() {
-        let error = resolve(&[], Some("MOLLY_PROVIDERS=claude,gemini\n")).expect_err("a file");
+        let error = resolve(&[], Some("MOLLY_PROVIDERS=claude,mistral\n")).expect_err("a file");
         assert_eq!(
             error.to_string(),
             format!(
                 "{} The value is a line of the Molly env file.",
-                AllowList::parse("claude,gemini").expect_err("a list")
+                AllowList::parse("claude,mistral").expect_err("a list")
             )
         );
         assert!(
             error
                 .to_string()
-                .starts_with("providers_invalid: MOLLY_PROVIDERS names \"gemini\"")
+                .starts_with("providers_invalid: MOLLY_PROVIDERS names \"mistral\"")
         );
         // The same value in the process reads as it did before there was a file.
-        let error = resolve(&[("MOLLY_PROVIDERS", "claude,gemini")], None).expect_err("a variable");
+        let error = resolve(&[("MOLLY_PROVIDERS", "claude,mistral")], None).expect_err("a variable");
         assert_eq!(
             error.to_string(),
-            AllowList::parse("claude,gemini")
+            AllowList::parse("claude,mistral")
                 .expect_err("a list")
                 .to_string()
         );

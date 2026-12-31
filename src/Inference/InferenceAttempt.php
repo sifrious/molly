@@ -35,6 +35,7 @@ final class InferenceAttempt
             'failure_code' => null,
             'requests' => [],
             'sdk_usage' => null,
+            'done_reason' => null,
             'amp_events' => [],
         ];
     }
@@ -161,6 +162,12 @@ final class InferenceAttempt
         $this->record['requests'][$index] = array_replace($this->record['requests'][$index], $fields, [
             'latency_ms' => $start === null ? null : self::elapsed($start),
         ]);
+        ($this->changed)();
+    }
+
+    public function doneReason(?string $reason): void
+    {
+        $this->record['done_reason'] = self::name($reason);
         ($this->changed)();
     }
 

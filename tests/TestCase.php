@@ -10,7 +10,6 @@ use Laravel\Ai\AiServiceProvider;
 use Laravel\Mcp\Server\McpServiceProvider;
 use Livewire\LivewireServiceProvider;
 use Orchestra\Testbench\TestCase as Orchestra;
-use Prism\Prism\PrismServiceProvider;
 use Sifrious\Molly\MollyServiceProvider;
 
 abstract class TestCase extends Orchestra
@@ -41,7 +40,7 @@ abstract class TestCase extends Orchestra
 
     protected function getPackageProviders($app): array
     {
-        return [LivewireServiceProvider::class, FluxServiceProvider::class, AiServiceProvider::class, PrismServiceProvider::class, McpServiceProvider::class, InertiaServiceProvider::class, MollyServiceProvider::class];
+        return [LivewireServiceProvider::class, FluxServiceProvider::class, AiServiceProvider::class, McpServiceProvider::class, InertiaServiceProvider::class, MollyServiceProvider::class];
     }
 
     protected function defineEnvironment($app): void

@@ -78,7 +78,7 @@ fn one_line_in_the_file_of_the_home_makes_a_run_claude_only() {
         "{stderr}"
     );
     assert!(
-        stderr.contains("MOLLY_PROVIDERS allows only claude-code, anthropic-api"),
+        stderr.contains("MOLLY_PROVIDERS allows only claude-code, anthropic"),
         "{stderr}"
     );
 }
@@ -162,10 +162,10 @@ fn a_file_that_cannot_be_read_stops_the_run_before_it_contacts_a_provider() {
 
     // A list in the file that is not a list of providers.
     let stderr = refused("env-file-unknown", |run| {
-        command(run, &home(run, Some("MOLLY_PROVIDERS=claude,gemini\n")))
+        command(run, &home(run, Some("MOLLY_PROVIDERS=claude,mistral\n")))
     });
     assert!(
-        stderr.starts_with("providers_invalid: MOLLY_PROVIDERS names \"gemini\""),
+        stderr.starts_with("providers_invalid: MOLLY_PROVIDERS names \"mistral\""),
         "{stderr}"
     );
     assert!(

@@ -1,5 +1,8 @@
 <?php
 
+use Illuminate\Support\Facades\File;
+use Illuminate\Support\Facades\Http;
+use Prism\Prism\Enums\FinishReason;
 use Prism\Prism\Facades\Prism;
 use Prism\Prism\Structured\Request;
 use Prism\Prism\Testing\StructuredResponseFake;
@@ -8,6 +11,7 @@ use Sifrious\Molly\Actions\ResolveEffectiveRunConfig;
 use Sifrious\Molly\Agents\ChangeWriter;
 use Sifrious\Molly\Agents\LocalOllama;
 use Sifrious\Molly\Agents\ReadinessCheck;
+use Sifrious\Molly\Inference\InferenceTrace;
 use Sifrious\Molly\Inference\ResolveModelTarget;
 
 /**
@@ -108,3 +112,62 @@ it('uses MOLLY_PROVIDER as the default provider', function (): void {
 
     expect(app(ResolveModelTarget::class)->handle(runSettings())->toArray())->toBe(['provider' => 'anthropic', 'model' => 'claude-test']);
 });
+
+it('records the reason Ollama finished and reports a reply that was cut off', function (string $reason, string $content): void {
+    config([
+        'ai.providers.ollama' => ['driver' => 'ollama', 'url' => 'http://localhost:11434'],
+        'molly.model' => 'test:tag',
+        'molly.timeout' => 30,
+    ]);
+    Http::fake([
+        'localhost:11434/api/chat' => Http::response([
+            'model' => 'test:tag', 'done' => true, 'done_reason' => $reason,
+            'message' => ['role' => 'assistant', 'content' => $content],
+            'prompt_eval_count' => 19, 'eval_count' => 3,
+        ]),
+        'localhost:11434/*' => Http::response(['models' => []]),
+    ]);
+    $directory = sys_get_temp_dir().'/molly-prism-'.bin2hex(random_bytes(12));
+    try {
+        $answer = null;
+        $failure = null;
+        try {
+            $answer = InferenceTrace::within($directory, 'readiness', fn () => app(LocalOllama::class)->prompt(new ReadinessCheck, '2 + 2', runSettings()));
+        } catch (RuntimeException $exception) {
+            $failure = $exception->getMessage();
+        }
+        $call = InferenceTrace::report($directory)['stages'][0]['calls'][0];
+
+        expect($call['done_reason'])->toBe($reason)
+            ->and($call['sdk_usage']['output_tokens'])->toBe(3);
+        if ($reason === 'length') {
+            expect($failure)->toStartWith('PROVIDER_RESPONSE_TRUNCATED: ')->toContain('done_reason=length')
+                ->and($answer)->toBeNull()
+                ->and($call['status'])->toBe('failed')
+                ->and($call['failure_code'])->toBe('PROVIDER_RESPONSE_TRUNCATED');
+        } else {
+            expect($failure)->toBeNull()
+                ->and($answer)->toBe(['answer' => 4])
+                ->and($call['status'])->toBe('returned');
+        }
+    } finally {
+        File::deleteDirectory($directory);
+    }
+})->with([
+    'complete' => ['stop', '{"answer":4}'],
+    'cut off' => ['length', '{"answer":'],
+    'cut off after a JSON object' => ['length', '{"answer":4}'],
+]);
+
+it('allows anthropic and gemini through Molly providers and reports their cut off replies', function (string $provider): void {
+    config(['molly.providers' => $provider]);
+    Prism::fake([
+        StructuredResponseFake::make()->withStructured(['answer' => 4]),
+        StructuredResponseFake::make()->withStructured(['answer' => 4])->withFinishReason(FinishReason::Length),
+    ]);
+    $ollama = app(LocalOllama::class);
+
+    expect($ollama->promptFor(new ReadinessCheck, '2 + 2', runSettings(), ['provider' => $provider, 'model' => 'cloud-test']))->toBe(['answer' => 4])
+        ->and(fn () => $ollama->promptFor(new ReadinessCheck, '2 + 2', runSettings(), ['provider' => $provider, 'model' => 'cloud-test']))
+        ->toThrow(RuntimeException::class, 'PROVIDER_RESPONSE_TRUNCATED');
+})->with(['anthropic', 'gemini']);

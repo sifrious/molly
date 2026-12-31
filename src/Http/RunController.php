@@ -90,7 +90,7 @@ class RunController
 
             // A loopback endpoint is a local model server and counts as ollama.
             $refusal = AllowedProviders::refusal($loopback ? 'ollama' : match ($envVar) {
-                'ANTHROPIC_API_KEY' => 'anthropic-api',
+                'ANTHROPIC_API_KEY' => 'anthropic',
                 'TYPESAFE_API_KEY' => 'typesafe',
                 default => $envVar,
             });

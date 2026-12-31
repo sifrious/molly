@@ -108,11 +108,12 @@ MOLLY_PROVIDERS=claude,ollama
 | Value | Allows |
 | --- | --- |
 | `claude-code` | Claude Code, through `molly-core` |
-| `anthropic-api` | The Anthropic API, through `molly-core` or the question form of a run |
+| `anthropic` | The Anthropic API, through Prism, `molly-core` or the question form of a run |
+| `gemini` | The Gemini API, through Prism |
 | `ollama` | The local Ollama API and its command-line tool |
 | `amp` | The Amp command-line tool |
 | `typesafe` | [Jev](#jev) requests to TypeSafe |
-| `claude` | `claude-code` and `anthropic-api` |
+| `claude` | `claude-code` and `anthropic` |
 | `all` | Every provider |
 
 When the variable is not set or is empty, Molly limits nothing. Values are case-sensitive, and spaces around them are ignored.
@@ -125,7 +126,7 @@ The PHP loop writes only with `ollama` or `amp`. With `MOLLY_PROVIDERS=claude`, 
 
 An unknown value or an empty item, as in `claude,,ollama`, fails with `PROVIDERS_INVALID`, and Molly contacts no provider until you correct it. `molly:doctor` reports either problem as a failed check.
 
-The question form of a run page and of `molly-core serve` follows the list too. A loopback endpoint counts as `ollama`, whatever serves it. A hosted endpoint is known by its key: `ANTHROPIC_API_KEY` counts as `anthropic-api` and `TYPESAFE_API_KEY` as `typesafe`. Any other hosted endpoint works only without a list. The Ask panel of the Bloom plugin reads the list with `molly:providers --json`. See [The Ask panel in Bloom](../providers.md#the-ask-panel-in-bloom).
+The question form of a run page and of `molly-core serve` follows the list too. A loopback endpoint counts as `ollama`, whatever serves it. A hosted endpoint is known by its key: `ANTHROPIC_API_KEY` counts as `anthropic` and `TYPESAFE_API_KEY` as `typesafe`. Any other hosted endpoint works only without a list. The Ask panel of the Bloom plugin reads the list with `molly:providers --json`. See [The Ask panel in Bloom](../providers.md#the-ask-panel-in-bloom).
 
 The list does not grant permission to spend. A run that uses a metered API also needs [`usage.allow_metered`](../settings.md#what-is-in-it). The question form does not check that setting, as before. After a change, run `php artisan config:clear` and restart the queue worker. See [Providers](../providers.md) for the workflows of each provider.
 

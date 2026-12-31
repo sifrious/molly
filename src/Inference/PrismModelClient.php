@@ -38,7 +38,7 @@ class PrismModelClient
     private static ?WeakMap $listeners = null;
 
     /**
-     * @return array{structured: array<string, mixed>, response: object}
+     * @return array{structured: array<string, mixed>, response: object, done_reason: string|null}
      */
     public function structured(Agent $agent, string $input, ModelTarget $target, int $timeout): array
     {
@@ -107,20 +107,25 @@ class PrismModelClient
             if ($capture->response instanceof Response) {
                 $data = $this->validateOllama($capture->response);
                 $content = ($data['message'] ?? [])['content'] ?? '';
+                $doneReason = $data['done_reason'] ?? null;
+                if (! is_string($doneReason)) {
+                    $doneReason = isset($response->finishReason) ? $response->finishReason->value : null;
+                }
 
                 // Content that is not a JSON object becomes an empty result, which the
                 // calling action rejects as GENERATION_INVALID, REVIEW_INVALID or ACCEPTANCE_INVALID.
                 return [
                     'structured' => $this->decodeStructuredOutput($content),
                     'response' => $response ?? $this->usage($data),
+                    'done_reason' => $doneReason,
                 ];
             }
 
             if ($decoding !== null) {
-                return ['structured' => [], 'response' => new stdClass];
+                return ['structured' => [], 'response' => new stdClass, 'done_reason' => null];
             }
 
-            return ['structured' => is_array($response?->structured) ? $response->structured : [], 'response' => $response ?? new stdClass];
+            return ['structured' => is_array($response?->structured) ? $response->structured : [], 'response' => $response ?? new stdClass, 'done_reason' => isset($response->finishReason) ? $response->finishReason->value : null];
         } finally {
             array_pop(self::$captures);
         }

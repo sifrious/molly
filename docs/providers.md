@@ -6,7 +6,7 @@ Molly can ask a local model through Ollama, Claude through Claude Code, and Clau
 MOLLY_PROVIDERS=claude
 ```
 
-`claude` stands for `claude-code` and `anthropic-api`. [Allowed providers](reference/configuration.md#allowed-providers) lists every value. The Laravel package and `molly-core` read the same variable with the same names and rules.
+`claude` stands for `claude-code` and `anthropic`. [Allowed providers](reference/configuration.md#allowed-providers) lists every value. The Laravel package and `molly-core` read the same variable with the same names and rules.
 
 ## Where to set it
 
@@ -90,7 +90,7 @@ Molly does not check the permissions of the file.
 Before the first request or warm-up, `molly-core run` works out who it would ask: the reviewer of each Tarpit stage, the model of a patch stage without a route, and the provider the route would choose. When the list leaves one out, the run exits 1, prints nothing on stdout, and names the stage, the provider, and the model:
 
 ```text
-provider_not_allowed:ollama: stage implement asks ollama for model qwen3-coder:30b, and MOLLY_PROVIDERS allows only claude-code, anthropic-api. Molly does not switch to another provider.
+provider_not_allowed:ollama: stage implement asks ollama for model qwen3-coder:30b, and MOLLY_PROVIDERS allows only claude-code, anthropic. Molly does not switch to another provider.
 ```
 
 The run checks a routed request and a Tarpit review again when it sends them. A provider refused there stops the run with `route_refused` and exit 5. A value that is not a list of providers stops the run with `providers_invalid` before it starts.

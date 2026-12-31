@@ -12,9 +12,9 @@ use Sifrious\Molly\CodedMessage;
  */
 final readonly class AllowedProviders
 {
-    public const NAMES = ['claude-code', 'anthropic-api', 'ollama', 'amp', 'typesafe'];
+    public const NAMES = ['claude-code', 'anthropic', 'gemini', 'ollama', 'amp', 'typesafe'];
 
-    public const CLAUDE = ['claude-code', 'anthropic-api'];
+    public const CLAUDE = ['claude-code', 'anthropic'];
 
     /** @param  list<string>|null  $names  null allows every provider */
     private function __construct(private ?array $names) {}
@@ -83,11 +83,20 @@ final readonly class AllowedProviders
 
     public function allows(string $provider): bool
     {
+        // Existing workflow and usage records name the same Anthropic API provider anthropic-api.
+        if ($provider === 'anthropic-api') {
+            $provider = 'anthropic';
+        }
+
         return $this->names === null || in_array($provider, $this->names, true);
     }
 
     public function ensure(string $provider): void
     {
+        if ($provider === 'anthropic-api') {
+            $provider = 'anthropic';
+        }
+
         if ($this->allows($provider)) {
             return;
         }
