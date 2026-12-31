@@ -52,6 +52,33 @@ it('sends the model call through Prism to Ollama with the configured model', fun
         ->toContain('You MUST respond EXCLUSIVELY with a JSON object');
 });
 
+beforeEach(function (): void {
+    $key = 'MOLLY_LOCAL_MODEL';
+    $this->prismModelEnv = [
+        'process' => getenv($key),
+        'env' => array_key_exists($key, $_ENV),
+        'envValue' => $_ENV[$key] ?? null,
+        'server' => array_key_exists($key, $_SERVER),
+        'serverValue' => $_SERVER[$key] ?? null,
+    ];
+});
+
+afterEach(function (): void {
+    $key = 'MOLLY_LOCAL_MODEL';
+    $saved = $this->prismModelEnv;
+    putenv($saved['process'] === false ? $key : $key.'='.$saved['process']);
+    if ($saved['env']) {
+        $_ENV[$key] = $saved['envValue'];
+    } else {
+        unset($_ENV[$key]);
+    }
+    if ($saved['server']) {
+        $_SERVER[$key] = $saved['serverValue'];
+    } else {
+        unset($_SERVER[$key]);
+    }
+});
+
 it('changes the model Prism is called with when MOLLY_LOCAL_MODEL changes', function (): void {
     $fake = Prism::fake([
         StructuredResponseFake::make()->withStructured(['answer' => 4]),
@@ -64,7 +91,6 @@ it('changes the model Prism is called with when MOLLY_LOCAL_MODEL changes', func
         config()->set('molly.model', (require __DIR__.'/../../config/molly.php')['model']);
         app(LocalOllama::class)->prompt(ReadinessCheck::make(), 'What is 2 + 2?', app(ResolveEffectiveRunConfig::class)->handle());
     }
-    putenv('MOLLY_LOCAL_MODEL');
 
     $models = array_map(fn (Request $request): string => $request->model(), prismRequests($fake));
     expect($models)->toBe(['first-model:1b', 'second-model:2b']);
