@@ -10,6 +10,11 @@ class SuggestPlanReview
 {
     public function __construct(private EvaluateWithTypeSafe $evaluate, private PlanningGuide $guide) {}
 
+    public function jevAvailable(): bool
+    {
+        return $this->evaluate->available();
+    }
+
     /** @return array<string, mixed> */
     public function handle(Plan $plan): array
     {
