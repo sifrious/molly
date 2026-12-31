@@ -196,7 +196,25 @@ pre-push:
         changed = subprocess.check_output(["git", "diff", "--name-only", "origin/main..HEAD"], text=True).splitlines()
         if any(f in ("composer.json", "composer.lock", "phpunit.xml", "phpunit.xml.dist", "tests/Pest.php", "tests/TestCase.php") for f in changed):
             print("pest: composer, phpunit or Pest configuration changed; running the full Pest suite.")
-            sys.exit(subprocess.run(pest, env=env).returncode)
+            # PHPUnit applies phpunit.xml's 512M limit over php -d, and the full suite
+            # needs more memory. Give only this process 2G, using a copy in the same
+            # directory so every relative path in the configuration stays the same.
+            import tempfile
+            from pathlib import Path
+            root = Path.cwd()
+            source = root / ("phpunit.xml" if (root / "phpunit.xml").is_file() else "phpunit.xml.dist")
+            config = source.read_text()
+            limit = '<ini name="memory_limit" value="512M"/>'
+            if config.count(limit) != 1:
+                sys.exit("pest: expected one 512M memory limit in " + str(source))
+            fd, temporary = tempfile.mkstemp(prefix=".phpunit-prepush-", suffix=".xml", dir=root)
+            try:
+                with os.fdopen(fd, "w") as handle:
+                    handle.write(config.replace(limit, '<ini name="memory_limit" value="2G"/>'))
+                code = subprocess.run([*pest, "--configuration", temporary], env=env).returncode
+            finally:
+                os.unlink(temporary)
+            sys.exit(code)
         files = subprocess.check_output(["git", "diff", "--name-only", "--diff-filter=ACMR", "origin/main..HEAD", "--", "*.php"], text=True).splitlines()
         if not files:
             print("pest: no PHP files changed; skipped (full suite runs in hosted CI).")
