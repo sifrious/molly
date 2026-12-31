@@ -62,14 +62,14 @@ def start(ticket: str, attempt: int = 1, runner: str = RUNNER) -> bool:
 def step(ticket: str, attempt: int, name: str, status: str = "completed", detail: str | None = None, runner: str = RUNNER) -> bool:
     args = ["workflow:step", "--ticket", ticket, "--attempt", str(attempt), "--runner", runner, "--step", name, "--status", status]
     if detail:
-        args += ["--detail", detail[:500]]
+        args += ["--detail", detail]
     return _call(*args)
 
 
 def complete(ticket: str, attempt: int = 1, status: str = "completed", detail: str | None = None, runner: str = RUNNER) -> bool:
     args = ["workflow:complete", "--ticket", ticket, "--attempt", str(attempt), "--runner", runner, "--status", status]
     if detail:
-        args += ["--detail", detail[:500]]
+        args += ["--detail", detail]
     return _call(*args)
 
 

@@ -42,7 +42,7 @@ The lanes do not call it yet. The cutover is: install the binary, run `migrate`,
 the workflow dashboard is a provider inside a laravel-rust 0.4 application and reads that application's database. The workflow dashboard example app `examples/onboarding` in its own repository can host it:
 
 1. Build and migrate the workflow database as above.
-2. In the workflow dashboard host app, set `DB_CONNECTION=sqlite` and `DATABASE_URL=sqlite:///Users/mme/.molly/private/workflows/workflows.sqlite?mode=ro`, or `mode=rwc` if the workflow dashboard's own observation migrations still need to run there (`cargo run -- migrate` in the host app adds the workflow dashboard's two tables).
+2. In the workflow dashboard host app, set `DB_CONNECTION=sqlite` and `DATABASE_URL="sqlite://$HOME/.molly/private/workflows/workflows.sqlite?mode=ro"` (the default database at `~/.molly/private/workflows/workflows.sqlite`, with the home directory expanded), or `mode=rwc` if the workflow dashboard's own observation migrations still need to run there (`cargo run -- migrate` in the host app adds the workflow dashboard's two tables).
 3. Start the host app and open the dashboard path. Runs are listed under the workflow `molly.ticket`, with ticket, runner and attempt as attributes, and each of the 12 steps as a step. Queue depth comes from the `jobs` table of the same database.
 
 Retries and requeues still come from the runners' own queues. Moving them to the workflow engine (`workflow:retry`, step `tries` and backoff) is the step after the recorded runs look right in the workflow dashboard.
