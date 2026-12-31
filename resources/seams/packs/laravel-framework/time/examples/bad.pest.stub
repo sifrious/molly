@@ -1,0 +1,9 @@
+<?php
+// Bad example: asserts a literal without freezing the clock and sleeps instead of traveling.
+it('reports expiry state around the boundary', function () {
+    $expiry = new Expiry('2026-10-01T12:00:00Z');
+
+    sleep(1);
+
+    expect($expiry->isExpired())->toBeTrue();
+});

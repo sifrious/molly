@@ -1,0 +1,23 @@
+<?php
+// Good example: freeze the clock, travel one tick around the boundary, assert the converted value, restore the clock.
+
+it('reports expiry state around the boundary', function () {
+    $this->freezeTime('2026-10-01T12:00:00Z');
+
+    $expiry = new Expiry('2026-10-01T12:00:00Z');
+
+    $this->travelTo('2026-10-01T11:59:59Z');
+    expect($expiry->isExpired())->toBeFalse();
+
+    $this->travelTo('2026-10-01T12:00:00Z');
+    expect($expiry->isExpired())->toBeTrue();
+
+    $this->travelTo('2026-10-01T12:00:01Z');
+    expect($expiry->isExpired())->toBeTrue();
+
+    expect($expiry->expiresAtIn('America/New_York'))->toBe('2026-10-01T08:00:00-04:00');
+});
+
+afterEach(function () {
+    $this->travelBack();
+});
