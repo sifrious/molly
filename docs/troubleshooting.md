@@ -170,6 +170,8 @@ Molly writes `project.json`, `projects.json`, and `config/molly.php` to a tempor
 
 If you installed with Composer yourself, run the same `composer require` again, then `php artisan vendor:publish --tag=molly-config` and `php artisan migrate`. Each one skips what is already done. SQLite and MySQL do not run schema changes in a transaction, and Laravel records a migration only after it finishes, so a `migrate` stopped partway, even with `kill -9`, can leave a Molly table, column, or index without its migration recorded. Each Molly migration checks for every table, column, index, and foreign key before it adds one, so the next `migrate` adds only what is missing. On SQLite this includes the copy of `molly_runs` that Laravel makes to add a foreign key: Molly discards the copy, or renames it into place when `molly_runs` was already dropped. Laravel's own migrations in a new application, such as `create_users_table` and `create_jobs_table`, have no such checks, so a kill inside one of them still fails the next `migrate` with `table ... already exists`.
 
+The Bloom plugin install works the same way: run `./bin/molly-bloom-plugin-register` again. Each run deletes the installed `Surfaces.bundle` and copies it again, so a copy stopped partway, even with `kill -9`, is replaced. The script adds `sifrious.molly` to `enabled.json` only after both copies finish, and it writes the new list to a temporary file and renames it into place, so Bloom never reads half a list or enables a plugin whose bundle is incomplete.
+
 ## A model install stops
 
 `molly:install-model` names every stop with a code, and nothing it refuses downloads anything. [Install codes](ollama-quickstart.md#install-codes) lists them all. The common ones:
