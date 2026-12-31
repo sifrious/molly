@@ -11,8 +11,8 @@ use std::sync::atomic::Ordering;
 
 use serde_json::Value;
 use support::{
-    FIXED, Reply, Run, Team, WRONG, fake_linear, fake_linear_holding_first_comment,
-    fake_linear_holding_first_request, fake_linear_with, fake_ollama, kill_9, wait_until,
+    fake_linear, fake_linear_holding_first_comment, fake_linear_holding_first_request,
+    fake_linear_with, fake_ollama, kill_9, wait_until, Reply, Run, Team, FIXED, WRONG,
 };
 
 const TOKEN: &str = "lin_api_TESTTOKEN0123456789abcdef";
@@ -82,11 +82,10 @@ fn the_tracker_is_off_by_default_and_posts_nothing() {
     let (code, summary) = run.once();
     assert_eq!(code, 0, "{summary}");
     assert_eq!(linear.calls.load(Ordering::SeqCst), 0);
-    assert!(
-        !run.events()
-            .iter()
-            .any(|event| event.starts_with("tracker."))
-    );
+    assert!(!run
+        .events()
+        .iter()
+        .any(|event| event.starts_with("tracker.")));
 }
 
 #[test]
@@ -148,14 +147,12 @@ fn it_posts_start_each_verdict_and_the_conclusion_once_with_evidence_and_digests
     assert!(bodies[2].contains("add_returns_the_sum"));
 
     // The token went out as the Authorization header and nowhere else.
-    assert!(
-        linear
-            .auth
-            .lock()
-            .expect("lock")
-            .iter()
-            .all(|value| value.eq_ignore_ascii_case(TOKEN))
-    );
+    assert!(linear
+        .auth
+        .lock()
+        .expect("lock")
+        .iter()
+        .all(|value| value.eq_ignore_ascii_case(TOKEN)));
     assert!(
         !all_state_text(&run).contains(TOKEN),
         "the token leaked into state or evidence"
@@ -358,11 +355,10 @@ fn a_status_change_lost_before_its_record_is_not_sent_twice() {
     let run = Run::new("tracker-lost-move", &model.url).with_tracker(&linear.url, TOKEN);
     let (code, summary) = run.once();
     assert_eq!(code, 0, "{summary}");
-    assert!(
-        run.journal()
-            .iter()
-            .any(|entry| entry["phase"] == "tracker_failed" && entry["step"] == "issue_update")
-    );
+    assert!(run
+        .journal()
+        .iter()
+        .any(|entry| entry["phase"] == "tracker_failed" && entry["step"] == "issue_update"));
     // The next post finds the issue in progress and records it without a second update.
     assert_eq!(moves(&linear), ["state-in-progress", "state-in-review"]);
     assert_eq!(
@@ -597,6 +593,20 @@ fn isolated_home(label: &str) -> PathBuf {
     home
 }
 
+/// The real RUSTUP_HOME and CARGO_HOME, so the sandbox profile can reach the Rust toolchain
+/// when HOME is overridden to an isolated directory that has neither.
+fn toolchain_homes() -> Vec<(String, String)> {
+    let home = std::env::var_os("HOME").unwrap_or_default();
+    let home = std::path::Path::new(&home);
+    let real = |var: &str, suffix: &str| {
+        std::env::var(var).unwrap_or_else(|_| home.join(suffix).to_string_lossy().into_owned())
+    };
+    vec![
+        ("RUSTUP_HOME".to_owned(), real("RUSTUP_HOME", ".rustup")),
+        ("CARGO_HOME".to_owned(), real("CARGO_HOME", ".cargo")),
+    ]
+}
+
 #[cfg(unix)]
 #[test]
 fn a_default_scrub_map_that_is_not_a_readable_file_exits_2() {
@@ -639,6 +649,7 @@ fn a_missing_default_scrub_map_warns_once_and_still_runs() {
     let mut run = Run::new("tracker-missing-map", &model.url).with_tracker(&linear.url, TOKEN);
     run.env
         .push(("HOME".to_owned(), home.to_string_lossy().into_owned()));
+    run.env.extend(toolchain_homes());
     let output = run
         .command()
         .env_remove("MOLLY_SCRUB_MAP")
@@ -662,6 +673,7 @@ fn a_finished_replay_with_nothing_pending_skips_the_lease() {
     first
         .env
         .push(("HOME".to_owned(), home.to_string_lossy().into_owned()));
+    first.env.extend(toolchain_homes());
     let (code, summary) = first.once();
     assert_eq!(code, 0, "{summary}");
     let posted = linear.calls.load(Ordering::SeqCst);
@@ -684,6 +696,7 @@ fn a_finished_replay_with_nothing_pending_skips_the_lease() {
     replay
         .env
         .push(("HOME".to_owned(), home.to_string_lossy().into_owned()));
+    replay.env.extend(toolchain_homes());
     let replay = replay.with_tracker(&linear.url, TOKEN);
     let (code, summary) = replay.once();
     let _ = std::fs::set_permissions(&state, mode);
