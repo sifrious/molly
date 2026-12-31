@@ -122,7 +122,11 @@ if plugin_id in ids:
 else:
     ids.append(plugin_id)
     path.parent.mkdir(parents=True, exist_ok=True)
-    path.write_text(json.dumps(sorted(set(ids)), indent=2) + "\n")
+    # Bloom reads enabled.json at launch. Write the new list beside it and rename it into place,
+    # so a run stopped during the write leaves the previous file whole.
+    temporary = path.with_name(path.name + ".molly-tmp")
+    temporary.write_text(json.dumps(sorted(set(ids)), indent=2) + "\n")
+    os.replace(temporary, path)
     print(f"Added {plugin_id} to {path}")
 PY
 
