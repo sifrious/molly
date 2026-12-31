@@ -14,12 +14,16 @@ use crate::{
     workspace::scope,
 };
 
-const LOCAL_BOUNDED_MODELS: [&str; 2] = [
+pub(crate) const LOCAL_BOUNDED_MODELS: [&str; 2] = [
     "nemotron-3.5-super:120b-a12b-nvfp4",
     "inkling-2-mini:26b-a5b-nvfp4",
 ];
 
-const DEFAULT_OUTPUT_TOKENS: u16 = 512;
+/// The `num_predict` of a pinned request whose task sets no `max_output_tokens`: the tokens of
+/// the largest reply this mode accepts ([`MAX_REPLY_BYTES`], four bytes to a token). Both
+/// accepted models are reasoning models. The request asks for no thinking, but Ollama does not
+/// promise that a model obeys, and thinking counts against `num_predict` before the edit does.
+const DEFAULT_OUTPUT_TOKENS: u16 = 4096;
 const OUTPUT_TOKENS: std::ops::RangeInclusive<u16> = 128..=1024;
 
 const MAX_EXCERPT_BYTES: usize = 4096;
@@ -134,7 +138,11 @@ pub(crate) fn check_mode(task: &Task, workflow: &Workflow) -> Result<(), String>
     if !LOCAL_BOUNDED_MODELS.contains(&workflow.model()) {
         return Err("bounded_edit requires a supported, pinned local Ollama model".into());
     }
-    if !OUTPUT_TOKENS.contains(&bounds.output_tokens()) {
+    // The range is for a limit that the task sets. The default is above it on purpose.
+    if bounds
+        .max_output_tokens
+        .is_some_and(|limit| !OUTPUT_TOKENS.contains(&limit))
+    {
         return Err("bounded_edit max_output_tokens must be between 128 and 1024".into());
     }
     if bounds.first_line == 0
@@ -309,7 +317,8 @@ mod tests {
         assert!(check_mode(&omitted, &unreviewed).is_err());
         assert_eq!(
             omitted.bounded_edit.pinned().map(Bounds::output_tokens),
-            Some(512)
+            Some(4096),
+            "the default leaves a reasoning model room for the largest reply"
         );
         for (cap, allowed) in [
             (0, false),

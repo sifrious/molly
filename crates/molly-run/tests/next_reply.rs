@@ -20,13 +20,15 @@ fn plan(file: &str) -> Plan {
 
 /// What the run does after this reply to the first request, and the prompt of that request.
 fn after(plan: &Plan, response: &str) -> (Action, String) {
+    after_result(plan, &json!({"response": response, "request_ms": 3}))
+}
+
+/// What the run does after this result of the first request, and the prompt of that request.
+fn after_result(plan: &Plan, result: &Value) -> (Action, String) {
     let Action::Ask { command, prompt } = next(plan, &[], None) else {
         panic!("no first request");
     };
-    let bodies = [
-        entry::intent(&command),
-        entry::result(&command, &json!({"response": response, "request_ms": 3})),
-    ];
+    let bodies = [entry::intent(&command), entry::result(&command, result)];
     let entries: Vec<Value> = bodies
         .into_iter()
         .enumerate()
@@ -95,6 +97,48 @@ fn a_task_asks_for_exact_edits_by_default_and_a_repair_asks_again() {
             }
         );
     }
+}
+
+/// An answer that stayed cut off at its token limit ends the run with a blocker of its own.
+/// Its text is not applied, also when the code block in it is complete, and no repair is asked.
+#[test]
+fn an_answer_that_stayed_cut_off_ends_the_run_with_its_own_blocker() {
+    let plan = plan("src/Calc.php");
+    let code = "```php\n<?php\n\nfunction a() {}\n```";
+    for response in [code, "```php\n<?php\n\nfunction a(", ""] {
+        let cut = json!({
+            "response": response, "thinking": "First the function.", "request_ms": 3,
+            "done_reason": "length", "num_predict": -1, "output_truncated": true,
+        });
+        let (action, _) = after_result(&plan, &cut);
+        let Action::Conclude(conclusion) = action else {
+            panic!("{action:?} does not end the run");
+        };
+        assert_eq!(
+            conclusion.verdict,
+            json!({"outcome": "NOT_RUN", "blockers": ["model_output_truncated"]}),
+            "{response}"
+        );
+        assert_eq!(molly_run::next::OUTPUT_TRUNCATED, "model_output_truncated");
+    }
+}
+
+/// A complete answer that came after cut ones is used as any answer is. The cut ones and the
+/// thinking that the reply keeps change nothing.
+#[test]
+fn a_complete_answer_after_a_cut_one_is_applied() {
+    let plan = plan("src/Calc.php");
+    let whole = json!({
+        "response": "```php\n<?php\n\nfunction a() {}\n```", "thinking": "Now all of it.",
+        "request_ms": 3, "done_reason": "stop", "num_predict": 8192,
+        "cut_replies": [{
+            "response": "```php\n<?php\n\nfunc", "thinking": "First", "request_ms": 2,
+            "done_reason": "length", "num_predict": 4096,
+        }],
+    });
+    let (action, _) = after_result(&plan, &whole);
+    let code = "<?php\n\nfunction a() {}\n".to_owned();
+    assert_eq!(action, Action::Apply { code });
 }
 
 fn bounded(source: &str) -> Plan {

@@ -12,7 +12,7 @@ The rule: **the model proposes, Rust enforces, the independent verifier decides.
 | Task format | JSON: `id`, `title`, `description`, `repo` (a directory, relative to the task file), optionally `revision` ([a commit of that repository](#a-commit-of-your-repository)), `symbols`, `acceptance`, `authorized_files`, `protected`, optionally `required_tests` ([which tests have to run](#which-tests-have-to-run)) and `references` ([code that the model has to look at](#code-that-the-model-has-to-look-at)), `verification` (`[{ "cmd": [...], "timeout_s": N }]`, with `"kind": "gate"` for a command that only has to exit 0) |
 | Target repository | A commit of a Git repository on this computer, or a plain directory without a `.git` entry ([how to choose](#2-say-what-the-run-works-on)). The loop makes a repository of its own with these files as one commit, the frozen base, and only reads yours. The copy leaves out `target/`, files named `.env` and the links in the `vendor/` at the root. Any other symlink refuses the repository. Without a `revision` it refuses a clone and a linked worktree. A PHP project also needs its packages: with a `revision` they come from the `vendor/` of the folder, [when they are the right ones](#the-packages-of-a-php-project). |
 | Git | 2.29 or later. With an older one every verdict is `NOT_RUN`, with `workspace_unavailable` ([why](../rust/verifier-isolation.md)). |
-| Model | Local Ollama only, on a loopback `http://` URL. The stage model is set in the workflow; the shipped workflow uses `nemotron-3.5-super:120b-a12b-nvfp4` (79 GB; it needs a Mac with 96 GB). It is a reasoning model and its first request after loading takes minutes (5 m 40 s measured), so the shipped `implement` stage sets `warmup: true`, `keep_alive: -1` and `request_timeout_s: 1800` (see Request limits). A request that still exceeds the timeout ends the run as `NOT_RUN`. A model that is not pulled ends the run as `NOT_RUN` with `local_model_unavailable`, and the error names the model and says to `ollama pull` it. Smaller models still work; set `model` on the `implement` and `repair` stages, and drop the warm-up keys if you do not need them. |
+| Model | Local Ollama only, on a loopback `http://` URL. The stage model is set in the workflow; the shipped workflow uses `nemotron-3.5-super:120b-a12b-nvfp4` (79 GB; it needs a Mac with 96 GB). It is a reasoning model and its first request after loading takes minutes (5 m 40 s measured), so the shipped `implement` stage sets `warmup: true`, `keep_alive: -1` and `request_timeout_s: 1800` (see Request limits). A request that still exceeds the timeout ends the run as `NOT_RUN`. Its answers have no output limit by default, and an answer that Ollama still cuts off ends the run as `NOT_RUN` with `model_output_truncated` ([limit the output of Ollama](../providers.md#limit-the-output-of-ollama)). A model that is not pulled ends the run as `NOT_RUN` with `local_model_unavailable`, and the error names the model and says to `ollama pull` it. Smaller models still work; set `model` on the `implement` and `repair` stages, and drop the warm-up keys if you do not need them. |
 | Request limits | Optional keys on the `implement` stage (`agent.patch`). The repair stage uses the same values, and a workflow that sets them on any other stage is refused. `request_timeout_s`: seconds allowed for one model request, default 600, at most 86400. `keep_alive`: seconds Ollama keeps the model loaded after a request, `-1` for forever; omitted means Ollama's own default. `warmup: true`: one empty request before the first attempt, recorded as `model.warmup`, so loading costs are not charged to a timed attempt. A failed warm-up ends the run as `NOT_RUN` with the blockers `local_model_unavailable` and `warmup_failed`, before any attempt. A resumed run does not warm the model again once its first request has a reply in the journal. A request that times out ends the run as `NOT_RUN`. |
 | Edits | Exact find/replace edits to the files in `authorized_files`, as one JSON object in a `json` code block: `{"edits": [{"path", "find", "replace"}], "new_files": [{"path", "content"}]}`. Each `find` has to occur exactly once in the file. `new_files` holds the complete contents of a file that does not exist yet, and the run refuses a reply that replaces a whole file that exists ([reply formats](../rust/command-journal.md#reply-formats)). A task with `"bounded_edit": false` asks for whole files instead: a task with one file gets the complete new contents of that file in a code block, and a task with more gets [the files envelope](../../crates/molly-run/src/reply.rs). A task with a `bounded_edit` object asks for [one pinned edit](#opt-in-bounded-edits). The model has to be shown every authorized file that exists. The name of the first authorized file says what the prompt calls the repository: a Rust crate for `.rs`, a PHP project for `.php`, and a repository for any other. |
 | Context | The authorized file, then the `references` of the task, then the tests that have to run, then the other files below a `tests/` directory, at any depth, that mention a task symbol. Each of these goes in whole or not at all, within `retrieval.max_context_tokens` ([what the model sees](#what-the-model-sees)). |
@@ -415,16 +415,25 @@ scope, diff, and independent verification are unchanged. A task that omits
 A task that sets it to `false` asks for whole files
 ([reply formats](../rust/command-journal.md#reply-formats)).
 
-A pinned bounded edit request asks Ollama for `options.num_predict` (512 by default;
-set optional `bounded_edit.max_output_tokens` to an integer from 128 through 1024),
-`think: false`, and native JSON output via `format: "json"`. Strict parsing
+A pinned bounded edit request asks Ollama for `options.num_predict` (4096 by default,
+the tokens of the largest reply this mode accepts; set optional
+`bounded_edit.max_output_tokens` to an integer from 128 through 1024),
+`think: false`, and native JSON output via `format: "json"`. Both accepted models are
+reasoning models, and thinking that a model does anyway counts against the limit, so an
+answer that Ollama cuts off (`done_reason: "length"`) is asked again with twice the
+limit, at most two times, above 1024 too. Strict parsing
 still refuses incomplete or invalid replies. The local request intent records the requested controls without
 the prompt or reasoning trace. Ollama's thinking controls vary by installed model;
 the receipt proves the request, not whether thinking was disabled or what latency
-the request will achieve. A warm-up asks for 1 token. Every other request to Ollama
-sends `options.num_predict` too: `MOLLY_OLLAMA_NUM_PREDICT`, or 4096 without it
+the request will achieve. The reply in the journal keeps the `thinking` that Ollama
+returned, if any. A warm-up asks for 1 token. Every other request gets its
+`options.num_predict` from `MOLLY_OLLAMA_NUM_PREDICT`, or from the model without it:
+no limit (`-1`) for a reasoning model and 16384 for a model that Ollama lists without
+the `thinking` capability
 ([limit the output of Ollama](../providers.md#limit-the-output-of-ollama)). Those
-requests set neither `think` nor `format`.
+requests set neither `think` nor `format`. An answer that stays cut off after the
+retries ends the run `NOT_RUN` with `model_output_truncated`
+([an answer that is cut off](../providers.md#an-answer-that-is-cut-off)).
 
 An ordered private protocol can prepare writer context with
 `molly_run::private_step3::compile_strict`. Call it only after the profile's

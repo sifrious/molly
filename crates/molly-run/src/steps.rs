@@ -398,14 +398,20 @@ pub fn ask(
     Ok(match provider.ask(&request) {
         Ok(reply) => {
             let usage = AttemptUsage::answered(number, tier, kind, &reply, route_sha256);
-            json!({
+            let mut journaled = json!({
                 "response": reply.text,
                 "prompt_tokens": reply.usage.input_tokens,
                 "completion_tokens": reply.usage.output_tokens,
                 "total_duration_ns": reply.total_duration_ns,
                 "request_ms": reply.request_ms,
                 "attempt_usage": usage.to_journal_json(),
-            })
+            });
+            // The provider stopped at the output limit of the stage. The journal says so. A
+            // routed request is not sent again with more room: that limit is the workflow's.
+            if reply.truncated {
+                journaled["done_reason"] = json!("length");
+            }
+            journaled
         }
         Err(error) => {
             let usage = AttemptUsage::unanswered(number, tier, kind, model, route_sha256);

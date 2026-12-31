@@ -16,6 +16,10 @@ use molly_verify::sha256_hex;
 use serde_json::{Value, json};
 use std::ops::ControlFlow;
 
+/// The blocker of a run whose model answer was cut off at its token limit (`done_reason:
+/// "length"`) after every retry with more room. The run ends `NOT_RUN`.
+pub const OUTPUT_TRUNCATED: &str = "model_output_truncated";
+
 /// The one thing to do now.
 #[derive(Debug, Clone, PartialEq)]
 pub enum Action {
@@ -177,6 +181,11 @@ fn after(
     // The provider refused the request before sending it: a named stop, never a model failure.
     if let Some(stop) = provider_stop(&receipt) {
         return ControlFlow::Break(past.stopped(&stop));
+    }
+    // The answer was cut off at its token limit and nothing was left to raise: its text is in
+    // the journal and is not read as code, whatever it holds.
+    if receipt["output_truncated"] == true {
+        return ControlFlow::Break(not_run(&[OUTPUT_TRUNCATED], past.diff));
     }
     // A verdict counts for the code and the base that it is about.
     let reply = if plan.inputs.task.bounded_edit.pinned().is_some() && !receipt["error"].is_string()

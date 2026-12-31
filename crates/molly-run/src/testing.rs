@@ -65,31 +65,39 @@ pub fn redactor() -> Redactor {
 
 /// A model on a loopback address that gives one answer, and the body it was sent.
 pub fn model(status: u16, answer: Value) -> (String, Receiver<Value>) {
+    script(status, vec![answer])
+}
+
+/// A model on a loopback address that gives these answers, one to each request in order, and
+/// the bodies it was sent.
+pub fn script(status: u16, answers: Vec<Value>) -> (String, Receiver<Value>) {
     let listener = std::net::TcpListener::bind("127.0.0.1:0").expect("bind");
     let url = format!("http://{}", listener.local_addr().expect("addr"));
     let (sender, receiver) = channel();
     std::thread::spawn(move || {
-        let (mut stream, _) = listener.accept().expect("accept");
-        let mut reader = BufReader::new(stream.try_clone().expect("clone"));
-        let mut length = 0;
-        loop {
-            let mut line = String::new();
-            if reader.read_line(&mut line).unwrap_or(0) == 0 || line == "\r\n" {
-                break;
+        for answer in answers {
+            let (mut stream, _) = listener.accept().expect("accept");
+            let mut reader = BufReader::new(stream.try_clone().expect("clone"));
+            let mut length = 0;
+            loop {
+                let mut line = String::new();
+                if reader.read_line(&mut line).unwrap_or(0) == 0 || line == "\r\n" {
+                    break;
+                }
+                if let Some(value) = line.to_ascii_lowercase().strip_prefix("content-length:") {
+                    length = value.trim().parse().unwrap_or(0);
+                }
             }
-            if let Some(value) = line.to_ascii_lowercase().strip_prefix("content-length:") {
-                length = value.trim().parse().unwrap_or(0);
-            }
+            let mut body = vec![0; length];
+            let _ = reader.read_exact(&mut body);
+            let _ = sender.send(serde_json::from_slice(&body).unwrap_or(Value::Null));
+            let answer = answer.to_string();
+            let _ = write!(
+                stream,
+                "HTTP/1.1 {status} X\r\nContent-Type: application/json\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{answer}",
+                answer.len()
+            );
         }
-        let mut body = vec![0; length];
-        let _ = reader.read_exact(&mut body);
-        let _ = sender.send(serde_json::from_slice(&body).unwrap_or(Value::Null));
-        let answer = answer.to_string();
-        let _ = write!(
-            stream,
-            "HTTP/1.1 {status} X\r\nContent-Type: application/json\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{answer}",
-            answer.len()
-        );
     });
     (url, receiver)
 }

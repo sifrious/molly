@@ -47,6 +47,11 @@ impl Reply {
         if result["error"].is_string() {
             return Reply::Unavailable;
         }
+        // An answer that stayed cut off at its token limit is never code, whatever its text
+        // holds. The run ends with its own blocker (`next::OUTPUT_TRUNCATED`).
+        if result["output_truncated"] == true {
+            return Reply::NoCode;
+        }
         let text = result["response"].as_str().unwrap_or("");
         // Only the runner sets this after validating the bounded reply against its frozen base.
         // This flag keeps attempt counts, activity events and accounting honest for raw JSON.

@@ -65,7 +65,7 @@
       "run_status": "failed (NOT_RUN) or needs_input (REVIEW_REQUIRED)",
       "merry_result": "blocked",
       "merry_gap": "molly_not_run:<first blocker> or molly_review_required",
-      "meaning": "The verifier could not decide (NOT_RUN: local_model_unavailable, warmup_failed, no_valid_patch, repair_no_progress, authorized_file_not_shown, reference_not_shown, reference_missing, evidence_blocker:...) or a person must review (REVIEW_REQUIRED). Blockers are in verdict.json in the evidence folder."
+      "meaning": "The verifier could not decide (NOT_RUN: local_model_unavailable, warmup_failed, model_output_truncated, no_valid_patch, repair_no_progress, authorized_file_not_shown, reference_not_shown, reference_missing, evidence_blocker:...) or a person must review (REVIEW_REQUIRED). Blockers are in verdict.json in the evidence folder."
     },
     {
       "code": 4,

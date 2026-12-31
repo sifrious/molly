@@ -8,6 +8,11 @@ use crate::testing;
 
 const MODEL: &str = "nemotron-3.5-super:120b-a12b-nvfp4";
 
+/// One request that sends no `num_predict`, as to a model nobody knows about.
+fn asked(url: &str, workflow: &Workflow, prompt: &str) -> Value {
+    ask(url, workflow, prompt, false, NumPredict::Unset, &mut |_| {})
+}
+
 /// The fields of an object in the order they are written in.
 fn fields(value: &Value) -> Vec<&str> {
     value
@@ -47,7 +52,7 @@ fn an_answer_is_kept_with_its_tokens_and_its_time() {
         200,
         json!({"response": "hi", "prompt_eval_count": 7, "eval_count": 3, "total_duration": 9, "context": [1]}),
     );
-    let reply = ask(&url, &testing::workflow("", ""), "the prompt", None);
+    let reply = asked(&url, &testing::workflow("", ""), "the prompt");
     assert_eq!(
         fields(&reply),
         [
@@ -81,14 +86,15 @@ fn an_answer_is_kept_with_its_tokens_and_its_time() {
     assert_eq!(sent["keep_alive"], -1);
     assert_eq!(
         sent["options"],
-        json!({"temperature": 0, "num_predict": molly_provider::ollama::configured_num_predict().expect("a cap")})
+        json!({"temperature": 0}),
+        "no limit is sent for a model nobody knows about"
     );
 }
 
 #[test]
 fn an_answer_without_counts_keeps_them_as_null() {
     let (url, _sent) = testing::model(200, json!({"response": "hi"}));
-    let reply = ask(&url, &testing::workflow("", ""), "p", None);
+    let reply = asked(&url, &testing::workflow("", ""), "p");
     assert_eq!(untimed(reply), unreported("hi"));
 }
 
@@ -111,7 +117,7 @@ fn evaluated_and_cached_prompt_tokens_are_kept_apart() {
             "done_reason": "stop",
         }),
     );
-    let reply = untimed(ask(&url, &testing::workflow("", ""), "p", None));
+    let reply = untimed(asked(&url, &testing::workflow("", ""), "p"));
     assert_eq!(reply["prompt_tokens_evaluated"], 12);
     assert_eq!(
         reply["prompt_tokens"], 12,
@@ -133,22 +139,207 @@ fn a_counter_that_is_not_a_whole_number_is_unknown() {
             200,
             json!({"response": "hi", "prompt_eval_count": odd, "eval_count": odd, "prompt_eval_cached_count": odd}),
         );
-        let reply = untimed(ask(&url, &testing::workflow("", ""), "p", None));
+        let reply = untimed(asked(&url, &testing::workflow("", ""), "p"));
         assert_eq!(reply, unreported("hi"), "{odd}");
     }
 }
 
-/// The response stops at the token limit. Ollama still says what it evaluated and generated.
+/// The response stops at the token limit of a request that had no limit to raise: the context
+/// window cut it. Ollama still says what it evaluated and generated, and the reply says that
+/// it was cut, with its text and its thinking.
 #[test]
 fn a_truncated_answer_keeps_its_counts_and_says_why_it_stopped() {
-    let (url, _sent) = testing::model(
+    let (url, sent) = testing::model(
         200,
-        json!({"response": "fn trunc", "prompt_eval_count": 40, "eval_count": 2, "done_reason": "length"}),
+        json!({"response": "fn trunc", "thinking": "First the signature.", "prompt_eval_count": 40, "eval_count": 2, "done_reason": "length"}),
     );
-    let reply = untimed(ask(&url, &testing::workflow("", ""), "p", None));
+    let mut cut = Vec::new();
+    let reply = untimed(ask(
+        &url,
+        &testing::workflow("", ""),
+        "p",
+        false,
+        NumPredict::Unlimited,
+        &mut |reply| cut.push(reply.clone()),
+    ));
     assert_eq!(reply["done_reason"], "length");
     assert_eq!(reply["prompt_tokens_evaluated"], 40);
     assert_eq!(reply["completion_tokens"], 2);
+    assert_eq!(reply["response"], "fn trunc");
+    assert_eq!(reply["thinking"], "First the signature.");
+    assert_eq!(reply["num_predict"], -1);
+    assert_eq!(reply["output_truncated"], true);
+    assert!(reply.get("cut_replies").is_none(), "nothing came before it");
+    assert!(cut.is_empty(), "the last reply is the caller's to record");
+    let sent: Vec<Value> = sent.iter().collect();
+    assert_eq!(sent.len(), 1, "no room was left, so nothing was sent again");
+    assert_eq!(sent[0]["options"]["num_predict"], -1);
+}
+
+/// A cut answer is asked again with twice the room. The reply is the complete answer, and it
+/// keeps the cut one with its thinking, its counters and the limit it was asked under.
+#[test]
+fn a_cut_answer_is_asked_again_with_more_room_and_kept() {
+    let (url, sent) = testing::script(
+        200,
+        vec![
+            json!({"response": "", "thinking": "Step one. Step", "eval_count": 4096, "done_reason": "length"}),
+            json!({"response": "done", "thinking": "Step one. Step two.", "eval_count": 5000, "done_reason": "stop"}),
+        ],
+    );
+    let mut cut = Vec::new();
+    let reply = ask(
+        &url,
+        &testing::workflow("", ""),
+        "p",
+        false,
+        NumPredict::Limit(4096),
+        &mut |reply| cut.push(reply.clone()),
+    );
+    assert_eq!(reply["response"], "done");
+    assert_eq!(reply["thinking"], "Step one. Step two.");
+    assert_eq!(reply["done_reason"], "stop");
+    assert_eq!(reply["num_predict"], 8192);
+    assert!(reply.get("output_truncated").is_none());
+    let kept = reply["cut_replies"].as_array().expect("cut replies");
+    assert_eq!(kept.len(), 1);
+    assert_eq!(kept[0]["response"], "");
+    assert_eq!(kept[0]["thinking"], "Step one. Step");
+    assert_eq!(kept[0]["done_reason"], "length");
+    assert_eq!(kept[0]["completion_tokens"], 4096);
+    assert_eq!(kept[0]["num_predict"], 4096);
+    assert!(kept[0]["request_ms"].is_u64());
+    assert_eq!(cut, *kept, "each cut reply is handed over when it arrives");
+    let limits: Vec<Value> = sent
+        .iter()
+        .map(|body| body["options"]["num_predict"].clone())
+        .collect();
+    assert_eq!(limits, [json!(4096), json!(8192)]);
+}
+
+/// The room doubles at most [`LENGTH_RETRIES`] times. A reply that is still cut then says so
+/// and keeps every answer before it.
+#[test]
+fn a_reply_that_stays_cut_after_every_retry_says_so_and_keeps_them_all() {
+    let cut_answer = |text: &str| json!({"response": text, "thinking": format!("thinking of {text}"), "done_reason": "length"});
+    let (url, sent) = testing::script(
+        200,
+        vec![cut_answer("a"), cut_answer("ab"), cut_answer("abc")],
+    );
+    let reply = ask(
+        &url,
+        &testing::workflow("", ""),
+        "p",
+        false,
+        NumPredict::Limit(1000),
+        &mut |_| {},
+    );
+    assert_eq!(reply["output_truncated"], true);
+    assert_eq!(reply["response"], "abc");
+    assert_eq!(reply["thinking"], "thinking of abc");
+    assert_eq!(reply["num_predict"], 4000);
+    let kept = reply["cut_replies"].as_array().expect("cut replies");
+    let texts: Vec<&str> = kept
+        .iter()
+        .map(|reply| reply["response"].as_str().expect("text"))
+        .collect();
+    assert_eq!(texts, ["a", "ab"]);
+    assert_eq!(kept[1]["thinking"], "thinking of ab");
+    assert_eq!(kept[1]["num_predict"], 2000);
+    assert_eq!(sent.iter().count(), 1 + LENGTH_RETRIES);
+}
+
+/// A request that sent no `num_predict` may have been cut by a limit of the Modelfile, so it is
+/// asked once more with `-1`. An error during a retry is the reply, and the cut answer stays.
+#[test]
+fn a_cut_answer_without_a_limit_is_asked_again_with_none_and_an_error_keeps_it() {
+    let (url, sent) = testing::script(
+        200,
+        vec![
+            json!({"response": "half", "done_reason": "length"}),
+            json!({"response": "whole", "done_reason": "stop"}),
+        ],
+    );
+    let reply = asked(&url, &testing::workflow("", ""), "p");
+    assert_eq!(reply["response"], "whole");
+    assert_eq!(reply["cut_replies"][0]["num_predict"], Value::Null);
+    let limits: Vec<Value> = sent
+        .iter()
+        .map(|body| body["options"]["num_predict"].clone())
+        .collect();
+    assert_eq!(limits, [Value::Null, json!(-1)]);
+
+    // The model is gone when the prompt is sent again.
+    let (url, _sent) = testing::model(200, json!({"response": "half", "done_reason": "length"}));
+    let reply = asked(&url, &testing::workflow("", ""), "p");
+    assert!(reply["error"].is_string(), "{reply}");
+    assert_eq!(reply["cut_replies"][0]["response"], "half");
+    assert!(reply.get("output_truncated").is_none());
+}
+
+/// The thinking of a model is kept beside its answer, and a reply without any has no such field.
+#[test]
+fn the_thinking_of_a_model_is_kept_beside_its_answer() {
+    let (url, _sent) = testing::model(
+        200,
+        json!({"response": "42", "thinking": "Six times seven.", "done_reason": "stop"}),
+    );
+    let reply = asked(&url, &testing::workflow("", ""), "p");
+    assert_eq!(reply["response"], "42");
+    assert_eq!(reply["thinking"], "Six times seven.");
+    for none in [json!(""), json!(null)] {
+        let (url, _sent) = testing::model(200, json!({"response": "42", "thinking": none}));
+        let reply = asked(&url, &testing::workflow("", ""), "p");
+        assert!(reply.get("thinking").is_none(), "{reply}");
+    }
+}
+
+/// Ollama's list says whether a model thinks. A list without capabilities leaves it to the
+/// names Molly knows, and nothing is known about any other model.
+#[test]
+fn a_reasoning_model_is_known_by_its_capabilities_or_its_name() {
+    let list = |capabilities: Value| {
+        let mut entry = json!({"name": "some-model:7b", "model": "some-model:7b"});
+        if !capabilities.is_null() {
+            entry["capabilities"] = capabilities;
+        }
+        json!({"models": [entry, {"name": MODEL, "model": MODEL}]})
+    };
+    let (url, _sent) = testing::model(200, list(json!(["completion", "thinking"])));
+    assert_eq!(reasoning(&url, "some-model:7b"), Some(true));
+    let (url, _sent) = testing::model(200, list(json!(["completion", "tools"])));
+    assert_eq!(reasoning(&url, "some-model:7b"), Some(false));
+    let (url, _sent) = testing::model(200, list(Value::Null));
+    assert_eq!(reasoning(&url, "some-model:7b"), None);
+    // The list names no capabilities for the shipped model, and its name is known.
+    let (url, _sent) = testing::model(200, list(Value::Null));
+    assert_eq!(reasoning(&url, MODEL), Some(true));
+    // A scripted model gives no list.
+    let (url, _sent) = testing::model(404, json!({}));
+    assert_eq!(reasoning(&url, "some-model:7b"), None);
+    assert_eq!(reasoning("http://127.0.0.1:1", MODEL), Some(true));
+}
+
+/// Without `MOLLY_OLLAMA_NUM_PREDICT`, a reasoning model has no limit, a model known not to
+/// think has a large one, and nothing is sent for a model nobody knows about.
+#[test]
+fn the_first_room_is_sized_from_the_model() {
+    use molly_provider::ollama::{Configured, default_num_predict};
+    let by_model = Configured::ByModel;
+    assert_eq!(
+        default_num_predict(by_model, Some(true)),
+        NumPredict::Unlimited
+    );
+    assert_eq!(
+        default_num_predict(by_model, Some(false)),
+        NumPredict::Limit(molly_provider::ollama::DEFAULT_NUM_PREDICT)
+    );
+    assert_eq!(default_num_predict(by_model, None), NumPredict::Unset);
+    // The variable of this process decides `first_room`, so only its own answer is compared.
+    assert_eq!(
+        first_room(Some(true)),
+        default_num_predict(molly_provider::ollama::configured_num_predict(), Some(true))
+    );
 }
 
 /// A reply cut off in the middle of its JSON is an error, and its counts are not made up.
@@ -180,7 +371,7 @@ fn a_reply_cut_off_in_its_json_is_an_error_without_counts() {
         let _ = stream.write_all(head.as_bytes());
         let _ = stream.write_all(cut.as_bytes());
     });
-    let reply = ask(&url, &testing::workflow("", ""), "p", None);
+    let reply = asked(&url, &testing::workflow("", ""), "p");
     assert_eq!(fields(&reply), ["error", "request_ms"]);
 }
 
@@ -240,7 +431,7 @@ fn an_error_is_redacted_before_anything_can_store_it() {
     let secret = format!("sk-{}", "a1".repeat(15));
     let named = testing::workflow(MODEL, &format!("modèle-{secret}"));
     let (url, _sent) = testing::model(404, json!({"error": "no such model"}));
-    let reply = ask(&url, &named, "p", None);
+    let reply = asked(&url, &named, "p");
     assert_eq!(fields(&reply), ["error", "request_ms"]);
     let error = reply["error"].as_str().expect("error");
     assert!(!error.contains(&secret), "{error}");
@@ -273,8 +464,8 @@ fn an_error_has_no_value_of_a_variable_with_a_secret_name() {
     let broken = format!("{}/?key={secret}", testing::model(500, json!({})).0);
     for entry in [
         warm(&missing(), &named),
-        ask(&missing(), &named, "p", None),
-        ask(&broken, &testing::workflow("", ""), "p", None),
+        asked(&missing(), &named, "p"),
+        asked(&broken, &testing::workflow("", ""), "p"),
     ] {
         let error = entry["error"].as_str().expect("error");
         assert!(!error.contains(&secret), "{error}");
@@ -325,17 +516,12 @@ fn a_model_that_is_not_there_is_an_error_and_not_a_panic() {
     let workflow = testing::workflow("", "");
     let entry = warm(url, &workflow);
     assert_eq!(fields(&entry), ["phase", "request_ms", "error", "request"]);
-    assert!(ask(url, &workflow, "p", None)["error"].is_string());
+    assert!(asked(url, &workflow, "p")["error"].is_string());
 }
 
 #[test]
 fn nothing_is_sent_to_another_machine() {
-    let reply = ask(
-        "http://10.0.0.5:11434",
-        &testing::workflow("", ""),
-        "p",
-        None,
-    );
+    let reply = asked("http://10.0.0.5:11434", &testing::workflow("", ""), "p");
     let error = reply["error"].as_str().expect("error");
     assert!(error.contains("local_only"), "{error}");
 }
@@ -390,17 +576,17 @@ fn a_refused_endpoint_is_not_repeated() {
 
 #[test]
 fn keep_alive_is_sent_only_when_the_workflow_sets_it() {
-    let plain = generate_body("m", "p", None, false, None, None);
+    let plain = generate_body("m", "p", None, false, false, NumPredict::Unset);
     assert!(plain.get("keep_alive").is_none());
     assert_eq!(plain["options"], json!({"temperature": 0}));
 
-    let pinned = generate_body("m", "p", Some(-1), false, None, None);
+    let pinned = generate_body("m", "p", Some(-1), false, false, NumPredict::Unset);
     assert_eq!(pinned["keep_alive"], json!(-1));
 }
 
 #[test]
-fn an_ordinary_request_sends_the_output_cap_and_stricter_limits_keep_their_own() {
-    let capped = generate_body("m", "p", None, false, None, Some(4096));
+fn a_request_sends_its_room_and_a_warm_up_or_a_pinned_edit_keeps_its_own() {
+    let capped = generate_body("m", "p", None, false, false, NumPredict::Limit(4096));
     assert_eq!(
         capped["options"],
         json!({"temperature": 0, "num_predict": 4096})
@@ -408,17 +594,27 @@ fn an_ordinary_request_sends_the_output_cap_and_stricter_limits_keep_their_own()
     assert!(capped.get("format").is_none(), "no JSON schema is forced");
     assert!(capped.get("think").is_none());
 
-    let warm = generate_body("m", "", None, true, None, Some(4096));
+    let unlimited = generate_body("m", "p", None, false, false, NumPredict::Unlimited);
+    assert_eq!(
+        unlimited["options"],
+        json!({"temperature": 0, "num_predict": -1}),
+        "a reasoning model is told that it has no limit"
+    );
+    assert!(unlimited.get("think").is_none(), "its thinking stays on");
+
+    let warm = generate_body("m", "", None, true, false, NumPredict::Limit(4096));
     assert_eq!(warm["options"]["num_predict"], json!(1));
 
-    let bounded = generate_body("m", "p", None, false, Some(512), Some(4096));
+    let bounded = generate_body("m", "p", None, false, true, NumPredict::Limit(512));
     assert_eq!(bounded["options"]["num_predict"], json!(512));
-    let larger = generate_body("m", "p", None, false, Some(1024), Some(256));
+    assert_eq!(bounded["think"], json!(false));
+    let retried = generate_body("m", "p", None, false, true, NumPredict::Limit(2048));
     assert_eq!(
-        larger["options"]["num_predict"],
-        json!(1024),
-        "the pinned mode validated its own limit"
+        retried["options"]["num_predict"],
+        json!(2048),
+        "a pinned edit that was cut gets more room than its own range allows"
     );
+    assert_eq!(retried["format"], bounded["format"]);
 }
 
 #[test]
@@ -437,7 +633,7 @@ fn a_404_names_the_missing_model_and_the_pull_command() {
 
 #[test]
 fn a_warmup_request_asks_for_one_token_and_keeps_the_model_loaded() {
-    let warm = generate_body("m", "", Some(-1), true, None, None);
+    let warm = generate_body("m", "", Some(-1), true, false, NumPredict::Unset);
     assert_eq!(warm["prompt"], json!(""));
     assert_eq!(warm["options"]["num_predict"], json!(1));
     assert_eq!(warm["keep_alive"], json!(-1));
@@ -568,23 +764,33 @@ fn a_test_can_set_the_ollama_version() {
 fn bounded_transport_requests_the_cap_and_no_thinking_without_changing_legacy() {
     let (url, sent) = testing::model(200, json!({"response": "{}"}));
     let workflow = testing::workflow("", "");
-    let reply = ask(&url, &workflow, "p", Some(512));
+    let pinned = |url: &str, limit: u32| {
+        ask(
+            url,
+            &workflow,
+            "p",
+            true,
+            NumPredict::Limit(limit),
+            &mut |_| {},
+        )
+    };
+    let reply = pinned(&url, 512);
     assert_eq!(reply["response"], "{}");
     let bounded = sent.recv().expect("bounded request");
     let (url, sent) = testing::model(200, json!({"response": "{}"}));
-    let reply = ask(&url, &workflow, "p", None);
+    let reply = asked(&url, &workflow, "p");
     assert_eq!(reply["response"], "{}");
     let legacy = sent.recv().expect("legacy request");
     assert_eq!(
         legacy,
-        json!({"model":workflow.model(), "prompt":"p", "stream":false, "keep_alive":-1, "options":{"temperature":0, "num_predict": molly_provider::ollama::configured_num_predict().expect("a cap")}})
+        json!({"model":workflow.model(), "prompt":"p", "stream":false, "keep_alive":-1, "options":{"temperature":0}})
     );
     assert_eq!(
         bounded,
         json!({"model":workflow.model(), "prompt":"p", "stream":false, "keep_alive":-1, "think":false, "format":bounded_generation_request(512)["format"], "options":{"temperature":0, "num_predict":512}})
     );
     let (url, sent) = testing::model(200, json!({"response": "{}"}));
-    let _ = ask(&url, &workflow, "p", Some(1024));
+    let _ = pinned(&url, 1024);
     let overridden = sent.recv().expect("bounded override");
     assert_eq!(overridden["options"]["num_predict"], 1024);
     let format = &overridden["format"];

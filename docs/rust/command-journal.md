@@ -40,7 +40,7 @@ There are three commands:
 
 | `command` | `inputs` | `result` |
 | --- | --- | --- |
-| `model_request` | The attempt, the stage and the sha256 of the exact prompt | The reply, Ollama's token, cache and duration counters, the reason it stopped and how long it took, or the error. A counter that Ollama did not report is `null`. |
+| `model_request` | The attempt, the stage and the sha256 of the exact prompt | The reply, the `thinking` of the model when Ollama returned any, Ollama's token, cache and duration counters, the reason it stopped and how long it took, or the error. A counter that Ollama did not report is `null`. [An answer that was cut off](#an-answer-that-was-cut-off) adds `num_predict`, `cut_replies` and `output_truncated`. |
 | `verify` | The attempt and the sha256 of the exact diff | The diff and the independent verdict |
 | `conclude` | None | The verdict, the number of attempts, requests and tokens, and the time. `attempts` is the highest attempt number among the requests, the lost ones too. `accounting` says whether the token totals count every request, see [accounting](durable-local.md#idempotency-and-accounting). |
 
@@ -85,6 +85,23 @@ Two processes can send different prompts for one attempt. The order of the entri
 Only the process that holds the lease can append. Each append checks the holder and the epoch under `lease.lock`, so a process that was paused and lost the run cannot write a line.
 
 `result_sha256` looks like a second copy of something the chain already covers. It is not. The chain covers a line through the line after it, and nothing follows the conclusion of a finished run. This digest is what catches an edit there.
+
+## An answer that was cut off
+
+Ollama says `done_reason: "length"` when an answer reached its token limit (`options.num_predict`) or the end of the context window. The run does not read such an answer as code. It sends the same prompt again with more room, inside the same `model_request` command, and journals one `result` for all of the requests ([limit the output of Ollama](../providers.md#limit-the-output-of-ollama)).
+
+| Field of the `result` | Holds |
+| --- | --- |
+| `thinking` | The reasoning that Ollama returned beside `response`. Left out when there was none. |
+| `num_predict` | The `options.num_predict` of the request that gave this reply: a limit, `-1` for no limit, `null` when none was sent. Only in a reply that was cut off or that followed one. |
+| `cut_replies` | Every earlier answer to this prompt that was cut off, oldest first. Each is a whole reply: `response`, `thinking`, the counters, `done_reason`, `request_ms` and its own `num_predict`. Left out when the first answer was complete. |
+| `output_truncated` | `true` when this reply is cut off too and no request with more room was left: two retries were sent, or the request already had no limit. |
+
+`response`, the counters and `request_ms` of the `result` are those of the last request. Accounting reads them, so the tokens and the time of the cut answers are in `cut_replies` only and in no total.
+
+A `result` with `output_truncated` ends the run `NOT_RUN` with the blocker `model_output_truncated`. No repair is asked, and the text is never applied. A routed request is not sent again. Its `result` keeps `done_reason: "length"`, and the run reads its text as it reads any reply.
+
+`thinking` is model text like `response`: the journal holds it as it was, and what Molly makes from the journal shows no secrets. `prompts.jsonl` keeps the redacted `thinking` of every reply, and gets a line for each cut answer when it arrives, with `done_reason` and `num_predict`.
 
 ## Reply formats
 

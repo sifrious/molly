@@ -3,6 +3,7 @@
 use std::path::Path;
 use std::time::Instant;
 
+use molly_provider::ollama::NumPredict;
 use molly_redaction::Redactor;
 use molly_verify::sha256_hex;
 use serde_json::{Value, json};
@@ -317,6 +318,8 @@ fn run_with(
     }
     let mut applied: Option<Candidate> = None;
     let mut model_checked = false;
+    // Whether the stage model is a reasoning model, asked once when the first request needs it.
+    let mut reasoning: Option<Option<bool>> = None;
     while view::conclusion(journal.entries()).is_none() {
         lease.check()?;
         task_lease.check()?;
@@ -399,7 +402,7 @@ fn run_with(
                     .bounded_edit
                     .pinned()
                     .filter(|_| !routed)
-                    .map(crate::BoundedEdit::output_tokens);
+                    .map(|bounds| u32::from(bounds.output_tokens()));
                 let mut request = if routed {
                     model::request(&prompt)
                 } else {
@@ -422,11 +425,25 @@ fn run_with(
                 let mut reply = if routed {
                     steps::ask(&plan, wiring, journal.entries(), &command, &prompt)?
                 } else {
+                    // A pinned bounded edit starts from its own limit. Any other request
+                    // starts from what the variable or the model gives. The model's entry in
+                    // Ollama's list is read once in a process.
+                    let room = match bounded_tokens {
+                        Some(cap) => NumPredict::Limit(cap),
+                        None => model::first_room(*reasoning.get_or_insert_with(|| {
+                            model::reasoning(&options.ollama_url, plan.inputs.workflow.model())
+                        })),
+                    };
+                    // A cut answer is written down before the prompt is sent again, so a
+                    // process that dies during the retry still leaves it.
+                    let mut cut = |reply: &Value| record_model_reply(&found.dir, &command, reply);
                     model::ask(
                         &options.ollama_url,
                         &plan.inputs.workflow,
                         &prompt,
-                        bounded_tokens,
+                        bounded_tokens.is_some(),
+                        room,
+                        &mut cut,
                     )
                 };
                 if plan.inputs.task.bounded_edit.pinned().is_some() && !reply["error"].is_string() {
@@ -890,16 +907,31 @@ fn record_model_reply(dir: &Path, command: &Command, reply: &serde_json::Value) 
     let error = reply["error"]
         .as_str()
         .map(|s| String::from_utf8_lossy(&redactor.text(s.as_bytes())).into_owned());
-    if response.as_deref().unwrap_or("").is_empty() && error.as_deref().unwrap_or("").is_empty() {
+    // The thinking of the model is redacted as its response is.
+    let thinking = reply["thinking"]
+        .as_str()
+        .map(|s| String::from_utf8_lossy(&redactor.text(s.as_bytes())).into_owned());
+    if response.as_deref().unwrap_or("").is_empty()
+        && error.as_deref().unwrap_or("").is_empty()
+        && thinking.is_none()
+    {
         return;
     }
-    let line = json!({
+    let mut line = json!({
         "attempt": attempt,
         "stage": stage,
         "prompt_sha256": prompt_sha256,
         "response": response,
         "error": error,
     });
+    // A reply without thinking, and one that was not cut, keeps the line it always had.
+    if let Some(thinking) = thinking {
+        line["thinking"] = json!(thinking);
+    }
+    if reply["done_reason"] == "length" {
+        line["done_reason"] = json!("length");
+        line["num_predict"] = reply["num_predict"].clone();
+    }
     if let Ok(mut file) = std::fs::OpenOptions::new()
         .create(true)
         .append(true)
