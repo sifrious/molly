@@ -1,0 +1,15 @@
+<?php
+// Fetch the blueprint through the repository and assert on the returned object.
+it('fetches the blueprint through the repository and validates a field', function () {
+    $blueprint = \Statamic\Facades\Blueprint::find('default');
+
+    expect($blueprint)->not->toBeNull();
+
+    $field = $blueprint->field('title');
+
+    expect($field)->not->toBeNull();
+
+    $result = $blueprint->validate(['title' => 'sample']);
+
+    expect($result->isValid())->toBeTrue();
+});
