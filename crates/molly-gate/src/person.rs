@@ -227,6 +227,24 @@ impl Person {
         })
     }
 
+    /// An authorized auto-lock actor created only from a validated `auto_lock` entry in
+    /// `~/.molly/gate/settings.json`. Only `molly-gate lock-test --auto` calls this; no other
+    /// decision kind may use `auto_lock` confirmation.
+    pub(crate) fn from_auto_lock(config: &crate::log::AutoLockConfig) -> Person {
+        Person {
+            name: config.approved_by.clone(),
+            user: login_name(),
+            tty: "auto-lock".to_owned(),
+            ancestry: vec![format!(
+                "auto-lock approved by {} at {}",
+                config.approved_by, config.approved_at
+            )],
+            confirmation: "auto_lock",
+            // Unit tests write only to scratch logs, as the unit-test person does.
+            witness: !cfg!(test),
+        }
+    }
+
     /// A person for the crate's own unit tests and for `testing::TestGate`. Not compiled into a
     /// library built without tests or the `testing` feature.
     #[cfg(any(test, feature = "testing"))]
