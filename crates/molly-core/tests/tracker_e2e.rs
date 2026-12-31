@@ -11,8 +11,8 @@ use std::sync::atomic::Ordering;
 
 use serde_json::Value;
 use support::{
-    fake_linear, fake_linear_holding_first_comment, fake_linear_holding_first_request,
-    fake_linear_with, fake_ollama, kill_9, wait_until, Reply, Run, Team, FIXED, WRONG,
+    FIXED, Reply, Run, Team, WRONG, fake_linear, fake_linear_holding_first_comment,
+    fake_linear_holding_first_request, fake_linear_with, fake_ollama, kill_9, wait_until,
 };
 
 const TOKEN: &str = "lin_api_TESTTOKEN0123456789abcdef";
@@ -82,10 +82,11 @@ fn the_tracker_is_off_by_default_and_posts_nothing() {
     let (code, summary) = run.once();
     assert_eq!(code, 0, "{summary}");
     assert_eq!(linear.calls.load(Ordering::SeqCst), 0);
-    assert!(!run
-        .events()
-        .iter()
-        .any(|event| event.starts_with("tracker.")));
+    assert!(
+        !run.events()
+            .iter()
+            .any(|event| event.starts_with("tracker."))
+    );
 }
 
 #[test]
@@ -147,12 +148,14 @@ fn it_posts_start_each_verdict_and_the_conclusion_once_with_evidence_and_digests
     assert!(bodies[2].contains("add_returns_the_sum"));
 
     // The token went out as the Authorization header and nowhere else.
-    assert!(linear
-        .auth
-        .lock()
-        .expect("lock")
-        .iter()
-        .all(|value| value.eq_ignore_ascii_case(TOKEN)));
+    assert!(
+        linear
+            .auth
+            .lock()
+            .expect("lock")
+            .iter()
+            .all(|value| value.eq_ignore_ascii_case(TOKEN))
+    );
     assert!(
         !all_state_text(&run).contains(TOKEN),
         "the token leaked into state or evidence"
@@ -355,10 +358,11 @@ fn a_status_change_lost_before_its_record_is_not_sent_twice() {
     let run = Run::new("tracker-lost-move", &model.url).with_tracker(&linear.url, TOKEN);
     let (code, summary) = run.once();
     assert_eq!(code, 0, "{summary}");
-    assert!(run
-        .journal()
-        .iter()
-        .any(|entry| entry["phase"] == "tracker_failed" && entry["step"] == "issue_update"));
+    assert!(
+        run.journal()
+            .iter()
+            .any(|entry| entry["phase"] == "tracker_failed" && entry["step"] == "issue_update")
+    );
     // The next post finds the issue in progress and records it without a second update.
     assert_eq!(moves(&linear), ["state-in-progress", "state-in-review"]);
     assert_eq!(
