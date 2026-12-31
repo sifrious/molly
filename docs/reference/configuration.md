@@ -97,6 +97,13 @@ An override that names a model but no provider uses `MOLLY_PROVIDER`. `ResolveMo
 
 A cloud provider, such as `anthropic`, uses its own key and URL from Prism's configuration. Molly never switches to a cloud provider on its own. Ollama still has to be a local model on a loopback URL, and every provider must be allowed by `MOLLY_PROVIDERS` when that list is set. The Rust runner and Amp are unchanged.
 
+```dotenv
+# Only needed when a cloud provider is explicitly selected.
+# ANTHROPIC_API_KEY=
+# GEMINI_API_KEY=
+# OPENAI_API_KEY=
+```
+
 ## Allowed providers
 
 `MOLLY_PROVIDERS` lists the providers Molly may contact, separated by commas:
