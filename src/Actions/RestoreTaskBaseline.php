@@ -71,6 +71,9 @@ class RestoreTaskBaseline
                 throw new RuntimeException('BASELINE_INVALID: Molly cannot restore '.$relative.' ('.$exception->getMessage().') No files were changed.', 0, $exception);
             }
         }
+        // File::replace writes a temporary file beside the target, so a read-only file or directory
+        // would otherwise end the retry with a raw PHP warning and can leave that temporary file behind.
+        $workspace->assertWritable(array_keys($payload['files']));
 
         foreach ($payload['files'] as $relative => $contents) {
             // This check is not atomic with the write below. A directory can still become a link
