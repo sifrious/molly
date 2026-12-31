@@ -1,6 +1,8 @@
 <?php
 
+use Composer\InstalledVersions;
 use Laravel\Ai\Classification;
+use Laravel\Ai\Classification\Boolean;
 use Laravel\Ai\Prompts\ClassificationPrompt;
 use Laravel\Ai\Responses\Data\BooleanAnswer;
 use Sifrious\Molly\Classification\ClassificationDecision;
@@ -49,29 +51,66 @@ it('uses deterministic fallback when Jev is globally disabled', function () {
         ->toBeInstanceOf(FallbackClassificationAdapter::class);
 });
 
-it('uses Laravel AI decide when Jev is enabled but never upgrades a failed run', function () {
-    $detect = new DetectLaravelAiClassification;
-    expect($detect->supportsDecide())->toBeTrue();
+it('uses Laravel AI decide when Jev is enabled but never upgrades a failed run', function (float $probability, string $action) {
+    expect((new DetectLaravelAiClassification)->supportsDecide())->toBeTrue();
 
-    config(['molly.jev.enabled' => true, 'ai.providers.typesafe.key' => 'test-key']);
+    $model = 'test-jev-model';
+    $timeout = 17;
+    $threshold = 0.85;
+    $question = 'Does this evidence support another bounded retry?';
+    $evidence = ['run_id' => 'run-1', 'verification' => ['status' => 'failed', 'junit' => 'pest.xml']];
 
-    Classification::fake(fn (ClassificationPrompt $prompt) => [
-        'decision' => new BooleanAnswer($prompt->contains('failed') ? 0.95 : 0.05),
+    config([
+        'molly.jev.enabled' => true,
+        'molly.jev.model' => $model,
+        'molly.jev.timeout' => $timeout,
+        'molly.jev.confidence_threshold' => $threshold,
+        'ai.providers.typesafe.key' => 'test-key',
     ]);
 
-    $decision = app(ClassifyRunEvidence::class)->handle([
-        'run_id' => 'run-1',
-        'verification' => ['status' => 'failed', 'junit' => 'pest.xml'],
-    ]);
+    Classification::fake(fn () => ['decision' => new BooleanAnswer($probability)]);
+
+    $decision = app(ClassifyRunEvidence::class)->handle($evidence);
 
     expect(app(ResolveClassificationAdapter::class)->handle())->toBeInstanceOf(LaravelAiClassificationAdapter::class)
-        ->and($decision->adapter)->toBe('laravel-ai.decide')
-        ->and($decision->action)->toBe('retry')
-        ->and($decision->deterministicFollowUp)->toBe('keep_failed');
+        ->and($decision->toArray())->toMatchArray([
+            'adapter' => 'laravel-ai.decide',
+            'provider' => 'typesafe',
+            'model' => $model,
+            'laravel_ai_version' => InstalledVersions::getPrettyVersion('laravel/ai'),
+            'question' => $question,
+            'action' => $action,
+            'result' => $action,
+            'threshold' => $threshold,
+            'confidence' => null,
+            'probability' => null,
+            'deterministic_follow_up' => 'keep_failed',
+            'fallback_reason' => null,
+            'provenance_status' => null,
+        ]);
 
-    Classification::assertClassified(fn (ClassificationPrompt $prompt): bool => $prompt->asks('decision') && $prompt->contains('failed')
-    );
-});
+    Classification::assertClassified(function (ClassificationPrompt $prompt) use ($evidence, $question, $model, $timeout): bool {
+        $decisionQuestion = $prompt->questions['decision'] ?? null;
+
+        return $decisionQuestion instanceof Boolean
+            && $decisionQuestion->toArray() === [
+                'type' => 'boolean',
+                'instructions' => $question,
+                'criteria' => [
+                    'true' => 'A bounded retry can plausibly address the supplied semantic failure evidence.',
+                    'false' => 'The evidence does not justify another bounded retry and should be inspected instead.',
+                ],
+            ]
+            && is_string($prompt->state)
+            && json_decode($prompt->state, true, flags: JSON_THROW_ON_ERROR) === $evidence
+            && $prompt->provider->name() === 'typesafe'
+            && $prompt->model === $model
+            && $prompt->timeout === $timeout;
+    });
+})->with([
+    'at configured threshold' => [0.85, 'retry'],
+    'below configured threshold' => [0.84, 'inspect'],
+]);
 
 it('classifies evidence without a run to write to', function () {
     expect((new ReflectionMethod(ClassifyRunEvidence::class, 'handle'))->getNumberOfParameters())->toBe(1);
