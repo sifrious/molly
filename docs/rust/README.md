@@ -8,6 +8,7 @@ For maintainers. These pages describe the standalone Rust loop and the rebuild t
 - [How the verifier contains the commands of a task](verifier-isolation.md)
 - [What a run checks before the model is asked](preflight.md): the seven checks, their codes, linked Composer packages and the `NOT_RUN` that a failed check leaves
 - [Local durable execution](durable-local.md)
+- [Molly ticket runs as durable workflows](durable-ticket-workflows.md)
 - [Clever probes in Rust](clever-probes.md), the `molly-core clever scan` command and its PHP parity checks
 - [Ask parity](ask-parity.md): the three cited Laravel investigations through `molly-core ask` and `molly_engineering_check`, the PHP graph reader, the capability matrix and the negative controls
 - [The run journal](command-journal.md), the authoritative record of a `molly-core run`

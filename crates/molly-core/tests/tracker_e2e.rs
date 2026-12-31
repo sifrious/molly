@@ -587,6 +587,16 @@ fn posted_payloads_are_scrubbed_with_the_linear_codename_map() {
     }
 }
 
+/// Give a run an isolated HOME while keeping the real Rust toolchain reachable.
+fn set_isolated_home(env: &mut Vec<(String, String)>, home: &std::path::Path) {
+    let real = std::env::var("HOME").expect("HOME");
+    env.push(("HOME".to_owned(), home.to_string_lossy().into_owned()));
+    for (name, directory) in [("CARGO_HOME", ".cargo"), ("RUSTUP_HOME", ".rustup")] {
+        let value = std::env::var(name).unwrap_or_else(|_| format!("{real}/{directory}"));
+        env.push((name.to_owned(), value));
+    }
+}
+
 fn isolated_home(label: &str) -> PathBuf {
     let nanos = std::time::SystemTime::now()
         .duration_since(std::time::UNIX_EPOCH)
@@ -595,20 +605,6 @@ fn isolated_home(label: &str) -> PathBuf {
         std::env::temp_dir().join(format!("molly-home-{label}-{}-{nanos}", std::process::id()));
     std::fs::create_dir_all(home.join(".config/molly")).expect("home");
     home
-}
-
-/// The real RUSTUP_HOME and CARGO_HOME, so the sandbox profile can reach the Rust toolchain
-/// when HOME is overridden to an isolated directory that has neither.
-fn toolchain_homes() -> Vec<(String, String)> {
-    let home = std::env::var_os("HOME").unwrap_or_default();
-    let home = std::path::Path::new(&home);
-    let real = |var: &str, suffix: &str| {
-        std::env::var(var).unwrap_or_else(|_| home.join(suffix).to_string_lossy().into_owned())
-    };
-    vec![
-        ("RUSTUP_HOME".to_owned(), real("RUSTUP_HOME", ".rustup")),
-        ("CARGO_HOME".to_owned(), real("CARGO_HOME", ".cargo")),
-    ]
 }
 
 #[cfg(unix)]
@@ -627,8 +623,7 @@ fn a_default_scrub_map_that_is_not_a_readable_file_exits_2() {
         }
         let mut run =
             Run::new("tracker-bad-default-map", &model.url).with_tracker(&linear.url, TOKEN);
-        run.env
-            .push(("HOME".to_owned(), home.to_string_lossy().into_owned()));
+        set_isolated_home(&mut run.env, &home);
         let output = run
             .command()
             .env_remove("MOLLY_SCRUB_MAP")
@@ -651,9 +646,7 @@ fn a_missing_default_scrub_map_warns_once_and_still_runs() {
     let linear = fake_linear(false);
     let home = isolated_home("missing-map");
     let mut run = Run::new("tracker-missing-map", &model.url).with_tracker(&linear.url, TOKEN);
-    run.env
-        .push(("HOME".to_owned(), home.to_string_lossy().into_owned()));
-    run.env.extend(toolchain_homes());
+    set_isolated_home(&mut run.env, &home);
     let output = run
         .command()
         .env_remove("MOLLY_SCRUB_MAP")
@@ -674,10 +667,7 @@ fn a_finished_replay_with_nothing_pending_skips_the_lease() {
     let linear = fake_linear(false);
     let home = isolated_home("replay-nolease");
     let mut first = Run::new("tracker-replay-nolease", &model.url).with_tracker(&linear.url, TOKEN);
-    first
-        .env
-        .push(("HOME".to_owned(), home.to_string_lossy().into_owned()));
-    first.env.extend(toolchain_homes());
+    set_isolated_home(&mut first.env, &home);
     let (code, summary) = first.once();
     assert_eq!(code, 0, "{summary}");
     let posted = linear.calls.load(Ordering::SeqCst);
@@ -697,10 +687,7 @@ fn a_finished_replay_with_nothing_pending_skips_the_lease() {
 
     let mut replay = Run::new("tracker-replay-nolease", &model.url);
     replay.root = first.root.clone();
-    replay
-        .env
-        .push(("HOME".to_owned(), home.to_string_lossy().into_owned()));
-    replay.env.extend(toolchain_homes());
+    set_isolated_home(&mut replay.env, &home);
     let replay = replay.with_tracker(&linear.url, TOKEN);
     let (code, summary) = replay.once();
     let _ = std::fs::set_permissions(&state, mode);
