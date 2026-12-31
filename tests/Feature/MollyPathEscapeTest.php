@@ -71,6 +71,16 @@ it('refuses a linked graphs directory before writing the manifest', function ():
         ->and(filesUnder($this->outside))->toBe([]);
 });
 
+it('does not list graph units from a manifest that links outside the workspace', function (): void {
+    File::ensureDirectoryExists($this->project.'/.molly/graphs');
+    File::put($this->outside.'/manifest.json', json_encode(['schema_version' => 1, 'units' => [['id' => 'planted:outside', 'status' => 'ready']]]));
+    symlink($this->outside.'/manifest.json', $this->project.'/.molly/graphs/manifest.json');
+
+    expect(Artisan::call('molly:graphs-retry', ['unit' => 'unknown:unit', 'path' => $this->project, '--json' => true]))->toBe(1)
+        ->and(Artisan::output())->toContain('WORKSPACE_PATH_ESCAPE: '.$this->project.'/.molly/graphs/manifest.json is a symbolic link to '.$this->outside.'/manifest.json')
+        ->not->toContain('planted:outside');
+});
+
 it('refuses to append lifecycle events through a linked .molly directory', function (): void {
     symlink($this->outside, $this->project.'/.molly');
 
