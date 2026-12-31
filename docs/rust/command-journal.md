@@ -20,7 +20,7 @@ Every entry has `seq` (its line number, from 0), `epoch` (1 for the first proces
 | `phase` | Written when | Holds |
 | --- | --- | --- |
 | `lease_acquired`, `lease_recovered` | A process took the run. `lease_recovered` means that the process before it was killed. | `holder`, `program_sha256`, `ttl_ms`, and for a recovery `previous_holder` and `expired_at_ms` |
-| `started` | The inputs are frozen. | `task_sha256`, `workflow_sha256`, and for a `molly-core run` the `knowledge` it found: `{"store": "found", "origin", "workspace_id", "retrieval": "all_graphs"}`, or `{"store": "absent", "searched", "retrieval": "lexical"}` when no knowledge store exists. `origin` and `searched` name inputs (`--knowledge`, `MOLLY_KNOWLEDGE_STORE`, `workspace`, `MOLLY_HOME`), never a path. A resumed run keeps the retrieval this entry records. |
+| `started` | The inputs are frozen. | `task_sha256`, `workflow_sha256`, and for a `molly-core run` the `knowledge` it found: `{"store": "found", "origin", "workspace_id", "retrieval": "all_graphs"}`, or `{"store": "absent", "searched", "retrieval": "lexical"}` when no knowledge store exists. `origin` and `searched` name inputs (`--knowledge`, `MOLLY_KNOWLEDGE_STORE`, `workspace`, `MOLLY_HOME`), never a path. A resumed run keeps the retrieval this entry records. `reply_format` is `molly.edits.v1` when the run asks for exact edits (see [Reply formats](#reply-formats)), and is left out otherwise. |
 | `base_frozen` | The repository was copied and committed. | `base`, and `left_out` when the copy left out a `.env` file or a link in `vendor/`: their paths relative to the repository, sorted. No content is recorded. |
 | `evidence_pack_frozen` | The run froze its evidence pack from every graph of the workspace, before the first model request. A resumed or replayed run loads this pack and never compiles another. | `file`, `schema`, `pack_sha256`, `canonical_bytes_sha256`, `policy_sha256`, `base`, `source_revision`, `workspace_id`, `task_id`, `manifest_digests` (one digest for each graph, registered graphs included), and the counts of `items`, `omissions` and `blockers` |
 | `loop_bound` | A run with `--loop` checked its frozen copy against [the loop's records](loop.md#start-a-run-from-the-loop). | `change`, `loop_sha256`, `statement_sha256`, `inventory_sha256` |
@@ -40,7 +40,7 @@ There are three commands:
 
 | `command` | `inputs` | `result` |
 | --- | --- | --- |
-| `model_request` | The attempt, the stage and the sha256 of the exact prompt | The reply, Ollama's token, cache and duration counters, the reason it stopped and how long it took, or the error. A counter that Ollama did not report is `null`. |
+| `model_request` | The attempt, the stage and the sha256 of the exact prompt | The reply, the `thinking` of the model when Ollama returned any, Ollama's token, cache and duration counters, the reason it stopped and how long it took, or the error. A counter that Ollama did not report is `null`. [An answer that was cut off](#an-answer-that-was-cut-off) adds `num_predict`, `cut_replies` and `output_truncated`. |
 | `verify` | The attempt and the sha256 of the exact diff | The diff and the independent verdict |
 | `conclude` | None | The verdict, the number of attempts, requests and tokens, and the time. `attempts` is the highest attempt number among the requests, the lost ones too. `accounting` says whether the token totals count every request, see [accounting](durable-local.md#idempotency-and-accounting). |
 
@@ -85,6 +85,59 @@ Two processes can send different prompts for one attempt. The order of the entri
 Only the process that holds the lease can append. Each append checks the holder and the epoch under `lease.lock`, so a process that was paused and lost the run cannot write a line.
 
 `result_sha256` looks like a second copy of something the chain already covers. It is not. The chain covers a line through the line after it, and nothing follows the conclusion of a finished run. This digest is what catches an edit there.
+
+## An answer that was cut off
+
+Ollama says `done_reason: "length"` when an answer reached its token limit (`options.num_predict`) or the end of the context window. The run does not read such an answer as code. It sends the same prompt again with more room, inside the same `model_request` command, and journals one `result` for all of the requests ([limit the output of Ollama](../providers.md#limit-the-output-of-ollama)).
+
+| Field of the `result` | Holds |
+| --- | --- |
+| `thinking` | The reasoning that Ollama returned beside `response`. Left out when there was none. |
+| `num_predict` | The `options.num_predict` of the request that gave this reply: a limit, `-1` for no limit, `null` when none was sent. Only in a reply that was cut off or that followed one. |
+| `cut_replies` | Every earlier answer to this prompt that was cut off, oldest first. Each is a whole reply: `response`, `thinking`, the counters, `done_reason`, `request_ms` and its own `num_predict`. Left out when the first answer was complete. |
+| `output_truncated` | `true` when this reply is cut off too and no request with more room was left: two retries were sent, or the request already had no limit. |
+
+`response`, the counters and `request_ms` of the `result` are those of the last request. Accounting reads them, so the tokens and the time of the cut answers are in `cut_replies` only and in no total.
+
+A `result` with `output_truncated` ends the run `NOT_RUN` with the blocker `model_output_truncated`. No repair is asked, and the text is never applied. A routed request is not sent again. Its `result` keeps `done_reason: "length"`, and the run reads its text as it reads any reply.
+
+`thinking` is model text like `response`: the journal holds it as it was, and what Molly makes from the journal shows no secrets. `prompts.jsonl` keeps the redacted `thinking` of every reply, and gets a line for each cut answer when it arrives, with `done_reason` and `num_predict`.
+
+## Reply formats
+
+The task decides what a model reply holds. The `bounded_edit` key of the task sets it:
+
+| `bounded_edit` | The reply |
+| --- | --- |
+| Left out, `null` or `true` | Exact edits, for a task with one authorized file or more, on the stage model and on a routed provider. |
+| `false` | Whole files, as before exact edits were the default: the complete new contents of the one authorized file in a code block, or the files envelope `{"summary", "files": [{"path", "content"}]}` for a task with more files. |
+| An object with `source_sha256`, `first_line` and `last_line` | The pinned single-file edit: one `molly.tier_zero.v1` edit of at most 24 lines against the pinned excerpt, on the two supported local models. |
+
+Exact edits are one JSON object in a single `json` code block:
+
+```json
+{
+  "edits": [{"path": "src/lib.rs", "find": "a - b", "replace": "a + b"}],
+  "new_files": [{"path": "src/new.rs", "content": "pub fn new() {}\n"}]
+}
+```
+
+`new_files` and an optional `summary` may be left out. The run applies the edits to the files of the base in the order of the reply, then checks the result as it checks any candidate: the size limit, the scope of the task, the protected files and the stage profile. It writes nothing and records a `FAIL` with `candidate_refused` when one of these holds:
+
+| Blocker | Cause |
+| --- | --- |
+| `reply_not_edits` | The code block is not this JSON object, or has another key, such as the `files` of the envelope. |
+| `reply_names_no_edit` | `edits` and `new_files` are both empty. |
+| `edit_anchor_missing` | `find` is not in the file, character for character. |
+| `edit_anchor_ambiguous` | `find` is in the file more than once. |
+| `edit_anchor_empty`, `edit_no_change` | `find` is empty, or equals `replace`. |
+| `edit_target_missing` | The edit names a file that the base does not have. Its contents belong in `new_files`. |
+| `edit_target_not_text` | The file is not UTF-8 text. |
+| `full_file_replacement` | `new_files` names a file that exists and is not empty, or a `find` covers the whole of a file of more than 8 lines. |
+
+The next attempt gets these blockers in its prompt. An edit to a path outside the authorized files reads nothing, and the scope check refuses it by name, for example `protected_path: tests/arith.rs`.
+
+A run keeps the reply format that it started with. A journal whose `started` entry has no `reply_format` was written by a run that asked for whole files or a pinned edit, including every run from before exact edits were the default. A process that resumes such a run composes the same whole-file prompts, so each recorded reply still answers its recorded prompt and no request is sent again because of the new default.
 
 ## Run directories from earlier versions
 

@@ -196,7 +196,7 @@
           ]
         },
         "output_schema": {
-          "description": "The reply schema the stage parses. molly.patch.v1 is today's single-file code block; molly.multi_patch.v1 is R3's multi-file reply; tarpit.review.v1 is TarpitReviewer::schema(); none for deterministic stages.",
+          "description": "The reply schema the stage names. A patch or repair stage names molly.patch.v1 or molly.multi_patch.v1, and a run reads the reply the same way for both: the bounded_edit key of the task decides what the reply holds. Left out, null or true asks for exact find/replace edits with whole contents only for new files (molly.edits.v1). false asks for whole files: one code block for a task with one authorized file, the files envelope for a task with more. An object asks for the pinned single-file edit (molly.tier_zero.v1). tarpit.review.v1 is TarpitReviewer::schema(); none for deterministic stages.",
           "type": "string",
           "enum": ["molly.patch.v1", "molly.multi_patch.v1", "tarpit.review.v1", "none"]
         }

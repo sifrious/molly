@@ -308,7 +308,7 @@ impl WriterContext {
                 max_output_tokens: red.max_output_tokens,
                 writer_context: Some(self.clone()),
             };
-            if let Some(prior) = &task.bounded_edit {
+            if let Some(prior) = task.bounded_edit.pinned() {
                 if prior.source_sha256 != bounds.source_sha256
                     || prior.first_line != bounds.first_line
                     || prior.last_line != bounds.last_line
@@ -317,10 +317,10 @@ impl WriterContext {
                     return Err(invalid());
                 }
             }
-            task.bounded_edit = Some(bounds);
+            task.bounded_edit = crate::EditMode::Pinned(Box::new(bounds));
         } else {
             task.bounded_edit
-                .as_mut()
+                .pinned_mut()
                 .ok_or_else(invalid)?
                 .writer_context = Some(self.clone());
         }

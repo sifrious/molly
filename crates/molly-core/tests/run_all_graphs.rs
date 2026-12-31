@@ -27,11 +27,11 @@ use support::{FakeOllama, Reply, fake_ollama, kill_9, wait_until};
 const TASK_ID: &str = "mme-9525-totals";
 
 /// The `pack_sha256` that the fixture freezes with the lexical workflow and `--knowledge`. The
-/// fixture pins its Git dates, its graph timestamps and its budget, so this digest is the same on
-/// every machine and on every replay. A change to the compiler's selection, the evidence format
-/// or the prompt framing that the budget reserves changes it on purpose.
+/// fixture pins its Git author, committer and dates, its graph timestamps and its budget, so this
+/// digest is the same on every machine and on every replay. A change to the compiler's selection,
+/// the evidence format or the prompt framing that the budget reserves changes it on purpose.
 const FIXTURE_PACK_SHA256: &str =
-    "69f52b754d9489b517d492a546d1299b144cc282d2500843af6ba289bfa9c362";
+    "6ad5cfd3945031b3e6a3b57f9ccd99774c8556d9a93f0aff04b7a7dd370b9418";
 const NO_CODE: &str = "no fenced code block";
 
 const CARGO_TOML: &str = "[package]\nname = \"totals\"\nversion = \"0.1.0\"\nedition = \"2024\"\n";
@@ -67,18 +67,20 @@ impl Drop for Fixture {
     }
 }
 
+/// Git for the fixture repository. `GIT_AUTHOR_NAME`, `GIT_AUTHOR_EMAIL`, `GIT_COMMITTER_NAME` and
+/// `GIT_COMMITTER_EMAIL` in the environment win over `user.name` and `user.email`, so the author
+/// and the committer are set here. With an inherited identity the commit gets another id, and
+/// the pack that names it gets another digest.
 fn git(dir: &Path, args: &[&str]) -> String {
     let output = Command::new("git")
         .current_dir(dir)
-        .args([
-            "-c",
-            "user.name=Fixture",
-            "-c",
-            "user.email=fixture@example.com",
-        ])
         .args(["-c", "commit.gpgsign=false", "-c", "core.autocrlf=false"])
         .args(args)
+        .env("GIT_AUTHOR_NAME", "Fixture")
+        .env("GIT_AUTHOR_EMAIL", "fixture@example.com")
         .env("GIT_AUTHOR_DATE", "2026-12-25T00:00:00Z")
+        .env("GIT_COMMITTER_NAME", "Fixture")
+        .env("GIT_COMMITTER_EMAIL", "fixture@example.com")
         .env("GIT_COMMITTER_DATE", "2026-12-25T00:00:00Z")
         .env("GIT_CONFIG_NOSYSTEM", "1")
         .env("GIT_CONFIG_GLOBAL", "/dev/null")

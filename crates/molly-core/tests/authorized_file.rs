@@ -5,7 +5,10 @@ mod support;
 use molly_verify::git;
 use serde_json::{Value, json};
 use support::files::with_own_files;
-use support::{FIXED, FakeOllama, Reply, Run, fake_ollama, kill_9, wait_until};
+use support::{
+    FIXED, FIXED_CODE, FakeOllama, Reply, Run, fake_ollama, fixed_in, kill_9, new_file_reply,
+    wait_until,
+};
 
 /// A run of its own copy of the fixture. `change` gets the directory of the repository and the
 /// task.
@@ -70,8 +73,8 @@ fn a_file_that_the_model_cannot_see_ends_the_run_before_it_is_asked() {
 #[test]
 fn a_run_creates_a_file_and_its_directory() {
     let reply = |sum: &str| -> &'static str {
-        let code = format!("```rust\npub fn area(side: i64) -> i64 {{\n    {sum}\n}}\n```\n");
-        Box::leak(code.into_boxed_str())
+        let code = format!("pub fn area(side: i64) -> i64 {{\n    {sum}\n}}\n");
+        new_file_reply("src/shapes/square.rs", &code)
     };
     let model = fake_ollama(vec![
         Reply::Answer(reply("side + side")),
@@ -172,7 +175,7 @@ fn a_file_that_the_copy_leaves_out_is_refused_in_any_letters() {
 /// refused: on a Mac `src/Target/` and `src/target/` are one folder.
 #[test]
 fn a_file_in_a_directory_named_target_with_a_capital_letter_is_refused_when_written() {
-    let model = fake_ollama(vec![Reply::Answer(FIXED)]);
+    let model = fake_ollama(vec![Reply::Answer(fixed_in("src/Target/aim.rs"))]);
     let run = run_with("capital", &model, |repo, task| {
         move_the_code(repo, "Target/aim.rs");
         task["authorized_files"] = json!(["src/Target/aim.rs"]);
@@ -189,7 +192,8 @@ fn a_file_in_a_directory_named_target_with_a_capital_letter_is_refused_when_writ
 /// The base is frozen, so a file that somebody adds to the given repository changes nothing.
 #[test]
 fn a_run_goes_on_when_the_new_file_is_there_in_the_meantime() {
-    let model = fake_ollama(vec![Reply::Hang, Reply::Answer(FIXED)]);
+    let created = new_file_reply("src/aim.rs", FIXED_CODE);
+    let model = fake_ollama(vec![Reply::Hang, Reply::Answer(created)]);
     let run = run_with("meantime", &model, |repo, task| {
         use_the_code(repo, "aim.rs");
         task["authorized_files"] = json!(["src/aim.rs"]);
@@ -220,7 +224,7 @@ fn a_run_changes_a_file_whatever_its_name_is() {
         ("quote", "a\"b.rs"),
     ] {
         let file = format!("src/{name}");
-        let model = fake_ollama(vec![Reply::Answer(FIXED)]);
+        let model = fake_ollama(vec![Reply::Answer(fixed_in(&file))]);
         let run = run_with(run_id, &model, |repo, task| {
             let lib = repo.join("src/lib.rs");
             std::fs::rename(&lib, repo.join(&file)).expect("rename");

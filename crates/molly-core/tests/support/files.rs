@@ -22,6 +22,25 @@ pub fn with_own_files(mut run: Run) -> Run {
     run
 }
 
+/// What [`asking_for_whole_files`] adds to the end of the fixture's task file.
+const WHOLE_FILES: &str = ",\n  \"bounded_edit\": false\n}\n";
+
+/// The text of a task file with `"bounded_edit": false` as its last key, and nothing else
+/// changed.
+pub fn opted_out(task: &str) -> String {
+    let kept = task.trim_end().strip_suffix('}').expect("a JSON object");
+    format!("{}{WHOLE_FILES}", kept.trim_end())
+}
+
+/// A run of its own copy of the fixture whose task says `"bounded_edit": false`, so the model is
+/// asked for whole files, as every task was before exact edits were the default.
+pub fn asking_for_whole_files(run: Run) -> Run {
+    let run = with_own_files(run);
+    let task = std::fs::read_to_string(&run.task).expect("task.json");
+    std::fs::write(&run.task, opted_out(&task)).expect("task.json");
+    run
+}
+
 /// Somebody edits a file that the prompt shows, and the frozen copy of the base is gone. So
 /// the next process freezes the base again and sends another prompt.
 pub fn change_the_base(run: &Run) {

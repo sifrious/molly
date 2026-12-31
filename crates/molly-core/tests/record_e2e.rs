@@ -10,8 +10,8 @@ use std::path::{Path, PathBuf};
 use molly_verify::sha256_hex;
 use serde_json::{Value, json};
 use support::{
-    FIXED, Reply, Run, WRONG, fake_linear, fake_linear_holding_the_conclusion, fake_ollama, kill_9,
-    reworded, wait_until,
+    FIXED, FIXED_WHOLE, Reply, Run, WRONG, WRONG_WHOLE, edit_to, fake_linear,
+    fake_linear_holding_the_conclusion, fake_ollama, kill_9, reworded, wait_until,
 };
 
 const TOKEN: &str = "lin_api_TESTTOKEN0123456789abcdef";
@@ -300,7 +300,11 @@ fn assert_same_bundle(evidence: &Path, fixture: &str) {
 
 #[test]
 fn the_evidence_bundle_keeps_its_file_names_and_shapes() {
-    let model = fake_ollama(vec![Reply::Answer(WRONG), Reply::Answer(FIXED)]);
+    // Exact edits that leave the file as the whole-file replies of the old run left it.
+    let model = fake_ollama(vec![
+        Reply::Answer(edit_to(WRONG_WHOLE)),
+        Reply::Answer(edit_to(FIXED_WHOLE)),
+    ]);
     let run = Run::new("record-bundle", &model.url);
     let (code, summary) = run.once();
     assert_eq!(code, 0, "{summary}");
@@ -309,7 +313,8 @@ fn the_evidence_bundle_keeps_its_file_names_and_shapes() {
 
 #[test]
 fn the_evidence_bundle_of_a_recovered_run_keeps_its_file_names_and_shapes() {
-    let model = fake_ollama(vec![Reply::Hang, Reply::Answer(FIXED)]);
+    // An exact edit that leaves the file as the whole-file reply of the old run left it.
+    let model = fake_ollama(vec![Reply::Hang, Reply::Answer(edit_to(FIXED_WHOLE))]);
     let linear = fake_linear(false);
     let run = Run::new("record-recovered", &model.url).with_tracker(&linear.url, TOKEN);
     let mut child = run.spawn();

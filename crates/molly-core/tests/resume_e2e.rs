@@ -14,9 +14,12 @@ use std::process::Command;
 
 use molly_verify::{ALLOW_UNISOLATED, git, sha256_hex};
 use serde_json::Value;
-use support::files::{change_the_base, copy, with_own_files};
-use support::{FIXED, FakeOllama, Reply, Run, WRONG, fake_ollama, kill_9, wait_until};
+use support::files::{asking_for_whole_files, change_the_base, copy, opted_out, with_own_files};
+use support::{
+    FIXED, FIXED_WHOLE, FakeOllama, Reply, Run, WRONG, WRONG_WHOLE, fake_ollama, kill_9, wait_until,
+};
 
+/// A third whole file that fails, for the recorded run that uses all its attempts.
 const WORSE: &str = "```rust\n/// Returns the sum of `a` and `b`.\npub fn add(a: i64, b: i64) -> i64 {\n    a / b\n}\n\n/// Returns `a` minus `b`.\npub fn sub(a: i64, b: i64) -> i64 {\n    a - b\n}\n```\n";
 const TALK: &str = "I fixed it, trust me.";
 
@@ -262,17 +265,25 @@ fn killed_after(lines: &[&str], whole: &Run, model: &FakeOllama) -> Run {
     run
 }
 
+/// The recorded runs asked for whole files and got them, before exact edits were the default.
+/// So the task of each run here says `"bounded_edit": false`, and the run has to write what was
+/// recorded, with two differences that follow from that key: the digest and the copy of the
+/// task file. Both are checked against the task file with the key.
 #[test]
 fn a_run_writes_what_was_recorded() {
+    let recorded_task = std::fs::read_to_string(support::fixtures().join("task.json"));
+    let recorded_task = recorded_task.expect("task.json");
+    let task = opted_out(&recorded_task);
     for (name, script) in [
-        ("repaired", vec![WRONG, FIXED]),
+        ("repaired", vec![WRONG_WHOLE, FIXED_WHOLE]),
         ("no-code", vec![TALK]),
-        ("no-progress", vec![WRONG]),
-        ("out-of-attempts", vec![WRONG, TALK, WORSE]),
+        ("no-progress", vec![WRONG_WHOLE]),
+        ("out-of-attempts", vec![WRONG_WHOLE, TALK, WORSE]),
     ] {
         let replies = script.into_iter().map(Reply::Answer).collect();
-        let run = unsandboxed(new_run(name, &fake_ollama(replies)));
+        let run = unsandboxed(asking_for_whole_files(new_run(name, &fake_ollama(replies))));
         run.once();
+        assert_eq!(std::fs::read_to_string(&run.task).expect("task"), task);
         let recorded = support::fixtures().join("../recorded").join(name);
         let text = std::fs::read_to_string(recorded.join("journal.jsonl")).expect("recorded");
         let expected: Vec<Value> = text
@@ -282,12 +293,31 @@ fn a_run_writes_what_was_recorded() {
         let actual = run.journal();
         assert_eq!(actual.len(), expected.len(), "{name}, entries");
         for (mut actual, mut expected) in actual.into_iter().zip(expected) {
+            if actual["phase"] == "started" {
+                // The digest is the one of the task file with the key, and no format is named.
+                assert_eq!(actual["task_sha256"], sha256_hex(task.as_bytes()), "{name}");
+                assert_eq!(actual.get("reply_format"), None, "{name}");
+                actual["task_sha256"] = expected["task_sha256"].clone();
+            }
             as_schema_1(&mut actual);
             steady(&mut actual);
             steady(&mut expected);
             assert_eq!(actual.to_string(), expected.to_string(), "{name}");
         }
-        assert_same_evidence(name, &bundle(&run), &recorded.join("evidence"));
+        // The bundle holds the task file as the run got it. With the recorded one in its place
+        // and the list of digests made again, the bundle is the recorded one.
+        let evidence = bundle(&run);
+        self::evidence(&evidence);
+        let copied = std::fs::read_to_string(evidence.join("task.json")).expect("task.json");
+        assert_eq!(copied, task, "{name}, task.json");
+        std::fs::write(evidence.join("task.json"), &recorded_task).expect("task.json");
+        let manifest: String = files(&evidence)
+            .iter()
+            .filter(|(file, _)| *file != "bundle.sha256")
+            .map(|(file, bytes)| format!("{}  {file}\n", sha256_hex(bytes)))
+            .collect();
+        std::fs::write(evidence.join("bundle.sha256"), manifest).expect("bundle.sha256");
+        assert_same_evidence(name, &evidence, &recorded.join("evidence"));
     }
 }
 

@@ -165,7 +165,9 @@ pub(crate) fn apply(
         .ok_or_else(|| RunError::Task("the task names no authorized file".to_owned()))?;
     let profile = writing_profile(workflow, journal.entries());
     journal.append(effect::intent(&effect))?;
-    let (named, files) = match checked_edits(task, &profile, workflow.max_file_bytes(), code) {
+    let base = |path: &str| workspace.at_base(path).ok().flatten();
+    let checked = checked_edits(task, &profile, workflow.max_file_bytes(), code, &base);
+    let (named, files) = match checked {
         Ok(edits) => {
             let files = edits.iter().map(file_record).collect();
             (Ok(edits), files)

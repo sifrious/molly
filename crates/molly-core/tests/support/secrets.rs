@@ -26,10 +26,16 @@ pub fn assert_no_piece(text: &str, secret: &str) {
     }
 }
 
-/// A reply with the function `add` that returns `sum`, and both secrets in its comments.
+/// A reply with the function `add` that returns `sum`, and both secrets in its comments, as
+/// the exact edit that a task asks for by default.
 pub fn reply(sum: &str) -> &'static str {
     let (token, password) = (token(), password());
-    format!("```rust\n/// Returns the sum of `a` and `b`. {password}\n// {token}\npub fn add(a: i64, b: i64) -> i64 {{\n    {sum}\n}}\n\n/// Returns `a` minus `b`.\npub fn sub(a: i64, b: i64) -> i64 {{\n    a - b\n}}\n```\n").leak()
+    let edits = serde_json::json!({"edits": [{
+        "path": "src/lib.rs",
+        "find": "/// Returns the sum of `a` and `b`.\npub fn add(a: i64, b: i64) -> i64 {\n    a - b",
+        "replace": format!("/// Returns the sum of `a` and `b`. {password}\n// {token}\npub fn add(a: i64, b: i64) -> i64 {{\n    {sum}"),
+    }]});
+    format!("```json\n{edits}\n```\n").leak()
 }
 
 /// Both secrets are in `text`.

@@ -8,8 +8,10 @@ use std::process::{Child, Command, Stdio};
 
 use serde_json::{Value, json};
 
-const WRONG: &str = "/// Returns the sum of `a` and `b`.\npub fn add(a: i64, b: i64) -> i64 {\n    a * b\n}\n\n/// Returns `a` minus `b`.\npub fn sub(a: i64, b: i64) -> i64 {\n    a - b\n}\n";
-const FIXED: &str = "/// Returns the sum of `a` and `b`.\npub fn add(a: i64, b: i64) -> i64 {\n    a + b\n}\n\n/// Returns `a` minus `b`.\npub fn sub(a: i64, b: i64) -> i64 {\n    a - b\n}\n";
+/// An exact edit that applies and is wrong: `add` multiplies.
+const WRONG: &str = "{\"edits\": [{\"path\": \"src/lib.rs\", \"find\": \"pub fn add(a: i64, b: i64) -> i64 {\\n    a - b\", \"replace\": \"pub fn add(a: i64, b: i64) -> i64 {\\n    a * b\"}]}\n";
+/// The fix as the exact edit that a task asks for by default: `add` adds.
+const FIXED: &str = "{\"edits\": [{\"path\": \"src/lib.rs\", \"find\": \"pub fn add(a: i64, b: i64) -> i64 {\\n    a - b\", \"replace\": \"pub fn add(a: i64, b: i64) -> i64 {\\n    a + b\"}]}\n";
 
 /// A warm-up request is an empty prompt that asks for one token.
 fn is_warmup(body: &[u8]) -> bool {
@@ -56,7 +58,7 @@ fn fake_ollama(replies: Vec<String>) -> String {
                 );
                 continue;
             }
-            let text = format!("```rust\n{}```\n", replies[index.min(replies.len() - 1)]);
+            let text = format!("```json\n{}```\n", replies[index.min(replies.len() - 1)]);
             index += 1;
             let payload = json!({"response": text, "prompt_eval_count": 100, "eval_count": 10, "total_duration": 1_000_000, "done": true}).to_string();
             let _ = write!(

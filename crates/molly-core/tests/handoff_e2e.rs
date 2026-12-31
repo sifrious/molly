@@ -200,13 +200,15 @@ fn wrong(n: usize) -> String {
     )
 }
 
+/// The exact edits that a task asks for by default: `src/lib.rs` becomes `greeting`, and
+/// `src/bye.rs`, which holds nothing at the base, gets `farewell` as a new file.
 fn files(greeting: &str, farewell: &str) -> String {
     format!(
         "```json\n{}\n```\n",
-        json!({"summary": "s", "files": [
-            {"path": "src/lib.rs", "content": greeting},
-            {"path": "src/bye.rs", "content": farewell},
-        ]})
+        json!({"summary": "s",
+            "edits": [{"path": "src/lib.rs", "find": LIB, "replace": greeting}],
+            "new_files": [{"path": "src/bye.rs", "content": farewell}],
+        })
     )
 }
 

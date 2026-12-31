@@ -19,7 +19,8 @@ use std::time::{Duration, Instant};
 
 use serde_json::{Value, json};
 
-const FIXED: &str = "```rust\n/// Returns the sum of `a` and `b`.\npub fn add(a: i64, b: i64) -> i64 {\n    a + b\n}\n\n/// Returns `a` minus `b`.\npub fn sub(a: i64, b: i64) -> i64 {\n    a - b\n}\n```\n";
+/// The fix as the exact edit that a task asks for by default: `add` adds.
+const FIXED: &str = "```json\n{\"edits\": [{\"path\": \"src/lib.rs\", \"find\": \"pub fn add(a: i64, b: i64) -> i64 {\\n    a - b\", \"replace\": \"pub fn add(a: i64, b: i64) -> i64 {\\n    a + b\"}]}\n```\n";
 
 #[derive(Clone)]
 enum Reply {

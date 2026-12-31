@@ -85,6 +85,39 @@ Molly reads `.env` in its home only when `MOLLY_HOME`, `HOME` or `USERPROFILE` g
 
 Molly does not check the permissions of the file.
 
+## Limit the output of Ollama
+
+`options.num_predict` is the most tokens one Ollama answer may have. The thinking of a reasoning model counts against it before the answer does, so `molly-core run` sizes the limit of a patch or repair request from the stage model:
+
+| The stage model | `num_predict` of the first request |
+| --- | --- |
+| A reasoning model: its entry in Ollama's `GET /api/tags` list names the `thinking` capability | `-1`, no limit |
+| A model whose entry names its capabilities, without `thinking` | 16384 |
+| A model whose entry names no capabilities, or an endpoint that gives no list | None is sent, so the default of Ollama or of the Modelfile applies. `nemotron-3.5-super:120b-a12b-nvfp4` and `inkling-2-mini:26b-a5b-nvfp4` are known reasoning models and get `-1`. |
+
+Set `MOLLY_OLLAMA_NUM_PREDICT` in the environment of `molly-core` to choose the limit yourself:
+
+```shell
+MOLLY_OLLAMA_NUM_PREDICT=8192 molly-core run --task task.json --workflow workflow.yaml --evidence evidence
+```
+
+- A whole number above zero is the limit of the first request, for every model.
+- `off` or `-1` sends no `num_predict`.
+- Any other value counts as not set, and the model decides as in the table.
+- Molly reads this variable from the environment only. A line in the env file above does not set it.
+- A routed request and a Tarpit review send no `num_predict` without the variable. With it they send the smaller of the variable and the stage's own output limit (`token_cap.completion_tokens`).
+- A warm-up still asks for 1 token. A pinned `bounded_edit` object starts from its own limit: `max_output_tokens`, 128 through 1024, or 4096 when the task sets none.
+
+### An answer that is cut off
+
+Ollama reports `done_reason: "length"` for an answer that reached the limit. `molly-core run` does not use such an answer. It sends the same prompt again with twice the limit, at most two times. A request that sent no `num_predict` is sent once more with `-1`. A request with `-1` is not sent again, because the context window cut the answer and the next one would end the same way.
+
+The reply in the journal keeps every cut answer in `cut_replies`, with its `response`, its `thinking`, its counters and the `num_predict` it was asked under. `prompts.jsonl` in the run directory gets each cut answer when it arrives, redacted like every line of that file.
+
+A reply that is still cut after the last request has `output_truncated: true`. The run ends `NOT_RUN` with the blocker `model_output_truncated`, exit code 3, and applies none of the text, also when the code block in it is complete. Raise `num_ctx` in the Modelfile, shorten the task, or set a larger `MOLLY_OLLAMA_NUM_PREDICT`.
+
+A routed request that its provider cut off keeps `done_reason: "length"` in its reply. Molly does not send it again, because its limit is the workflow's `token_cap`.
+
 ## What a run refuses
 
 Before the first request or warm-up, `molly-core run` works out who it would ask: the reviewer of each Tarpit stage, the model of a patch stage without a route, and the provider the route would choose. When the list leaves one out, the run exits 1, prints nothing on stdout, and names the stage, the provider, and the model:

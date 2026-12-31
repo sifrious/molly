@@ -47,7 +47,8 @@ pub struct Manifest {
     pub summary: String,
     pub task: String,
     pub workflow: String,
-    /// The reference contents of the authorized file, which the scripted model sends back.
+    /// The file with the reference contents of the authorized file. The scripted model sends
+    /// the exact edit that makes them ([`Fixture::reply`]).
     pub reply: String,
     pub expected: Expected,
 }
@@ -79,15 +80,25 @@ impl Fixture {
         self.dir.join(&self.manifest.workflow)
     }
 
-    /// The reply of the scripted model: the reference file in one code block.
+    /// The reply of the scripted model: the exact edit that turns the authorized file of the
+    /// base into the reference file ([`exact_edit_reply`]), which is the reply a task asks for
+    /// by default.
     ///
     /// # Errors
     ///
-    /// Returns [`RunError::Io`] when the reference file cannot be read.
+    /// Returns [`RunError::Io`] when the task, the authorized file or the reference file cannot
+    /// be read, and [`RunError::Task`] when the task file is not JSON.
     pub fn reply(&self) -> Result<String, RunError> {
-        let code = std::fs::read_to_string(self.dir.join(&self.manifest.reply))
+        let reference = std::fs::read_to_string(self.dir.join(&self.manifest.reply))
             .map_err(io("read the reply"))?;
-        Ok(format!("```rust\n{code}```\n"))
+        let bytes = std::fs::read(self.task()).map_err(io("read the task"))?;
+        let task: Value = serde_json::from_slice(&bytes)
+            .map_err(|error| RunError::Task(format!("{}: {error}", self.task().display())))?;
+        let path = task["authorized_files"][0].as_str().unwrap_or_default();
+        let repo = self.dir.join(task["repo"].as_str().unwrap_or_default());
+        let base =
+            std::fs::read_to_string(repo.join(path)).map_err(io("read the authorized file"))?;
+        Ok(exact_edit_reply(path, &base, &reference))
     }
 
     /// The digest of what a run starts from: the task file and every file of the repository by
@@ -103,6 +114,41 @@ impl Fixture {
             text.push_str(&format!("{path} {digest}\n"));
         }
         Ok(sha256_hex(text.as_bytes()))
+    }
+}
+
+/// A reply of exact edits (`molly.edits.v1`) with one edit that turns `base`, the text of `path`
+/// at the base of a run, into `new`. `find` holds the lines from the first one that differs
+/// through the last, and as many lines around them as it takes to occur exactly once in `base`.
+/// A scripted model sends this, so the same texts always give the same reply.
+///
+/// When `base` and `new` are the same text, `find` equals `replace`, and a run refuses the
+/// reply with `edit_no_change`.
+#[must_use]
+pub fn exact_edit_reply(path: &str, base: &str, new: &str) -> String {
+    let old: Vec<&str> = base.split_inclusive('\n').collect();
+    let now: Vec<&str> = new.split_inclusive('\n').collect();
+    let shorter = old.len().min(now.len());
+    let mut head = old.iter().zip(&now).take_while(|(a, b)| a == b).count();
+    let mut tail = old
+        .iter()
+        .rev()
+        .zip(now.iter().rev())
+        .take(shorter - head)
+        .take_while(|(a, b)| a == b)
+        .count();
+    loop {
+        let find = old[head..old.len() - tail].concat();
+        if crate::pack::tier_zero::occurrences(base, &find) == 1 || head + tail == 0 {
+            let replace = now[head..now.len() - tail].concat();
+            let edits = json!({"edits": [{"path": path, "find": find, "replace": replace}]});
+            return format!("```json\n{edits}\n```\n");
+        }
+        if head > 0 {
+            head -= 1;
+        } else {
+            tail -= 1;
+        }
     }
 }
 

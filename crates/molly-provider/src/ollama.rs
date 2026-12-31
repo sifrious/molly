@@ -68,9 +68,120 @@ fn host_as_written(url: &str) -> Option<&str> {
     Some(hostport.split(':').next().unwrap_or(hostport))
 }
 
+/// The variable that caps the tokens of one Ollama answer (`options.num_predict`): a whole
+/// number above zero. `off` or `-1` asks for no limit. Without it Molly sizes the limit from the
+/// model ([`default_num_predict`]).
+pub const NUM_PREDICT_VARIABLE: &str = "MOLLY_OLLAMA_NUM_PREDICT";
+
+/// The first `options.num_predict` of a request to a model that Ollama lists without the
+/// `thinking` capability, when [`NUM_PREDICT_VARIABLE`] is not set. A reasoning model gets no
+/// limit, because its thinking counts against `num_predict` before its answer does.
+pub const DEFAULT_NUM_PREDICT: u32 = 16_384;
+
+/// What [`NUM_PREDICT_VARIABLE`] asks for.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Configured {
+    /// Not set, or not a value the variable takes: the model decides ([`default_num_predict`]).
+    ByModel,
+    /// `off` or `-1`: no limit.
+    Off,
+    /// A whole number above zero: this limit, whatever the model is.
+    Limit(u32),
+}
+
+/// What `value` asks for, as [`NUM_PREDICT_VARIABLE`] holds it.
+#[must_use]
+pub fn num_predict_from(value: Option<&str>) -> Configured {
+    match value.map(str::trim) {
+        Some(off) if off.eq_ignore_ascii_case("off") || off == "-1" => Configured::Off,
+        Some(number) => match number.parse::<u32>() {
+            Ok(limit) if limit > 0 => Configured::Limit(limit),
+            _ => Configured::ByModel,
+        },
+        None => Configured::ByModel,
+    }
+}
+
+/// What this process asks for: [`num_predict_from`] the value of [`NUM_PREDICT_VARIABLE`].
+#[must_use]
+pub fn configured_num_predict() -> Configured {
+    num_predict_from(std::env::var(NUM_PREDICT_VARIABLE).ok().as_deref())
+}
+
+/// The `options.num_predict` of one request.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum NumPredict {
+    /// Send none, so the default of Ollama or of the Modelfile applies.
+    Unset,
+    /// Send `-1`: no limit.
+    Unlimited,
+    /// Send this limit.
+    Limit(u32),
+}
+
+impl NumPredict {
+    /// The value as the request and the journal hold it: `null`, `-1` or the limit.
+    #[must_use]
+    pub fn to_json(self) -> Value {
+        match self {
+            NumPredict::Unset => Value::Null,
+            NumPredict::Unlimited => json!(-1),
+            NumPredict::Limit(limit) => json!(limit),
+        }
+    }
+
+    /// The room of the request that follows an answer this one cut off (`done_reason:
+    /// "length"`): twice the limit, or `-1` after a request that sent none. `None` when the
+    /// request already had no limit, so the context window cut the answer and another request
+    /// would be cut the same way.
+    #[must_use]
+    pub fn more(self) -> Option<NumPredict> {
+        match self {
+            NumPredict::Unset => Some(NumPredict::Unlimited),
+            NumPredict::Unlimited => None,
+            NumPredict::Limit(limit) => limit.checked_mul(2).map(NumPredict::Limit),
+        }
+    }
+}
+
+/// Whether the entry of a model in Ollama's `/api/tags` list says the model is a reasoning
+/// model: its `capabilities` name `thinking`. `None` when the entry has no `capabilities`, as
+/// in an Ollama that does not report them.
+#[must_use]
+pub fn thinks(entry: &Value) -> Option<bool> {
+    let capabilities = entry["capabilities"].as_array()?;
+    Some(
+        capabilities
+            .iter()
+            .any(|capability| capability.as_str() == Some("thinking")),
+    )
+}
+
+/// The `num_predict` of the first request to a model. A configured limit wins. Otherwise a
+/// reasoning model (`thinking: Some(true)`) gets no limit, a model known not to think gets
+/// [`DEFAULT_NUM_PREDICT`], and a model nobody knows about gets none sent, as before
+/// [`NUM_PREDICT_VARIABLE`] existed.
+#[must_use]
+pub fn default_num_predict(configured: Configured, thinking: Option<bool>) -> NumPredict {
+    match (configured, thinking) {
+        (Configured::Limit(limit), _) => NumPredict::Limit(limit),
+        (Configured::Off, _) | (Configured::ByModel, None) => NumPredict::Unset,
+        (Configured::ByModel, Some(true)) => NumPredict::Unlimited,
+        (Configured::ByModel, Some(false)) => NumPredict::Limit(DEFAULT_NUM_PREDICT),
+    }
+}
+
+/// The limit that [`NUM_PREDICT_VARIABLE`] sets for the adapter, `None` without one.
+fn configured_limit() -> Option<u32> {
+    match configured_num_predict() {
+        Configured::Limit(limit) => Some(limit),
+        Configured::ByModel | Configured::Off => None,
+    }
+}
+
 /// The JSON body of one `/api/generate` request. `keep_alive` is sent only when the workflow
 /// sets it, so Ollama's own default applies otherwise. `system` and `num_predict` are sent
-/// only when asked for, so today's request bytes do not change.
+/// only when given.
 fn generate_body(
     model: &str,
     prompt: &str,
@@ -107,7 +218,8 @@ fn not_installed(model: &str) -> String {
 pub struct Ollama {
     url: String,
     http: Arc<dyn Http>,
-    send_num_predict: bool,
+    /// The configured cap on an answer's tokens, `None` to send no `num_predict`.
+    num_predict: Option<u32>,
     warm_timeout: Duration,
 }
 
@@ -133,7 +245,7 @@ impl Ollama {
         Ok(Ollama {
             url: url.trim_end_matches('/').to_owned(),
             http,
-            send_num_predict: false,
+            num_predict: configured_limit(),
             warm_timeout: Duration::from_secs(DEFAULT_REQUEST_TIMEOUT_S),
         })
     }
@@ -147,12 +259,31 @@ impl Ollama {
         Ollama::new(url, Arc::new(SystemHttp))
     }
 
-    /// Sends `options.num_predict` from the request's `max_output_tokens`. Off by default,
-    /// because the request bytes of today's runs carry no `num_predict`.
+    /// Sends `options.num_predict` when [`NUM_PREDICT_VARIABLE`] sets a limit: the smaller of
+    /// the request's `max_output_tokens` and that limit. Without the variable the adapter sends
+    /// none, so a reasoning model is not cut off by a default. `false` sends no `num_predict`
+    /// whatever the variable says, and `true` puts the configured limit back.
     #[must_use]
     pub fn with_output_cap(mut self, on: bool) -> Ollama {
-        self.send_num_predict = on;
+        self.num_predict = if on { configured_limit() } else { None };
         self
+    }
+
+    /// Sets the cap itself, in place of the configured one.
+    #[must_use]
+    pub fn with_num_predict(mut self, limit: u32) -> Ollama {
+        self.num_predict = Some(limit);
+        self
+    }
+
+    /// The `num_predict` of one request: the cap, lowered to the request's own limit when
+    /// that is smaller. A request limit of zero means the request sets none.
+    fn output_cap(&self, request: &Request) -> Option<u32> {
+        let cap = self.num_predict?;
+        Some(match request.max_output_tokens {
+            0 => cap,
+            limit => limit.min(cap),
+        })
     }
 
     fn post(&self, body: &Value, timeout: Duration) -> Result<HttpResponse, TransportError> {
@@ -265,7 +396,7 @@ impl Provider for Ollama {
             &request.prompt,
             request.system.as_deref(),
             request.keep_alive,
-            self.send_num_predict.then_some(request.max_output_tokens),
+            self.output_cap(request),
             false,
         );
         let start = Instant::now();
@@ -314,8 +445,11 @@ mod tests {
 
     const MODEL: &str = "nemotron-3.5-super:120b-a12b-nvfp4";
 
+    /// An adapter with no configured cap, whatever the variable of this process says.
     fn adapter(http: &Arc<FakeHttp>) -> Ollama {
-        Ollama::new("http://127.0.0.1:11434", http.clone()).expect("loopback")
+        Ollama::new("http://127.0.0.1:11434", http.clone())
+            .expect("loopback")
+            .with_output_cap(false)
     }
 
     #[test]
@@ -390,7 +524,7 @@ mod tests {
     }
 
     #[test]
-    fn keep_alive_system_and_the_output_cap_are_sent_only_when_asked_for() {
+    fn keep_alive_and_system_are_sent_when_asked_for_and_a_lower_request_limit_wins() {
         let http = Arc::new(FakeHttp::default());
         http.push(Ok(FakeHttp::json(
             200,
@@ -401,7 +535,7 @@ mod tests {
         asked.system = Some("be brief".to_owned());
         asked.max_output_tokens = 64;
         let reply = adapter(&http)
-            .with_output_cap(true)
+            .with_num_predict(4096)
             .ask(&asked)
             .expect("reply");
         assert!(reply.truncated);
@@ -412,6 +546,95 @@ mod tests {
             body["options"],
             json!({"temperature": 0, "num_predict": 64})
         );
+    }
+
+    #[test]
+    fn no_cap_is_sent_by_default_and_a_configured_cap_bounds_a_larger_request_limit() {
+        let http = Arc::new(FakeHttp::default());
+        for _ in 0..3 {
+            http.push(Ok(FakeHttp::json(200, &json!({"response": "x"}))));
+        }
+        let mut asked = request(Tier::Local, MODEL, "p");
+        asked.max_output_tokens = 16_384;
+        adapter(&http).ask(&asked).expect("no cap");
+        adapter(&http)
+            .with_num_predict(8192)
+            .ask(&asked)
+            .expect("configured cap");
+        adapter(&http)
+            .with_num_predict(32_768)
+            .ask(&asked)
+            .expect("the request limit is lower");
+        let sent = http.requests();
+        let options = |index: usize| sent[index].body.clone().expect("body")["options"].clone();
+        assert_eq!(options(0), json!({"temperature": 0}));
+        assert_eq!(options(1), json!({"temperature": 0, "num_predict": 8192}));
+        assert_eq!(options(2), json!({"temperature": 0, "num_predict": 16_384}));
+    }
+
+    #[test]
+    fn the_variable_sets_a_limit_or_none_and_anything_else_leaves_it_to_the_model() {
+        assert_eq!(num_predict_from(None), Configured::ByModel);
+        assert_eq!(num_predict_from(Some(" 2048 ")), Configured::Limit(2048));
+        for off in ["off", "OFF", "-1", " -1 "] {
+            assert_eq!(num_predict_from(Some(off)), Configured::Off, "{off}");
+        }
+        for mistyped in ["", "0", "-2", "many", "4096.5"] {
+            assert_eq!(
+                num_predict_from(Some(mistyped)),
+                Configured::ByModel,
+                "{mistyped}"
+            );
+        }
+    }
+
+    #[test]
+    fn a_reasoning_model_gets_no_limit_and_any_other_model_a_large_one() {
+        let by_model = Configured::ByModel;
+        assert_eq!(
+            default_num_predict(by_model, Some(true)),
+            NumPredict::Unlimited
+        );
+        assert_eq!(
+            default_num_predict(by_model, Some(false)),
+            NumPredict::Limit(16_384)
+        );
+        assert_eq!(default_num_predict(by_model, None), NumPredict::Unset);
+        // What the variable says holds for every model.
+        for thinking in [Some(true), Some(false), None] {
+            assert_eq!(
+                default_num_predict(Configured::Limit(2048), thinking),
+                NumPredict::Limit(2048)
+            );
+            assert_eq!(
+                default_num_predict(Configured::Off, thinking),
+                NumPredict::Unset
+            );
+        }
+    }
+
+    #[test]
+    fn the_capabilities_of_a_listed_model_say_whether_it_thinks() {
+        let thinking = json!({"name": MODEL, "capabilities": ["completion", "tools", "thinking"]});
+        let plain = json!({"name": "qwen2.5-coder:7b", "capabilities": ["completion"]});
+        let silent = json!({"name": "llama3:latest"});
+        assert_eq!(thinks(&thinking), Some(true));
+        assert_eq!(thinks(&plain), Some(false));
+        assert_eq!(thinks(&silent), None, "an Ollama that reports none");
+    }
+
+    #[test]
+    fn a_cut_answer_gets_more_room_until_there_is_no_limit_left_to_raise() {
+        assert_eq!(
+            NumPredict::Limit(4096).more(),
+            Some(NumPredict::Limit(8192))
+        );
+        assert_eq!(NumPredict::Limit(u32::MAX).more(), None);
+        assert_eq!(NumPredict::Unset.more(), Some(NumPredict::Unlimited));
+        assert_eq!(NumPredict::Unlimited.more(), None);
+        assert_eq!(NumPredict::Unset.to_json(), Value::Null);
+        assert_eq!(NumPredict::Unlimited.to_json(), json!(-1));
+        assert_eq!(NumPredict::Limit(512).to_json(), json!(512));
     }
 
     #[test]

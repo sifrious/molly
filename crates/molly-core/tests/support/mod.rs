@@ -21,10 +21,55 @@ use std::time::{Duration, Instant};
 
 use serde_json::{Value, json};
 
-pub const FIXED: &str = "```rust\n/// Returns the sum of `a` and `b`.\npub fn add(a: i64, b: i64) -> i64 {\n    a + b\n}\n\n/// Returns `a` minus `b`.\npub fn sub(a: i64, b: i64) -> i64 {\n    a - b\n}\n```\n";
-/// `FIXED` as the files envelope a task with two or more authorized files must reply with.
-pub const FIXED_FILES: &str = "```json\n{\"summary\": \"Subtract in sub.\", \"files\": [{\"path\": \"src/lib.rs\", \"content\": \"/// Returns the sum of `a` and `b`.\\npub fn add(a: i64, b: i64) -> i64 {\\n    a + b\\n}\\n\\n/// Returns `a` minus `b`.\\npub fn sub(a: i64, b: i64) -> i64 {\\n    a - b\\n}\\n\"}]}\n```\n";
-pub const WRONG: &str = "```rust\n/// Returns the sum of `a` and `b`.\npub fn add(a: i64, b: i64) -> i64 {\n    a * b\n}\n\n/// Returns `a` minus `b`.\npub fn sub(a: i64, b: i64) -> i64 {\n    a - b\n}\n```\n";
+/// The fix of the fixture task as the exact edit that a task asks for by default: `add` adds.
+pub const FIXED: &str = "```json\n{\"edits\": [{\"path\": \"src/lib.rs\", \"find\": \"pub fn add(a: i64, b: i64) -> i64 {\\n    a - b\", \"replace\": \"pub fn add(a: i64, b: i64) -> i64 {\\n    a + b\"}]}\n```\n";
+/// `FIXED` for a task with two or more authorized files: exact edits are the same reply.
+pub const FIXED_FILES: &str = FIXED;
+/// An exact edit that applies and is wrong: `add` multiplies.
+pub const WRONG: &str = "```json\n{\"edits\": [{\"path\": \"src/lib.rs\", \"find\": \"pub fn add(a: i64, b: i64) -> i64 {\\n    a - b\", \"replace\": \"pub fn add(a: i64, b: i64) -> i64 {\\n    a * b\"}]}\n```\n";
+/// The fixed code of the fixture task as a whole file. A task with `"bounded_edit": false` asks
+/// for it in a code block, and a reply of exact edits gives it for a file that is not there yet.
+pub const FIXED_CODE: &str = "/// Returns the sum of `a` and `b`.\npub fn add(a: i64, b: i64) -> i64 {\n    a + b\n}\n\n/// Returns `a` minus `b`.\npub fn sub(a: i64, b: i64) -> i64 {\n    a - b\n}\n";
+
+/// `FIXED` as a task with `"bounded_edit": false` gets it: the whole file in a code block. The
+/// runs in `molly-run/fixtures/recorded` got this reply.
+pub const FIXED_WHOLE: &str = "```rust\n/// Returns the sum of `a` and `b`.\npub fn add(a: i64, b: i64) -> i64 {\n    a + b\n}\n\n/// Returns `a` minus `b`.\npub fn sub(a: i64, b: i64) -> i64 {\n    a - b\n}\n```\n";
+/// `WRONG` as a task with `"bounded_edit": false` gets it.
+pub const WRONG_WHOLE: &str = "```rust\n/// Returns the sum of `a` and `b`.\npub fn add(a: i64, b: i64) -> i64 {\n    a * b\n}\n\n/// Returns `a` minus `b`.\npub fn sub(a: i64, b: i64) -> i64 {\n    a - b\n}\n```\n";
+
+/// The exact edit that leaves `src/lib.rs` of the fixture as the whole-file reply `whole` left
+/// it, so the patch of the run is the same bytes as the one a recorded run made.
+pub fn edit_to(whole: &str) -> &'static str {
+    let code = whole
+        .strip_prefix("```rust\n")
+        .and_then(|code| code.strip_suffix("```\n"));
+    let base = std::fs::read_to_string(fixtures().join("calc/src/lib.rs")).expect("lib.rs");
+    let reply = molly_run::standalone_suite::exact_edit_reply(
+        "src/lib.rs",
+        &base,
+        code.expect("a whole file in a rust code block"),
+    );
+    reply.leak()
+}
+
+/// A reply of exact edits with one edit of `path`. The fake model keeps it for the whole test
+/// process.
+pub fn edit_reply(path: &str, find: &str, replace: &str) -> &'static str {
+    let edits = json!({"edits": [{"path": path, "find": find, "replace": replace}]});
+    format!("```json\n{edits}\n```\n").leak()
+}
+
+/// `FIXED` for a task that has the code of the fixture in another file.
+pub fn fixed_in(path: &str) -> &'static str {
+    let add = "pub fn add(a: i64, b: i64) -> i64 {\n    a ";
+    edit_reply(path, &format!("{add}- b"), &format!("{add}+ b"))
+}
+
+/// A reply of exact edits that creates `path` with `content`.
+pub fn new_file_reply(path: &str, content: &str) -> &'static str {
+    let files = json!({"new_files": [{"path": path, "content": content}]});
+    format!("```json\n{files}\n```\n").leak()
+}
 
 #[derive(Clone)]
 pub enum Reply {

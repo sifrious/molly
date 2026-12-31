@@ -500,8 +500,8 @@ fn packages() -> PathBuf {
 
 const CALC_TEST: &str = "<?php\n\nrequire_once __DIR__.'/../src/Calc.php';\n\nit('adds', fn () => expect(add(2, 3))->toBe(5));\n";
 const CALC_WRONG: &str = "<?php\n\nfunction add(int $a, int $b): int\n{\n    return $a - $b;\n}\n";
-const CALC_RIGHT: &str =
-    "```php\n<?php\n\nfunction add(int $a, int $b): int\n{\n    return $a + $b;\n}\n```\n";
+/// The fix of `CALC_WRONG` as the exact edit that a task asks for by default.
+const CALC_RIGHT: &str = "```json\n{\"edits\": [{\"path\": \"src/Calc.php\", \"find\": \"return $a - $b;\", \"replace\": \"return $a + $b;\"}]}\n```\n";
 const PHPUNIT_XML: &str = "<phpunit bootstrap=\"vendor/autoload.php\">\n<testsuites><testsuite name=\"all\"><directory>tests</directory></testsuite></testsuites>\n</phpunit>\n";
 const PEST_WORKFLOW: &str = "version: 1
 name: preflight-pest

@@ -45,7 +45,12 @@ fn the_three_fixtures_load_with_their_versions_and_distinct_inputs() {
             "the digest is stable"
         );
         inputs.push(input);
-        assert!(fixture.reply().expect("reply").starts_with("```rust\n"));
+        assert!(
+            fixture
+                .reply()
+                .expect("reply")
+                .starts_with("```json\n{\"edits\":[{")
+        );
     }
     inputs.sort();
     inputs.dedup();

@@ -20,6 +20,10 @@ fn append(entries: &mut Vec<Value>, epoch: u64, body: Value) {
 fn first_request() -> Command {
     let mut plan = recorded::plan("passed", 1);
     plan.inputs = recorded::inputs("warmup: true", "warmup: false");
+    plan.inputs
+        .task
+        .bounded_edit
+        .keep_recorded(&recorded::journal("passed"));
     match next(&plan, &[], None) {
         Action::Ask { command, .. } => command,
         other => panic!("{other:?}"),

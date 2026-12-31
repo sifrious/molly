@@ -398,14 +398,20 @@ pub fn ask(
     Ok(match provider.ask(&request) {
         Ok(reply) => {
             let usage = AttemptUsage::answered(number, tier, kind, &reply, route_sha256);
-            json!({
+            let mut journaled = json!({
                 "response": reply.text,
                 "prompt_tokens": reply.usage.input_tokens,
                 "completion_tokens": reply.usage.output_tokens,
                 "total_duration_ns": reply.total_duration_ns,
                 "request_ms": reply.request_ms,
                 "attempt_usage": usage.to_journal_json(),
-            })
+            });
+            // The provider stopped at the output limit of the stage. The journal says so. A
+            // routed request is not sent again with more room: that limit is the workflow's.
+            if reply.truncated {
+                journaled["done_reason"] = json!("length");
+            }
+            journaled
         }
         Err(error) => {
             let usage = AttemptUsage::unanswered(number, tier, kind, model, route_sha256);
@@ -479,10 +485,13 @@ pub fn delta(step: &Step<'_>, entries: &[Value], code: &str, attempt: usize) -> 
     {
         return failed("baseline_changed: the baseline made again from the review cache is not the one this run recorded".to_owned());
     }
-    let edits = match crate::reply::edits_within(
+    // The base of the exact edits: the trusted copy, where a file that is not there has no bytes.
+    let at_base = |path: &str| std::fs::read(trusted.join(path)).ok();
+    let edits = match crate::reply::edits_on(
         &plan.inputs.task,
         code,
         plan.inputs.workflow.max_file_bytes(),
+        &at_base,
     ) {
         Ok(edits) => edits,
         Err(blockers) => {
