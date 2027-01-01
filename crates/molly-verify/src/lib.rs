@@ -76,6 +76,8 @@ use scope::{
 
 pub use account::account_home;
 pub use base::{Base, is_full_id};
+#[cfg(target_os = "macos")]
+pub use contain::executable_path;
 pub use contain::{
     ALLOW_UNISOLATED, ISOLATION, ISOLATION_CONTAINED, MAX_CPU_SECONDS, MAX_FILE_MB, MAX_MEMORY_MB,
     MAX_PROCESSES, SANDBOX_EXEC,

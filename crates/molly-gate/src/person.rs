@@ -10,8 +10,8 @@
 //! 2. a process ancestry that includes an agent or Molly itself (`claude`, `codex`,
 //!    `molly-core`, `molly-mcp`, ...), or that `ps` and `lsof` cannot read to the end. Each
 //!    ancestor's executable is its real path: `lsof` for a process of this user, so `exec -a`
-//!    cannot rename it, and for a root process the `ps` path checked against the kernel's
-//!    accounting name (`ucomm`);
+//!    cannot rename it, and the kernel's path (`proc_pidpath`) for a root process, which `lsof`
+//!    cannot read. Both have to agree with the kernel's accounting name (`ucomm`);
 //! 3. unless `~/.molly/gate/settings.json` says `"person_check": "relaxed"`: an ancestry that
 //!    does not reach `launchd` through an allow-listed terminal app ([`TERMINAL_APPS`]), a root
 //!    `/usr/bin/login`, and only system shells ([`SHELLS`]) below it;
@@ -388,9 +388,22 @@ pub fn names_match(path: &str, ucomm: &str) -> bool {
     !ucomm.is_empty() && base.as_bytes().starts_with(ucomm.as_bytes())
 }
 
+/// The file a root process runs. `lsof` cannot read one for another user, so macOS is asked.
+#[cfg(target_os = "macos")]
+fn root_executable(pid: u32) -> Result<String, String> {
+    molly_verify::executable_path(pid)
+        .map_err(|error| format!("macOS named no executable for {pid}: {error}"))
+}
+
+/// Elsewhere it is the `ps` path. No terminal app is allow-listed there.
+#[cfg(not(target_os = "macos"))]
+fn root_executable(pid: u32) -> Result<String, String> {
+    run_tool("/bin/ps", &["-o", "comm=", "-p", &pid.to_string()]).map(|path| path.trim().to_owned())
+}
+
 /// `ppid uid path` for one process. The path is the real executable: from `lsof` for a
-/// process of this user, and for a root process (which only a setuid program such as `login`
-/// can be) the `ps` path, refused unless the kernel's accounting name agrees with it.
+/// process of this user, and from the kernel for a root process (which only a setuid program such
+/// as `login` can be). On macOS it is never `argv[0]`: Terminal starts `/usr/bin/login` as plain `login`.
 fn process_line(pid: u32) -> Result<String, String> {
     let pid_text = pid.to_string();
     let line = run_tool("/bin/ps", &["-o", "ppid=,uid=,ucomm=", "-p", &pid_text])?;
@@ -399,9 +412,7 @@ fn process_line(pid: u32) -> Result<String, String> {
     let uid = words.next().ok_or("ps printed no user")?.to_owned();
     let ucomm = words.collect::<Vec<_>>().join(" ");
     let path = if uid == "0" {
-        run_tool("/bin/ps", &["-o", "comm=", "-p", &pid_text])?
-            .trim()
-            .to_owned()
+        root_executable(pid)?
     } else {
         let listing = run_tool(
             "/usr/sbin/lsof",
@@ -609,6 +620,28 @@ mod tests {
         let line = process_line(std::process::id()).unwrap();
         let path = line.splitn(3, ' ').nth(2).unwrap();
         assert!(path.contains("molly_gate"), "{line}");
+    }
+
+    #[cfg(target_os = "macos")]
+    #[test]
+    fn a_root_process_is_named_by_its_file_and_not_by_argv0() {
+        // launchd is root's on every Mac.
+        assert_eq!(process_line(1).unwrap(), "0 0 /sbin/launchd");
+        // Terminal starts login as `login`, Ghostty as `/usr/bin/login`. `exec -a` does the same
+        // to a process of this user, and the kernel's answer has to stay the file.
+        let mut renamed = Command::new("/bin/bash")
+            .args(["-c", "exec -a login /bin/sleep 30"])
+            .spawn()
+            .unwrap();
+        let named = (0..100).find_map(|_| {
+            std::thread::sleep(std::time::Duration::from_millis(20));
+            molly_verify::executable_path(renamed.id())
+                .ok()
+                .filter(|path| path != "/bin/bash")
+        });
+        renamed.kill().unwrap();
+        renamed.wait().unwrap();
+        assert_eq!(named.as_deref(), Some("/bin/sleep"));
     }
 
     #[test]
