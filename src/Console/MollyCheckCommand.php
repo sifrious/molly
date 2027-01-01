@@ -72,10 +72,11 @@ class MollyCheckCommand extends Command
     /**
      * The run that started this check stops it and its process group. A run that was killed cannot,
      * so a shell in the group of the check looks each second for the process that started the
-     * check, and kills the group, with Pest in it, once that process is gone.
+     * check, and kills the group, with Pest in it, once that process is gone. The kill has no "--",
+     * because dash, the /bin/sh of Debian and Ubuntu, refuses "kill -9 -- -<group>".
      */
     private function endGroupWhenParentExits(): InvokedProcess
     {
-        return Process::forever()->quietly()->start(['/bin/sh', '-c', 'while kill -0 "$0" 2>/dev/null; do sleep 1; done; kill -9 -- "-$1"', (string) posix_getppid(), (string) getmypid()]);
+        return Process::forever()->quietly()->start(['/bin/sh', '-c', 'while kill -0 "$0" 2>/dev/null; do sleep 1; done; kill -9 "-$1"', (string) posix_getppid(), (string) getmypid()]);
     }
 }
