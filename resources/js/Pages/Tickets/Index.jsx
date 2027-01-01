@@ -1,7 +1,7 @@
 import { Link } from '@inertiajs/react';
 import { useMemo, useState } from 'react';
 import {
-    Grad, Heading, Page, Plate, STATES, StateChip, explain, fetchedOn, indexTickets, ticketName, useTicketHref, waitingOn,
+    Heading, Page, Plate, STATES, StateChip, explain, fetchedOn, indexTickets, ticketName, useTicketHref, waitingOn,
 } from '../../ui';
 
 const GROUP_ORDER = ['ready', 'waiting', 'blocked', 'in_progress', 'done'];
@@ -45,7 +45,7 @@ export default function Index({ graph, selected: initiallySelected }) {
             <Heading
                 kicker={`Linear snapshot · fetched ${fetchedOn(graph)} · ${graph.tickets.length} tickets`}
             >
-                What can move <Grad>next.</Grad>
+                Tickets
             </Heading>
 
             <div className="stats" role="group" aria-label="Show tickets by state">

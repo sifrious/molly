@@ -58,7 +58,7 @@ final readonly class Upcoming
 
         $this->page = new Page([
             new Heading(
-                'What is coming up.',
+                'Upcoming tickets',
                 'Linear project · read '.TicketWords::fetchedOn($upcoming['fetchedAt']).' · '.count($byKey).' open tickets',
             ),
             $upcoming['next'] === [] ? null : new Plate('Next up', [

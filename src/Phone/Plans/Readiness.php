@@ -38,7 +38,7 @@ final readonly class Readiness
         }
         $this->body = [
             new Heading(
-                'Ready to run?',
+                'Readiness',
                 match (true) {
                     $error !== null => 'Workspace not found',
                     $ready => 'No failed checks',

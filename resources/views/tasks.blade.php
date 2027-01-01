@@ -8,7 +8,7 @@
 <div class="epic-head">
     <div class="head">
         <p class="kicker">{{ $total }} saved {{ $total === 1 ? 'task' : 'tasks' }}</p>
-        <h1 class="display">What you asked <span class="mw-grad-word">for.</span></h1>
+        <h1 class="display">Tasks</h1>
     </div>
     <a class="button" href="{{ route('molly.tasks.create') }}">Create task</a>
 </div>

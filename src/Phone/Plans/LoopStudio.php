@@ -35,7 +35,7 @@ final readonly class LoopStudio
         $last = count($steps) - 1;
         $this->body = [
             new Heading(
-                'Customize every step.',
+                'Loop studio',
                 'Agentic loop customization · shared with molly-run & molly-core',
             ),
             new Plate('Add custom step', new LoopStepForm(step: ['order' => (count($steps) + 1) * 10]), new Line(count($steps).' configured', 'MUTED')),

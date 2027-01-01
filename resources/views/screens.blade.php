@@ -38,7 +38,7 @@
 @endphp
 <div class="head">
     <p class="kicker">{{ $counts['routes'] }} {{ Str::plural('route', $counts['routes']) }} · {{ $total }} {{ Str::plural('screen', $total) }} · {{ $totalViews }} Blade {{ Str::plural('view', $totalViews) }}</p>
-    <h1 class="display">What each page <span class="mw-grad-word">looks like.</span></h1>
+    <h1 class="display">Screens</h1>
 </div>
 @unless($about['captured'])
 <div class="notice" role="status">

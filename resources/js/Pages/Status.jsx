@@ -1,6 +1,6 @@
 import { useMemo, useState } from 'react';
 import { Link, router, usePoll } from '@inertiajs/react';
-import { Grad, Heading, Page, Plate, Problem, WriterName } from '../ui';
+import { Heading, Page, Plate, Problem, WriterName } from '../ui';
 
 const STEPS = ['Prepare', 'Write', 'Check', 'Finish'];
 const ROWS = 12;
@@ -35,7 +35,7 @@ export default function Status({ work, writers, health, readinessUrl, needsYouUr
             <Heading
                 kicker={work.running.length ? `${work.running.length} running now` : 'Nothing is running'}
             >
-                What is happening <Grad>now.</Grad>
+                Status
             </Heading>
 
             {work.error && <p className="notice errors" role="alert">{work.error}</p>}

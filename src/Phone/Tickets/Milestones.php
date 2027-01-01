@@ -44,7 +44,7 @@ final readonly class Milestones
 
         $this->page = new Page([
             new Heading(
-                'The road, in lanes.',
+                'Milestones',
                 'Linear snapshot · fetched '.TicketWords::fetchedOn($graph['fetchedAt']).' · '.count($graph['milestones']).' milestones',
             ),
             new Line('Milestone swimlanes', 'HEADING'),

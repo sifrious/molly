@@ -24,7 +24,7 @@ export default function Index({ inbox, decideUrl }) {
             <Heading
                 kicker={open.length === 0 ? 'Nothing is waiting' : `${open.length} waiting for you`}
             >
-                What needs <Grad>you.</Grad>
+                Needs <Grad>you</Grad>
             </Heading>
 
             {inbox.error && <p className="notice errors" role="alert">{inbox.error}</p>}

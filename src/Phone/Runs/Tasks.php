@@ -35,7 +35,7 @@ final readonly class Tasks
         $total = array_sum($counts);
 
         $this->content = new Stack([
-            new Heading('What you asked for.', $total.' saved '.($total === 1 ? 'task' : 'tasks')),
+            new Heading('Tasks', $total.' saved '.($total === 1 ? 'task' : 'tasks')),
             new Button('Create task', Press::open('/molly/tasks/create')),
             $total === 0 ? self::none($plannedInLinear) : [
                 new Wrap(array_map(fn (string $id, string $label) => new Button(

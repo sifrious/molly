@@ -52,7 +52,7 @@ final readonly class StatusScreen
 
         $this->page = new Page([
             new Heading(
-                'What is happening now.',
+                'Status',
                 $running === [] ? 'Nothing is running' : count($running).' running now',
             ),
             $work['error'] === null ? null : new Notice($work['error'], true),

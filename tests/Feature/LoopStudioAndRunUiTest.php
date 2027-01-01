@@ -18,7 +18,7 @@ beforeEach(function (): void {
 it('creates, resolves, toggles, reorders, and deletes scoped custom loop steps in canonical loop-steps.json format', function () {
     $this->get('http://localhost/molly/loop')
         ->assertOk()
-        ->assertSee('Customize every');
+        ->assertSee('Loop <span class="mw-grad-word">studio</span>', false);
 
     $this->post('http://localhost/molly/loop/steps', [
         'name' => 'Subset Blade rule',

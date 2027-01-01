@@ -52,7 +52,7 @@ final readonly class Index
 
         $this->page = new Page([
             new Heading(
-                'What can move next.',
+                'Tickets',
                 'Linear snapshot · fetched '.TicketWords::fetchedOn($graph['fetchedAt']).' · '.count($graph['tickets']).' tickets',
             ),
             $graph['critical'] === [] ? null : new Plate('Critical path · '.count($graph['critical']), [

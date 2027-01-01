@@ -3,7 +3,7 @@
 @section('content')
 <div class="head">
     <p class="kicker">Agentic loop customization · shared with <code>molly-run</code> &amp; <code>molly-core</code></p>
-    <h1 class="display">Customize every <span class="mw-grad-word">step.</span></h1>
+    <h1 class="display">Loop <span class="mw-grad-word">studio</span></h1>
 </div>
 
 @if(session('status'))

@@ -50,7 +50,7 @@ final readonly class Inbox
 
         $this->page = new Page([
             new Heading(
-                'What needs you.',
+                'Needs you',
                 $open === [] ? 'Nothing is waiting' : count($open).' waiting for you',
             ),
             $inbox['error'] === null ? null : new Notice($inbox['error'], true),

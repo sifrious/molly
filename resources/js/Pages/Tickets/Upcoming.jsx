@@ -36,7 +36,7 @@ export default function Upcoming({ upcoming }) {
             <Heading
                 kicker={`Linear project · read ${fetchedOn(upcoming)} · ${total} open tickets`}
             >
-                What is coming <Grad>up.</Grad>
+                Upcoming <Grad>tickets</Grad>
             </Heading>
 
             <div className="stats four" role="group" aria-label="Show tickets by state">

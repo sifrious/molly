@@ -1,6 +1,6 @@
 import { useRef } from 'react';
 import { Link, useRemember } from '@inertiajs/react';
-import { Grad, Heading, Page } from '../../ui';
+import { Heading, Page } from '../../ui';
 import { LiveStatus, time, useSteady } from '../../factory';
 import { Board } from '../../factory-board';
 import { boardUrl, useLive } from '../../factory-live';
@@ -29,7 +29,7 @@ export default function Factory({ factory: initial }) {
             <Heading
                 kicker={`${factory.total} ${factory.total === 1 ? 'card' : 'cards'} in ${factory.scope === null ? 'every workspace' : scope?.label ?? factory.scope}`}
             >
-                The <Grad>factory.</Grad>
+                Factory
             </Heading>
 
             <div className="factory-controls">
