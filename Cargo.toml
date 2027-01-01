@@ -52,3 +52,12 @@ unsafe_code = "forbid"
 
 [workspace.lints.clippy]
 all = { level = "deny", priority = -1 }
+
+# molly-redaction's tests read files of 10 MB and more against a time limit, and hash each file with
+# sha2. Unoptimized, they go over the limit on a slow CI machine. Overflow checks and debug
+# assertions stay on.
+[profile.dev.package.molly-redaction]
+opt-level = 2
+
+[profile.dev.package.sha2]
+opt-level = 2
