@@ -407,7 +407,10 @@ pub fn decide(facts: &Facts, handoff: &Handoff, config: &Config, attempts: &Atte
         );
     }
     // The fallback: the contract fixtures list `sonnet.default` only when no other rule held.
-    if matched.is_empty() && facts.verdict == "missing" && facts.mapping_confirmed_by == "rule" {
+    // A diverged verdict or a person's mapping reaches it only when the config turns that Opus
+    // rule off: the config then asks for the default tier, not for no tier. With the rule on, it
+    // matched above.
+    if matched.is_empty() {
         let areas = if sensitive {
             format!(
                 "sensitive areas {} (not routed to Opus)",
@@ -421,8 +424,9 @@ pub fn decide(facts: &Facts, handoff: &Handoff, config: &Config, attempts: &Atte
             "sonnet.default",
             Tier::Sonnet,
             format!(
-                "Verdict {}, mapping confirmed by rule, {} authorized files (under the Opus threshold of {}), {areas}: Sonnet.",
+                "Verdict {}, mapping confirmed by {}, {} authorized files (under the Opus threshold of {}), {areas}: Sonnet.",
                 facts.verdict_said(),
+                facts.mapping_confirmed_by,
                 facts.authorized_files,
                 config.opus.min_authorized_files
             ),
@@ -447,7 +451,8 @@ pub fn decide(facts: &Facts, handoff: &Handoff, config: &Config, attempts: &Atte
         );
     }
 
-    // 16. refuse.no_rule
+    // 16. refuse.no_rule: no fact leaves `matched` empty since the fallback takes every change
+    // that no other rule took. The refusal stays, so a new rule that breaks this asks a person.
     let Some((rule, tier, reason)) = matched.get(chosen).cloned() else {
         let reason = "No routing rule matched; a config that turns an Opus rule off leaves this change without a tier.";
         return refused(
