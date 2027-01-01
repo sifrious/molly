@@ -54,7 +54,6 @@ final readonly class Index
             new Heading(
                 'What can move next.',
                 'Linear snapshot · fetched '.TicketWords::fetchedOn($graph['fetchedAt']).' · '.count($graph['tickets']).' tickets',
-                'Ready means nothing open blocks the ticket in Linear and the curated order is satisfied. Waiting means only the curated order holds it. Blocked means Linear records an open blocker.',
             ),
             $graph['critical'] === [] ? null : new Plate('Critical path · '.count($graph['critical']), [
                 new Bullets(array_map(fn (string $key) => [

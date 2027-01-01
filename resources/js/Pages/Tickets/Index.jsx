@@ -44,7 +44,6 @@ export default function Index({ graph, selected: initiallySelected }) {
         <Page title="Tickets">
             <Heading
                 kicker={`Linear snapshot · fetched ${fetchedOn(graph)} · ${graph.tickets.length} tickets`}
-                lede="Ready means nothing open blocks the ticket in Linear and the curated order is satisfied. Waiting means only the curated order holds it. Blocked means Linear records an open blocker."
             >
                 What can move <Grad>next.</Grad>
             </Heading>

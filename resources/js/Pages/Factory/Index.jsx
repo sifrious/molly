@@ -28,7 +28,6 @@ export default function Factory({ factory: initial }) {
         <Page title="Factory" wide>
             <Heading
                 kicker={`${factory.total} ${factory.total === 1 ? 'card' : 'cards'} in ${factory.scope === null ? 'every workspace' : scope?.label ?? factory.scope}`}
-                lede="Every task Molly holds, by what its saved records show. While this page is open it asks Molly what changed and changes none of the records. Molly runs the same whether the page is open or not."
             >
                 The <Grad>factory.</Grad>
             </Heading>

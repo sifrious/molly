@@ -53,7 +53,6 @@ it('shows a ready workspace from the navigation and keeps the write probe unknow
         ->assertSee('for="workspace"', false)
         ->assertSee('type="submit"', false)
         ->assertSee('This workspace has no failed checks')
-        ->assertSee('does not install a model')
         ->assertSee('>Passed<', false)
         ->assertSee('>Unknown<', false)
         ->assertSee('database_write_not_probed')

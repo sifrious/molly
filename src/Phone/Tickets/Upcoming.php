@@ -60,7 +60,6 @@ final readonly class Upcoming
             new Heading(
                 'What is coming up.',
                 'Linear project · read '.TicketWords::fetchedOn($upcoming['fetchedAt']).' · '.count($byKey).' open tickets',
-                'Every open ticket in the project, under its epic. Ready means Linear records no open blocker. Blockers not read means the snapshot has no blocker data for the ticket, so check Linear before you start it.',
             ),
             $upcoming['next'] === [] ? null : new Plate('Next up', [
                 new Line('Ready, by priority, then by how much each unblocks', 'MUTED'),

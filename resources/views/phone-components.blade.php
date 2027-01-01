@@ -59,7 +59,6 @@
 </style>
 <div class="head">
     <h1 class="display">Phone components</h1>
-    <p class="lede">Each Molly component beside its phone twin, drawn from the same sample data. The twin is a preview of the NativePHP version, not a phone screenshot.</p>
 </div>
 <p>{{ $counts['all'] }} components: {{ $counts['twins'] }} have a phone twin, {{ $counts['mac'] }} are native Mac views already, and {{ $counts['none'] }} have a reason not to have one.</p>
 <form method="get" action="{{ route('molly.phone-components') }}">

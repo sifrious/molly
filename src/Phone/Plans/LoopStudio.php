@@ -37,12 +37,11 @@ final readonly class LoopStudio
             new Heading(
                 'Customize every step.',
                 'Agentic loop customization · shared with molly-run & molly-core',
-                "Add, edit, reorder, enable/disable, and scope custom instructions per Install, Project, or Subset (file path glob or task prefix). Saved to {$stepsPath} in the exact JSON array schema read by molly-run and molly-core serve.",
             ),
             new Plate('Add custom step', new LoopStepForm(step: ['order' => (count($steps) + 1) * 10]), new Line(count($steps).' configured', 'MUTED')),
-            new Plate('Configured steps', $steps === []
-                ? new Line('No custom steps configured yet. Add one above to customize the agentic loop.', 'MUTED')
-                : array_map(fn (array $step, int $index) => new LoopStep($step, $index === 0, $index === $last), $steps, array_keys($steps)), new Line('Ordered by execution priority', 'MUTED')),
+            new Plate('Configured steps', [new Line("Saved to {$stepsPath}.", 'SOFT'), ...($steps === []
+                ? [new Line('No custom steps configured yet. Add one above to customize the agentic loop.', 'MUTED')]
+                : array_map(fn (array $step, int $index) => new LoopStep($step, $index === 0, $index === $last), $steps, array_keys($steps)))], new Line('Ordered by execution priority', 'MUTED')),
             new Plate('Effective resolution preview', [
                 new Field('Project / repo', Press::set('preview_repo'), $previewRepo),
                 new Field('Task ID', Press::set('preview_task'), $previewTask, placeholder: 'ABC-12'),

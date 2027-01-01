@@ -35,7 +35,6 @@ export default function Upcoming({ upcoming }) {
         <Page title="Upcoming tickets">
             <Heading
                 kicker={`Linear project · read ${fetchedOn(upcoming)} · ${total} open tickets`}
-                lede="Every open ticket in the project, under its epic. Ready means Linear records no open blocker. Blockers not read means the snapshot has no blocker data for the ticket, so check Linear before you start it."
             >
                 What is coming <Grad>up.</Grad>
             </Heading>

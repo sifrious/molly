@@ -2,7 +2,6 @@
 @section('title', 'Planning guide')
 @section('content')
 <h1>Planning guide</h1>
-<p>The bundled guide connects planning questions to source excerpts. The questions help you define small tasks. The guide does not inspect your repository or generate an assessment.</p>
 <p>Guide version {{ $graph['version'] }}. <a href="{{ route('molly.plans.create') }}">Start a plan</a>.</p>
 <nav aria-label="Planning guide sections"><a href="#questions">Questions</a><a href="#sources">Source excerpts</a><a href="#connections">Connections</a></nav>
 <h2 id="questions">Questions</h2>

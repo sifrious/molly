@@ -4,7 +4,6 @@
 <div class="head">
     <p class="kicker">Agentic loop customization · shared with <code>molly-run</code> &amp; <code>molly-core</code></p>
     <h1 class="display">Customize every <span class="mw-grad-word">step.</span></h1>
-    <p class="lede">Add, edit, reorder, enable/disable, and scope custom instructions per <strong>Install</strong>, <strong>Project</strong>, or <strong>Subset</strong> (file path glob or task prefix). Saved to <code>{{ $stepsPath }}</code> in the exact JSON array schema read by <code>molly-run</code> and <code>molly-core serve</code>.</p>
 </div>
 
 @if(session('status'))
@@ -50,6 +49,7 @@
 <section class="plate" aria-label="Configured custom steps" style="margin-top:16px">
     <div class="plate-head"><h2 class="label">Configured steps</h2><span class="muted">Ordered by execution priority</span></div>
     <div class="plate-body">
+        <p class="hint" style="margin-bottom:12px">Saved to <code>{{ $stepsPath }}</code>.</p>
         @if($steps === [])
             <p class="muted">No custom steps configured yet. Add one above to customize the agentic loop.</p>
         @else

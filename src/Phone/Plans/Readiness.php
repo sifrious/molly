@@ -44,7 +44,6 @@ final readonly class Readiness
                     $ready => 'No failed checks',
                     default => count($groups['failed']).' failed',
                 },
-                'The checks of php artisan molly:doctor for one workspace, except the database write probe. Refresh reads the checks again. It does not install a model, start a task, or write a plan row.',
             ),
             new Plate(body: [
                 new Field('Workspace', Press::set('workspace'), $workspace, 'An existing Laravel project directory. The same path a task stores as its workspace.'),

@@ -22,7 +22,6 @@ final readonly class Plans
         $this->body = [
             new Heading('Saved plans'),
             new Line('Plan a project', 'LINK', Press::open('/molly/plans/create')),
-            new Line('The 20 most recent plans. Open a plan to continue its Tarpit review or choose another task.'),
             new Rows(array_map(fn (array $plan) => new Row(
                 new Line($plan['description'], 'STRONG'),
                 [match (true) {

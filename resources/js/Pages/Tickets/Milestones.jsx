@@ -27,7 +27,6 @@ export default function Milestones({ graph }) {
         <Page title="Milestones" wide>
             <Heading
                 kicker={`Linear snapshot · fetched ${fetchedOn(graph)} · ${graph.milestones.length} milestones`}
-                lede="Each lane is a milestone from the curated order. Cards sit in columns by dependency depth, so every arrow runs left to right. The pink route is the critical path."
             >
                 The road, in <Grad>lanes.</Grad>
             </Heading>

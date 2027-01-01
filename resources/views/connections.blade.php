@@ -3,7 +3,6 @@
 @section('content')
 <p><a href="{{ route('molly.tasks.show', $task->id) }}">Back to {{ $task->reference() }}</a></p>
 <h1>Connections for {{ $task->reference() }}</h1>
-<p>Link an Amp thread to keep a record of where you worked on this task. Moving the thread to another task keeps the earlier association.</p>
 <form method="post" action="{{ route('molly.tasks.connections.link', $task->id) }}">
 @csrf
 <label for="thread">Amp thread ID</label>

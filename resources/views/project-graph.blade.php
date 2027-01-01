@@ -40,8 +40,7 @@
 @endphp
 <div class="head">
     <p class="kicker">{{ count($board['lanes']) }} {{ count($board['lanes']) === 1 ? 'task' : 'tasks' }} · {{ count($nodes) }} records · {{ count($blockers) }} {{ count($blockers) === 1 ? 'blocker' : 'blockers' }}</p>
-    <h1 class="display">How the work <span class="mw-grad-word">connects.</span></h1>
-    <p class="lede">Each lane is a saved task. From left to right: what it may change, its attempts, their checks, and what blocked it or came out. This page rebuilds the graph from saved records. It does not start an agent or open a pull request.</p>
+    <h1 class="display">Project <span class="mw-grad-word">graph</span></h1>
 </div>
 <form class="plate" method="get" action="{{ route('molly.graph') }}">
     <div class="plate-body field-row">

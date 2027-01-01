@@ -21,7 +21,7 @@ final readonly class LearningPaths
     public function __construct(array $templates, public ?string $ref = null)
     {
         $this->body = [
-            new Heading('Learning paths', lede: "Goal-oriented walks over Molly's knowledge and project graphs. Each path follows graph relationships from a starting concept through connected nodes. Gaps are reported when connectivity is missing."),
+            new Heading('Learning paths'),
             $templates === []
                 ? new Notice('No path templates are available. Index a knowledge graph first with php artisan molly:knowledge:index laravel.')
                 : new Rows(array_map(fn (array $template) => new Row(

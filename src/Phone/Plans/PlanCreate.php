@@ -25,8 +25,6 @@ final readonly class PlanCreate
         $this->body = [
             new Heading('Plan a project'),
             new Line('Saved plans', 'LINK', Press::open('/molly/plans')),
-            new Line('Describe a project or collection of tasks. The optional Tarpit review asks one question at a time before you choose a small task to run.'),
-            new Line('Planning saves your answers and shows bundled source references. Saving a plan and answering the guided questions stay local: they do not call a model, change files, or enable Jev. A later explicit suggestion is a separate request and requires the default-off Jev integration (MOLLY_JEV_ENABLED=true) plus Laravel AI provider credentials.'),
             new Field('What would you like to build?', Press::set('description'), $description, 'Describe the result you need and who will use the project. Limit 1500 UTF-8 bytes. Some characters use more than one byte.', lines: 5),
             new ReviewChoice($reviewMode),
             new Button('Save plan', Press::call('store')),

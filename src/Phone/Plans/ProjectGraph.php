@@ -63,9 +63,8 @@ final readonly class ProjectGraph
         $link = fn (array $edge, string $end) => ['relation' => $edge['relation'], 'label' => $labels[$edge[$end]] ?? $edge[$end], 'press' => $open($edge[$end])];
         $this->body = [
             new Heading(
-                'How the work connects.',
+                'Project graph',
                 count($lanes).(count($lanes) === 1 ? ' task' : ' tasks').' · '.count($nodes).' records · '.count($blockers).(count($blockers) === 1 ? ' blocker' : ' blockers'),
-                'Each lane is a saved task. From top to bottom: what it may change, its attempts, their checks, and what blocked it or came out. This page rebuilds the graph from saved records. It does not start an agent or open a pull request.',
             ),
             new Plate(body: [
                 new Field('Workspace', Press::set('workspace'), $workspace, 'Molly indexes the saved tasks of this directory.'.($database === '' ? '' : " The graph file is {$database}.")),

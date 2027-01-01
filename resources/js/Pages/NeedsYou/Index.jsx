@@ -23,7 +23,6 @@ export default function Index({ inbox, decideUrl }) {
         <Page title="Needs you">
             <Heading
                 kicker={open.length === 0 ? 'Nothing is waiting' : `${open.length} waiting for you`}
-                lede="Work that stopped because a person has to look at it. Open one to see the change, what the checks said, and the decision it waits for."
             >
                 What needs <Grad>you.</Grad>
             </Heading>

@@ -34,7 +34,6 @@ export default function Status({ work, writers, health, readinessUrl, needsYouUr
         <Page title="Status">
             <Heading
                 kicker={work.running.length ? `${work.running.length} running now` : 'Nothing is running'}
-                lede="What Molly works on now, which model writes it, what she did last, and whether this machine is ready for more. The page reads the saved records again every 5 seconds."
             >
                 What is happening <Grad>now.</Grad>
             </Heading>
