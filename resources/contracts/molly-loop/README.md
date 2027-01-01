@@ -33,7 +33,7 @@ MOLLY_WRITE_SCHEMAS=1 cargo test -p molly-loop --test dto_schema_drift
 | File | Document |
 | --- | --- |
 | `<step>.output.schema.json` | What a step hands on: `{"schema_version": 1, "record": {...}}` |
-| `<step>.input.schema.json` | What a step receives: `schema_version`, the change record, and the earlier records that its check reads |
+| `<step>.input.schema.json` | What a step receives: `schema_version`, the change record, and the earlier records that its check reads or that the step writes about. `follow_up` receives all of them. |
 | `output.schema.json`, `input.schema.json` | The same documents for any step, with a `step` tag first |
 
 The same command rewrites `crates/molly-loop/tests/fixtures/handoff-example.json`, the outputs and inputs of the example run as Rust prints them.

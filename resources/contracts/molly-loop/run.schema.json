@@ -1830,6 +1830,13 @@
               "items": {
                 "$ref": "#/$defs/insight"
               }
+            },
+            "seams": {
+              "description": "Every seam that the change uses, so that the tests can be written from them. Left out when the caller does not record seams.",
+              "type": "array",
+              "items": {
+                "$ref": "#/$defs/seam"
+              }
             }
           }
         },
@@ -2250,6 +2257,35 @@
           "type": "integer",
           "minimum": 0,
           "maximum": 4294967295
+        }
+      }
+    },
+    "seam": {
+      "description": "One place where the framework lets the change go, with what a test of it needs to know.",
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "name": {
+          "type": "string"
+        },
+        "documentation": {
+          "description": "What the documentation shows, with a citation for each example. When there is none, an unknown claim says where somebody looked.",
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/claim"
+          }
+        },
+        "patterns": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        },
+        "advice": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
         }
       }
     },

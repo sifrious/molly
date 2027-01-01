@@ -385,6 +385,83 @@ fn the_input_carries_every_record_that_the_check_reads() {
     }
 }
 
+/// A step that writes about the change or watches it needs the fix, not only the records that
+/// its check reads.
+#[test]
+fn the_later_steps_receive_the_fix_and_what_they_write_about() {
+    use Step::{Fix, Inventory, Monitor, PlanComparison, Publish, Statement, SystemCheck};
+    let (run, _) = example_run();
+    let before_follow_up: Vec<Step> = Step::ALL
+        .into_iter()
+        .filter(|s| *s < Step::FollowUp)
+        .collect();
+    for (step, expected) in [
+        (PlanComparison, vec![Statement, Inventory, Fix, SystemCheck]),
+        (Step::Drafts, vec![Statement, Fix, PlanComparison]),
+        (Monitor, vec![Fix, Publish]),
+        (Step::Compare, vec![Statement, Fix, Monitor]),
+        (Step::FollowUp, before_follow_up),
+    ] {
+        let input = StepInput::from_run(&run, step).unwrap();
+        let carried: Vec<Step> = input.records().iter().map(Record::step).collect();
+        assert_eq!(carried, expected, "{step}");
+    }
+}
+
+/// The gaps of the example's statement with these seams.
+fn gaps_with_seams(seams: Option<Value>) -> Vec<String> {
+    let (run, texts) = example_run();
+    let mut document = saved_records()
+        .into_iter()
+        .find(|r| r["step"] == "statement")
+        .unwrap();
+    if let Some(seams) = seams {
+        document["seams"] = seams;
+    }
+    let statement: Record = serde_json::from_value(document).unwrap();
+    let hypothesis = run.record(Step::Hypothesis).cloned().unwrap();
+    let evidence = run.record(Step::Evidence).cloned().unwrap();
+    let small = run_of(&run, [hypothesis, evidence, statement]);
+    let gaps = json!(missing(&small, &texts, Step::Statement));
+    let gaps = gaps.as_array().unwrap().iter();
+    gaps.map(|gap| gap["field"].as_str().unwrap().to_owned())
+        .collect()
+}
+
+#[test]
+fn a_statement_may_leave_out_its_seams_and_keeps_its_digest() {
+    assert!(gaps_with_seams(None).is_empty());
+    let (run, _) = example_run();
+    let printed = json!(run.record(Step::Statement).unwrap());
+    assert!(printed.get("seams").is_none());
+}
+
+#[test]
+fn each_listed_seam_needs_a_name_and_documentation_that_is_cited_or_marked_as_not_found() {
+    let statement = saved_records()
+        .into_iter()
+        .find(|r| r["step"] == "statement")
+        .unwrap();
+    let cited = statement["location"].clone();
+    let absent = json!({"grade": "unknown", "reason": "The MCP Tools guide shows no example."});
+    let seam =
+        |documentation: Value| json!([{"name": "MCP Tools", "documentation": documentation}]);
+    assert!(gaps_with_seams(Some(seam(json!([cited])))).is_empty());
+    assert!(gaps_with_seams(Some(seam(json!([absent])))).is_empty());
+    assert_eq!(gaps_with_seams(Some(json!([]))), ["seams"]);
+    assert_eq!(
+        gaps_with_seams(Some(seam(json!([])))),
+        ["seams[0].documentation"]
+    );
+    let unnamed = json!([{"documentation": [absent]}]);
+    assert_eq!(gaps_with_seams(Some(unnamed)), ["seams[0].name"]);
+    let uncited = json!([{"grade": "assumed", "text": "Tools return text."}]);
+    assert_eq!(
+        gaps_with_seams(Some(seam(uncited))),
+        ["seams[0].documentation[0]"]
+    );
+}
+
 #[test]
 fn an_input_without_a_record_that_the_step_needs_is_refused() {
     let (run, _) = example_run();

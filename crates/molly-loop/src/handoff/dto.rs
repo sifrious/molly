@@ -172,8 +172,8 @@ pub struct SystemCheckInput {
     pub fix: Fix,
 }
 
-/// What the plan comparison receives: the plan, the locked tests, and what the system check
-/// found.
+/// What the plan comparison receives: the plan, the locked tests, the fix, and what the system
+/// check found.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct PlanComparisonInput {
@@ -181,15 +181,19 @@ pub struct PlanComparisonInput {
     pub change: ChangeRecord,
     pub statement: Statement,
     pub inventory: Inventory,
+    pub fix: Fix,
     pub system_check: SystemCheck,
 }
 
-/// What the drafts step receives: the plan comparison.
+/// What the drafts step receives: the statement and the fix to write about, and the plan
+/// comparison.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct DraftsInput {
     pub schema_version: SchemaVersion,
     pub change: ChangeRecord,
+    pub statement: Statement,
+    pub fix: Fix,
     pub plan_comparison: PlanComparison,
 }
 
@@ -203,31 +207,45 @@ pub struct PublishInput {
     pub drafts: Option<Drafts>,
 }
 
-/// What the monitor step receives: the receipts, or `null` when nothing was published.
+/// What the monitor step receives: the fix to watch, and the receipts, or `null` when nothing
+/// was published.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct MonitorInput {
     pub schema_version: SchemaVersion,
     pub change: ChangeRecord,
+    pub fix: Fix,
     pub publish: Option<Publish>,
 }
 
-/// What the compare step receives: the plan, and the monitor record when the monitor ran.
+/// What the compare step receives: the plan, the fix, and the monitor record when the monitor
+/// ran.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct CompareInput {
     pub schema_version: SchemaVersion,
     pub change: ChangeRecord,
     pub statement: Statement,
+    pub fix: Fix,
     pub monitor: Option<Monitor>,
 }
 
-/// What the follow-up step receives: the monitor and compare records, when those steps ran.
+/// What the follow-up step receives: every earlier record. A step that had nothing to do has
+/// `null`.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct FollowUpInput {
     pub schema_version: SchemaVersion,
     pub change: ChangeRecord,
+    pub hypothesis: Hypothesis,
+    pub evidence: Evidence,
+    pub statement: Statement,
+    pub inventory: Inventory,
+    pub fix: Fix,
+    pub system_check: SystemCheck,
+    pub plan_comparison: PlanComparison,
+    pub drafts: Option<Drafts>,
+    pub publish: Option<Publish>,
     pub monitor: Option<Monitor>,
     pub compare: Option<Compare>,
 }
@@ -398,6 +416,12 @@ impl StepInput {
                 .cloned()
                 .ok_or_else(|| need(Step::Hypothesis))
         };
+        let evidence = || {
+            earlier
+                .evidence()
+                .cloned()
+                .ok_or_else(|| need(Step::Evidence))
+        };
         let statement = || {
             earlier
                 .statement()
@@ -409,6 +433,19 @@ impl StepInput {
                 .inventory()
                 .cloned()
                 .ok_or_else(|| need(Step::Inventory))
+        };
+        let fix = || earlier.fix().cloned().ok_or_else(|| need(Step::Fix));
+        let system_check = || {
+            earlier
+                .system_check()
+                .cloned()
+                .ok_or_else(|| need(Step::SystemCheck))
+        };
+        let plan_comparison = || {
+            earlier
+                .plan_comparison()
+                .cloned()
+                .ok_or_else(|| need(Step::PlanComparison))
         };
         Ok(match step {
             Step::Hypothesis => Self::Hypothesis(Box::new(HypothesisInput {
@@ -424,10 +461,7 @@ impl StepInput {
                 schema_version,
                 change,
                 hypothesis: hypothesis()?,
-                evidence: earlier
-                    .evidence()
-                    .cloned()
-                    .ok_or_else(|| need(Step::Evidence))?,
+                evidence: evidence()?,
             })),
             Step::Inventory => Self::Inventory(Box::new(InventoryInput {
                 schema_version,
@@ -444,25 +478,22 @@ impl StepInput {
                 schema_version,
                 change,
                 statement: statement()?,
-                fix: earlier.fix().cloned().ok_or_else(|| need(Step::Fix))?,
+                fix: fix()?,
             })),
             Step::PlanComparison => Self::PlanComparison(Box::new(PlanComparisonInput {
                 schema_version,
                 change,
                 statement: statement()?,
                 inventory: inventory()?,
-                system_check: earlier
-                    .system_check()
-                    .cloned()
-                    .ok_or_else(|| need(Step::SystemCheck))?,
+                fix: fix()?,
+                system_check: system_check()?,
             })),
             Step::Drafts => Self::Drafts(Box::new(DraftsInput {
                 schema_version,
                 change,
-                plan_comparison: earlier
-                    .plan_comparison()
-                    .cloned()
-                    .ok_or_else(|| need(Step::PlanComparison))?,
+                statement: statement()?,
+                fix: fix()?,
+                plan_comparison: plan_comparison()?,
             })),
             Step::Publish => Self::Publish(Box::new(PublishInput {
                 schema_version,
@@ -472,17 +503,28 @@ impl StepInput {
             Step::Monitor => Self::Monitor(Box::new(MonitorInput {
                 schema_version,
                 change,
+                fix: fix()?,
                 publish: earlier.publish().cloned(),
             })),
             Step::Compare => Self::Compare(Box::new(CompareInput {
                 schema_version,
                 change,
                 statement: statement()?,
+                fix: fix()?,
                 monitor: earlier.monitor().cloned(),
             })),
             Step::FollowUp => Self::FollowUp(Box::new(FollowUpInput {
                 schema_version,
                 change,
+                hypothesis: hypothesis()?,
+                evidence: evidence()?,
+                statement: statement()?,
+                inventory: inventory()?,
+                fix: fix()?,
+                system_check: system_check()?,
+                plan_comparison: plan_comparison()?,
+                drafts: earlier.drafts().cloned(),
+                publish: earlier.publish().cloned(),
                 monitor: earlier.monitor().cloned(),
                 compare: earlier.compare().cloned(),
             })),
@@ -514,18 +556,38 @@ impl StepInput {
             Self::PlanComparison(input) => vec![
                 statement(&input.statement),
                 Record::Inventory(input.inventory.clone()),
+                Record::Fix(input.fix.clone()),
                 Record::SystemCheck(input.system_check.clone()),
             ],
-            Self::Drafts(input) => vec![Record::PlanComparison(input.plan_comparison.clone())],
+            Self::Drafts(input) => vec![
+                statement(&input.statement),
+                Record::Fix(input.fix.clone()),
+                Record::PlanComparison(input.plan_comparison.clone()),
+            ],
             Self::Publish(input) => input.drafts.iter().cloned().map(Record::Drafts).collect(),
-            Self::Monitor(input) => input.publish.iter().cloned().map(Record::Publish).collect(),
+            Self::Monitor(input) => {
+                let mut records = vec![Record::Fix(input.fix.clone())];
+                records.extend(input.publish.iter().cloned().map(Record::Publish));
+                records
+            }
             Self::Compare(input) => {
-                let mut records = vec![statement(&input.statement)];
+                let mut records = vec![statement(&input.statement), Record::Fix(input.fix.clone())];
                 records.extend(input.monitor.iter().map(monitor));
                 records
             }
             Self::FollowUp(input) => {
-                let mut records: Vec<Record> = input.monitor.iter().map(monitor).collect();
+                let mut records = vec![
+                    hypothesis(&input.hypothesis),
+                    Record::Evidence(Box::new(input.evidence.clone())),
+                    statement(&input.statement),
+                    Record::Inventory(input.inventory.clone()),
+                    Record::Fix(input.fix.clone()),
+                    Record::SystemCheck(input.system_check.clone()),
+                    Record::PlanComparison(input.plan_comparison.clone()),
+                ];
+                records.extend(input.drafts.iter().cloned().map(Record::Drafts));
+                records.extend(input.publish.iter().cloned().map(Record::Publish));
+                records.extend(input.monitor.iter().map(monitor));
                 records.extend(input.compare.iter().cloned().map(Record::Compare));
                 records
             }

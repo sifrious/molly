@@ -3,10 +3,13 @@
 namespace Sifrious\Molly\Loop\Handoff;
 
 use Sifrious\Molly\Loop\Handoff\Records\ChangeRecord;
+use Sifrious\Molly\Loop\Handoff\Records\Fix;
 use Sifrious\Molly\Loop\Handoff\Records\PlanComparison;
+use Sifrious\Molly\Loop\Handoff\Records\Statement;
 
 /**
- * What the drafts step receives: the plan comparison.
+ * What the drafts step receives: the statement and the fix to write about, and the plan
+ * comparison.
  *
  * Mirrors `DraftsInput` in `crates/molly-loop/src/handoff/dto.rs`.
  */
@@ -19,6 +22,8 @@ final readonly class DraftsInput implements StepInput
     public function __construct(
         public int $schemaVersion,
         public ChangeRecord $change,
+        public Statement $statement,
+        public Fix $fix,
         public PlanComparison $planComparison,
     ) {
         StepHandoff::supports($schemaVersion);
