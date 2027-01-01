@@ -474,15 +474,27 @@ fn read_head(home: &GateHome, owner: u32) -> Result<Option<(u64, String)>, LogEr
     }
 }
 
+/// How long a reader waits between two reads, and how often it reads a log that is ahead of `head`.
+const PAUSE: std::time::Duration = std::time::Duration::from_millis(50);
+const READS_WHILE_AHEAD: usize = 20;
+
 /// Read and verify the whole log. See the module header for every check. A log that fails is read
-/// once more after a moment, because another molly-gate may be between its two writes.
+/// once more after a moment, because another molly-gate may be between its two writes. A log that
+/// is one line ahead is what that looks like, so it gets up to a second for the second write.
 pub fn read(home: &GateHome) -> Result<Log, LogError> {
     match load(home) {
         Ok((log, false)) => return Ok(log),
         Err(error @ LogError::Io(_)) => return Err(error),
-        Ok((_, true)) | Err(_) => std::thread::sleep(std::time::Duration::from_millis(50)),
+        Ok((_, true)) | Err(_) => std::thread::sleep(PAUSE),
     }
-    let (log, ahead) = load(home)?;
+    let (mut log, mut ahead) = load(home)?;
+    for _ in 0..READS_WHILE_AHEAD {
+        if !ahead {
+            break;
+        }
+        std::thread::sleep(PAUSE);
+        (log, ahead) = load(home)?;
+    }
     match log.records.last() {
         Some(last) if ahead && last.seq == 1 => Err(LogError::Interrupted(
             "The log has decisions but no head.".to_owned(),
