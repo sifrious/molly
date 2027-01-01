@@ -1,0 +1,5 @@
+<?php
+it('builds a temporary index with searchable content', function () {
+    $index = Search::index('temporary-index');
+    expect($index)->not->toBeNull();
+});

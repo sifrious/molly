@@ -1,0 +1,98 @@
+{
+  "schema_version": 1,
+  "seam_id": "statamic-cms/statamic-search-indexes",
+  "pack_version": "1.0.0",
+  "template_version": "1.0.0",
+  "package": {
+    "name": "statamic/cms",
+    "versions": "^5.0 || ^6.0"
+  },
+  "source_guide_id": "MME-6500",
+  "guide_url": "https://linear.app/sifirous/issue/MME-6500",
+  "tickets": {
+    "parent": "MME-6820",
+    "generator": "MME-6821",
+    "verification": "MME-6822"
+  },
+  "layer": "Infrastructure seams",
+  "adapter": "search-indexes",
+  "capabilities": [
+    "php",
+    "pest",
+    "statamic-search"
+  ],
+  "files": [
+    "manifest.json",
+    "instructions.md",
+    "input.schema.json",
+    "plan.json",
+    "examples/good.pest.stub",
+    "examples/bad.pest.stub",
+    "templates/feature.pest.stub"
+  ],
+  "cases": [
+    {
+      "id": "build_index",
+      "target_caller": "Statamic\\Facades\\Search",
+      "fixture": "temporary-index",
+      "assertion": "Search::index('temporary-index') returns a non-null index and results() matches the expected result count",
+      "red_reason": "temporary index is not built or searchable content is not indexed, so the index is null or the result count is wrong"
+    },
+    {
+      "id": "select_index_per_site",
+      "target_caller": "Statamic\\Facades\\Search",
+      "fixture": "temporary-index",
+      "assertion": "Search::index('temporary-index', '<site>') selects the index for the configured site and results() matches the expected result count",
+      "red_reason": "index is not selected per site, so the wrong site's index is returned or the result count is wrong"
+    },
+    {
+      "id": "insert",
+      "target_caller": "Statamic\\Facades\\Search",
+      "fixture": "temporary-index",
+      "assertion": "Search::index('temporary-index') after inserting searchable content returns a non-null index with the expected result count",
+      "red_reason": "searchable content is not inserted into the index, so the result count is wrong"
+    },
+    {
+      "id": "update",
+      "target_caller": "Statamic\\Facades\\Search",
+      "fixture": "temporary-index",
+      "assertion": "Search::index('temporary-index') after updating searchable content returns a non-null index with the expected result count",
+      "red_reason": "searchable content is not updated in the index, so the result count is wrong"
+    },
+    {
+      "id": "delete",
+      "target_caller": "Statamic\\Facades\\Search",
+      "fixture": "temporary-index",
+      "assertion": "Search::index('temporary-index') after deleting searchable content returns a non-null index with the expected result count",
+      "red_reason": "searchable content is not deleted from the index, so the result count is wrong"
+    },
+    {
+      "id": "paginate",
+      "target_caller": "Statamic\\Facades\\Search",
+      "fixture": "temporary-index",
+      "assertion": "Search::index('temporary-index') paginates results with the configured per_page and page and results() matches the expected result count",
+      "red_reason": "pagination is not applied, so the result count is wrong"
+    },
+    {
+      "id": "empty_query",
+      "target_caller": "Statamic\\Facades\\Search",
+      "fixture": "temporary-index",
+      "assertion": "Search::index('temporary-index') with an empty query returns a non-null index with zero results and status empty",
+      "red_reason": "empty query is not handled, so the index returns results or the wrong status"
+    },
+    {
+      "id": "driver_api_match",
+      "target_caller": "Statamic\\Facades\\Search",
+      "fixture": "temporary-index",
+      "assertion": "Search::index('temporary-index') matches the configured driver API and results() matches the expected result count",
+      "red_reason": "configured driver API is not matched, so the index is null or the result count is wrong"
+    },
+    {
+      "id": "sandbox_engine",
+      "target_caller": "Statamic\\Facades\\Search",
+      "fixture": "temporary-index",
+      "assertion": "Search::index('temporary-index') uses the sandbox engine for the remote search contract and results() matches the expected result count",
+      "red_reason": "sandbox engine is not used for the remote search contract, so the index is null or the result count is wrong"
+    }
+  ]
+}

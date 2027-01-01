@@ -1,0 +1,346 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "schema_version",
+    "name",
+    "symbol",
+    "path",
+    "target_state",
+    "test_path",
+    "production_paths",
+    "accepted_state",
+    "fixtures",
+    "cases",
+    "negative_control",
+    "verification_path"
+  ],
+  "properties": {
+    "schema_version": {
+      "const": 1
+    },
+    "name": {
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 120
+    },
+    "symbol": {
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 200
+    },
+    "path": {
+      "type": "string",
+      "pattern": "^(app|routes|resources)/[A-Za-z0-9_/-]+\\.php$"
+    },
+    "target_state": {
+      "enum": [
+        "existing",
+        "planned"
+      ]
+    },
+    "test_path": {
+      "type": "string",
+      "pattern": "^tests/Feature/[A-Za-z0-9_/-]+Test\\.php$"
+    },
+    "production_paths": {
+      "type": "array",
+      "minItems": 1,
+      "uniqueItems": true,
+      "items": {
+        "type": "string",
+        "pattern": "^(app|routes|resources)/[A-Za-z0-9_./-]+$"
+      }
+    },
+    "accepted_state": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "index",
+        "site",
+        "driver",
+        "searchable",
+        "query",
+        "pagination",
+        "empty_query",
+        "sandbox_engine"
+      ],
+      "properties": {
+        "index": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 100
+        },
+        "site": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 100
+        },
+        "driver": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 100
+        },
+        "searchable": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 200
+        },
+        "query": {
+          "type": "string",
+          "maxLength": 200
+        },
+        "pagination": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "per_page",
+            "page"
+          ],
+          "properties": {
+            "per_page": {
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 100
+            },
+            "page": {
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 100
+            }
+          }
+        },
+        "empty_query": {
+          "type": "boolean"
+        },
+        "sandbox_engine": {
+          "type": "boolean"
+        }
+      }
+    },
+    "fixtures": {
+      "type": "array",
+      "minItems": 1,
+      "maxItems": 30,
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "id",
+          "description",
+          "index",
+          "site",
+          "driver",
+          "searchable",
+          "content",
+          "query",
+          "pagination",
+          "empty_query",
+          "sandbox_engine"
+        ],
+        "properties": {
+          "id": {
+            "type": "string",
+            "pattern": "^[a-z][a-z0-9_-]*$"
+          },
+          "description": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 200
+          },
+          "index": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 100
+          },
+          "site": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 100
+          },
+          "driver": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 100
+          },
+          "searchable": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 200
+          },
+          "content": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 2000
+          },
+          "query": {
+            "type": "string",
+            "maxLength": 200
+          },
+          "pagination": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": [
+              "per_page",
+              "page"
+            ],
+            "properties": {
+              "per_page": {
+                "type": "integer",
+                "minimum": 1,
+                "maximum": 100
+              },
+              "page": {
+                "type": "integer",
+                "minimum": 1,
+                "maximum": 100
+              }
+            }
+          },
+          "empty_query": {
+            "type": "boolean"
+          },
+          "sandbox_engine": {
+            "type": "boolean"
+          }
+        }
+      }
+    },
+    "cases": {
+      "type": "array",
+      "minItems": 1,
+      "maxItems": 30,
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "id",
+          "description",
+          "fixture_id",
+          "operation",
+          "expected",
+          "before"
+        ],
+        "properties": {
+          "id": {
+            "type": "string",
+            "pattern": "^[a-z][a-z0-9_-]*$"
+          },
+          "description": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 200
+          },
+          "fixture_id": {
+            "type": "string",
+            "pattern": "^[a-z][a-z0-9_-]*$"
+          },
+          "operation": {
+            "enum": [
+              "build_index",
+              "select_index_per_site",
+              "insert",
+              "update",
+              "delete",
+              "paginate",
+              "empty_query",
+              "driver_api_match",
+              "sandbox_engine"
+            ]
+          },
+          "expected": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": [
+              "status",
+              "results",
+              "message"
+            ],
+            "properties": {
+              "status": {
+                "enum": [
+                  "ok",
+                  "empty",
+                  "error"
+                ]
+              },
+              "results": {
+                "type": "integer",
+                "minimum": 0,
+                "maximum": 1000
+              },
+              "message": {
+                "type": "string",
+                "maxLength": 2000
+              }
+            }
+          },
+          "before": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": [
+              "status",
+              "results",
+              "message"
+            ],
+            "properties": {
+              "status": {
+                "enum": [
+                  "ok",
+                  "empty",
+                  "error"
+                ]
+              },
+              "results": {
+                "type": "integer",
+                "minimum": 0,
+                "maximum": 1000
+              },
+              "message": {
+                "type": "string",
+                "maxLength": 2000
+              }
+            }
+          }
+        }
+      }
+    },
+    "negative_control": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "path",
+        "find",
+        "replace",
+        "case_id"
+      ],
+      "properties": {
+        "path": {
+          "type": "string"
+        },
+        "find": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 1000
+        },
+        "replace": {
+          "type": "string",
+          "maxLength": 1000
+        },
+        "case_id": {
+          "type": "string",
+          "pattern": "^[a-z][a-z0-9_-]*$"
+        }
+      }
+    },
+    "verification_path": {
+      "type": "string",
+      "enum": [
+        "baseline_red",
+        "already_implemented"
+      ],
+      "description": "Choose already_implemented explicitly when intake should be GREEN. No historical RED is claimed."
+    }
+  }
+}
