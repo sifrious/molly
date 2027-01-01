@@ -5,7 +5,7 @@
 //! `MOLLY_WRITE_SCHEMAS=1 cargo test -p molly-loop --test dto_schema_drift`, and review the
 //! diff with the PHP mirror in `src/Loop/Handoff/`.
 
-use molly_loop::handoff::{StepInput, read_step_record, schema_files};
+use molly_loop::handoff::{StepInput, read_step_record, result_schema_files, schema_files};
 use molly_loop::run::Run;
 use molly_loop::step::Step;
 use serde_json::{Value, json};
@@ -17,8 +17,21 @@ fn manifest() -> PathBuf {
     PathBuf::from(env!("CARGO_MANIFEST_DIR"))
 }
 
-fn folder() -> PathBuf {
-    manifest().join("../../resources/contracts/molly-loop/steps")
+/// Every generated schema, by its folder in `resources/contracts/molly-loop`.
+fn folders() -> [(PathBuf, Vec<(String, Value)>); 2] {
+    let contracts = manifest().join("../../resources/contracts/molly-loop");
+    [
+        (contracts.join("steps"), schema_files()),
+        (contracts.join("results"), result_schema_files()),
+    ]
+}
+
+fn every_schema() -> impl Iterator<Item = (PathBuf, Value)> {
+    let files = |(folder, files): (PathBuf, Vec<(String, Value)>)| {
+        let path = move |(name, schema): (String, Value)| (folder.join(name), schema);
+        files.into_iter().map(path)
+    };
+    folders().into_iter().flat_map(files)
 }
 
 fn writing() -> bool {
@@ -61,19 +74,18 @@ fn read(path: &Path) -> Value {
 }
 
 #[test]
-fn the_checked_in_step_schemas_match_the_rust_types() {
+fn the_checked_in_schemas_match_the_rust_types() {
     let mut drifted = Vec::new();
-    for (name, schema) in schema_files() {
-        let path = folder().join(&name);
+    for (path, schema) in every_schema() {
         if writing() {
-            fs::create_dir_all(folder()).unwrap();
+            fs::create_dir_all(path.parent().unwrap()).unwrap();
             write(&path, &schema);
             continue;
         }
         let found = fs::read_to_string(&path).ok();
         let found: Option<Value> = found.and_then(|text| serde_json::from_str(&text).ok());
         if found.as_ref() != Some(&schema) {
-            drifted.push(name);
+            drifted.push(path);
         }
     }
     assert!(
@@ -84,20 +96,23 @@ fn the_checked_in_step_schemas_match_the_rust_types() {
 }
 
 #[test]
-fn the_folder_holds_no_other_schema() {
+fn the_folders_hold_no_other_schema() {
     if writing() {
         return;
     }
-    let expected: BTreeSet<String> = schema_files().into_iter().map(|(name, _)| name).collect();
-    let entries = fs::read_dir(folder()).unwrap();
-    let names = entries.map(|entry| entry.unwrap().file_name().into_string().unwrap());
-    let found: BTreeSet<String> = names.filter(|name| name.ends_with(".json")).collect();
-    assert_eq!(found, expected);
+    for (folder, files) in folders() {
+        let expected: BTreeSet<String> = files.into_iter().map(|(name, _)| name).collect();
+        let entries = fs::read_dir(folder).unwrap();
+        let names = entries.map(|entry| entry.unwrap().file_name().into_string().unwrap());
+        let found: BTreeSet<String> = names.filter(|name| name.ends_with(".json")).collect();
+        assert_eq!(found, expected);
+    }
 }
 
 #[test]
 fn every_schema_is_a_valid_draft_2020_12_schema() {
-    for (name, schema) in schema_files() {
+    for (path, schema) in every_schema() {
+        let name = path.display();
         assert_eq!(
             schema["$schema"], "https://json-schema.org/draft/2020-12/schema",
             "{name}"

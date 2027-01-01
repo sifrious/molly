@@ -8,14 +8,18 @@
 //! suggestion for a misspelled field and the accepted values of an enum, and
 //! [`format_repair_prompt`] turns it into a prompt for the model that wrote the document.
 //!
+//! The Tarpit check and the verifier are not steps of the loop. What they hand over has the same
+//! envelope, in [`TarpitOutput`] and [`VerificationOutput`].
+//!
 //! The schemas are checked in under `resources/contracts/molly-loop/steps/`, where
 //! `tests/dto_schema_drift.rs` compares them with [`schema_files`] and the PHP mirror in
-//! `src/Loop/Handoff/` reads them.
+//! `src/Loop/Handoff/` reads them. The two results are beside them in `results/`.
 
 mod check;
 mod dto;
 mod entering;
 mod repair;
+mod results;
 mod upgrade;
 
 pub use check::{ErrorKind, FieldError, check_against, schema_for, validate};
@@ -29,6 +33,13 @@ pub use dto::{
 pub(crate) use entering::read_record;
 pub use entering::{Refusal, read_document};
 pub use repair::format_repair_prompt;
+pub use results::{
+    TarpitCheck, TarpitClassification, TarpitFinding, TarpitFindingSeverity, TarpitMeasured,
+    TarpitOutput, TarpitReview, TarpitSeverity, TarpitStatus, TarpitStructure, Verification,
+    VerificationCase, VerificationCaseStatus, VerificationCheck, VerificationCommand,
+    VerificationExceeded, VerificationIsolation, VerificationLimits, VerificationOutcome,
+    VerificationOutput, VerificationResult, VerificationSweep,
+};
 pub use upgrade::{read_step_record, upgrade_step_record};
 
 use schemars::{JsonSchema, Schema, SchemaGenerator, json_schema};
@@ -101,8 +112,8 @@ pub fn read<T: DeserializeOwned + JsonSchema>(document: &Value) -> Result<T, Vec
     })
 }
 
-/// Where the step schemas are published.
-const BASE: &str = "https://github.com/sifrious/molly/resources/contracts/molly-loop/steps/";
+/// Where the schemas are published.
+const BASE: &str = "https://github.com/sifrious/molly/resources/contracts/molly-loop/";
 
 /// The schemas in `resources/contracts/molly-loop/steps/`, by file name: the input and the
 /// output of each step, and the two envelopes that take any step.
@@ -172,7 +183,30 @@ pub fn schema_files() -> Vec<(String, Value)> {
             schema_for::<FollowUpOutput>(),
         ),
     ];
-    let with_id = |(name, schema): (&str, Value)| (name.to_owned(), identified(name, schema));
+    let with_id = |(name, schema): (&str, Value)| {
+        (
+            name.to_owned(),
+            identified(&format!("steps/{name}"), schema),
+        )
+    };
+    files.into_iter().map(with_id).collect()
+}
+
+/// The schemas in `resources/contracts/molly-loop/results/`, by file name: what the Tarpit check
+/// and the verifier hand over.
+#[must_use]
+pub fn result_schema_files() -> Vec<(String, Value)> {
+    let files = [
+        ("tarpit.schema.json", schema_for::<TarpitOutput>()),
+        (
+            "verification.schema.json",
+            schema_for::<VerificationOutput>(),
+        ),
+    ];
+    let with_id = |(name, schema): (&str, Value)| {
+        let schema = identified(&format!("results/{name}"), schema);
+        (name.to_owned(), schema)
+    };
     files.into_iter().map(with_id).collect()
 }
 

@@ -8,6 +8,7 @@
 use std::time::Duration;
 
 use molly_complexity::structure::{php_encode, to_php};
+use molly_loop::handoff::{FieldError, TarpitOutput};
 use serde_json::{Map, Value, json};
 use sha2::{Digest, Sha256};
 
@@ -66,6 +67,14 @@ impl Review {
             "findings": self.findings.iter().map(Finding::to_value).collect::<Vec<_>>(),
             "structure": self.structure,
         })
+    }
+
+    /// The versioned document that hands the review of these files over.
+    ///
+    /// # Errors
+    /// Every field that the schema refuses.
+    pub fn to_handoff(&self, files: &[String]) -> Result<TarpitOutput, Vec<FieldError>> {
+        TarpitOutput::from_review(self.to_value(), files)
     }
 }
 

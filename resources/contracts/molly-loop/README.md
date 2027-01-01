@@ -53,6 +53,17 @@ A refused field has a path, such as `record.plan.review.checks_run[0]`, a messag
 
 For an unknown field, `suggestion` names the field with the nearest name when the edit distance is at most a third of that name's length (at least 2), or when one name contains the other and the shorter has four or more characters. `format_repair_prompt` in Rust and `RepairPrompt::format()` in PHP turn the errors into the same prompt for a model, one line for each field. A `schema_version` that the build does not read is then the only error, because a document of another version follows other rules.
 
+### Results of the Tarpit check and the verifier
+
+The Tarpit check and the verifier are not steps, and their results are not entries of a run. They have the same envelope, `{"schema_version": 1, "record": {...}}`, with schemas in `results/`:
+
+| File | Document | Made by |
+| --- | --- | --- |
+| `tarpit.schema.json` | The findings of a complexity review, with the severity of the worst one as `blocking`, `warning` or `none` | `Review::to_handoff` in `molly-tarpit` |
+| `verification.schema.json` | The verdict about a change, with the checks and commands behind it | `VerificationOutput::from_verdict` in `molly-loop` |
+
+`TarpitOutput` and `VerificationOutput` in `src/Loop/Handoff` read and print them in PHP. Nothing writes these documents during a run yet. `verdict.json` keeps its form, without an envelope.
+
 ### Saved records of version 0
 
 A run journal keeps each step record without a version: `{"step": "fix", ...fields}`. `upgrade_step_record` and `StepHandoff::upgradeRecord()` move such a record to version 1, `{"step": "fix", "schema_version": 1, "record": {...fields}}`. `read_step_record` and `StepHandoff::readRecord()` read a record of either version. A higher version, such as one from a newer build, is refused with `unsupported_version`.

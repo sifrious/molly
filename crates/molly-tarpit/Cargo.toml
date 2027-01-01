@@ -10,6 +10,7 @@ rust-version.workspace = true
 
 [dependencies]
 molly-complexity.workspace = true
+molly-loop = { path = "../molly-loop" }
 molly-phpjson = { path = "../molly-phpjson" }
 molly-provider = { path = "../molly-provider" }
 regex.workspace = true
