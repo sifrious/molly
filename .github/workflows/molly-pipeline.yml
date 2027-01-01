@@ -42,6 +42,10 @@ jobs:
           composer install --no-interaction --prefer-dist --no-progress --no-scripts
           test -x vendor/bin/pest
           php vendor/bin/pest --version
+      # The verifier refuses a PHP folder that other accounts can change, and the runner's
+      # Homebrew Cellar is writable by its group.
+      - name: Take group write permission off the Homebrew Cellar
+        run: chmod g-w /opt/homebrew/Cellar
       - name: Test full Rust workspace with macOS verifier isolation
         env:
           MOLLY_ENV_FILE: /dev/null
