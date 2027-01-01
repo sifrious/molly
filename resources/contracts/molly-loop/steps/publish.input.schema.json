@@ -1,0 +1,336 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://github.com/sifrious/molly/resources/contracts/molly-loop/steps/publish.input.schema.json",
+  "title": "PublishInput",
+  "description": "What the publish step receives: the drafts, or `null` when the drafts step had nothing to\ndo.",
+  "type": "object",
+  "additionalProperties": false,
+  "properties": {
+    "schema_version": {
+      "type": "integer",
+      "const": 1
+    },
+    "change": {
+      "$ref": "#/$defs/ChangeRecord"
+    },
+    "drafts": {
+      "anyOf": [
+        {
+          "$ref": "#/$defs/Drafts"
+        },
+        {
+          "type": "null"
+        }
+      ]
+    }
+  },
+  "required": [
+    "schema_version",
+    "change"
+  ],
+  "$defs": {
+    "ChangeRecord": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "schema_version": {
+          "type": "string",
+          "const": "loop-change.v1"
+        },
+        "id": {
+          "type": "string"
+        },
+        "source": {
+          "$ref": "#/$defs/Source"
+        },
+        "source_id": {
+          "type": "string"
+        },
+        "occurred_at": {
+          "type": "string"
+        },
+        "signal": {
+          "type": "string"
+        },
+        "signal_sha256": {
+          "type": "string"
+        },
+        "provenance": {
+          "$ref": "#/$defs/Provenance"
+        },
+        "parent": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/Parent"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        }
+      },
+      "required": [
+        "schema_version",
+        "id",
+        "source",
+        "source_id",
+        "occurred_at",
+        "signal",
+        "signal_sha256",
+        "provenance"
+      ],
+      "description": "One incoming change. Read its fields through the methods: a record never changes."
+    },
+    "Source": {
+      "oneOf": [
+        {
+          "type": "string",
+          "enum": [
+            "merge_request",
+            "telegram",
+            "sentry",
+            "mixpanel",
+            "prompt",
+            "other"
+          ]
+        },
+        {
+          "type": "string",
+          "const": "review",
+          "description": "Another person's pull or merge request, read to review it. Such a run proposes and\nnever changes their branch."
+        },
+        {
+          "type": "string",
+          "const": "follow_up",
+          "description": "Work that an earlier run left."
+        }
+      ],
+      "description": "Where a signal came from."
+    },
+    "Provenance": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "recorded_by": {
+          "type": "string",
+          "description": "The program or command that made the record."
+        },
+        "recorded_at": {
+          "type": "string",
+          "description": "When it was recorded, in RFC 3339."
+        },
+        "command_id": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "description": "The id of the command that carried the change, when there was one."
+        },
+        "locator": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "description": "Where to open the original."
+        }
+      },
+      "required": [
+        "recorded_by",
+        "recorded_at"
+      ],
+      "description": "Who recorded the change, and when."
+    },
+    "Parent": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "change": {
+          "type": "string",
+          "description": "The id of the parent's change record."
+        },
+        "depth": {
+          "type": "integer",
+          "format": "uint32",
+          "minimum": 0,
+          "description": "How many runs came before this one. The first follow-up has depth 1."
+        }
+      },
+      "required": [
+        "change",
+        "depth"
+      ],
+      "description": "The run that a follow-up came from."
+    },
+    "Drafts": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "items": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/Draft"
+          },
+          "default": []
+        }
+      },
+      "description": "Everything that should be written about the change, as drafts."
+    },
+    "Draft": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "id": {
+          "type": "string",
+          "default": ""
+        },
+        "kind": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/DraftKind"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null
+        },
+        "title": {
+          "type": "string",
+          "default": ""
+        },
+        "purpose": {
+          "type": "string",
+          "description": "What the reader needs it for.",
+          "default": ""
+        },
+        "location": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/Location"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null
+        },
+        "sha256": {
+          "type": "string",
+          "description": "The digest of the draft's text.",
+          "default": ""
+        },
+        "seen_by_others": {
+          "type": "boolean",
+          "description": "Whether other people see a published documentation page. The other kinds always reach\nother people.",
+          "default": false
+        }
+      },
+      "description": "One piece of documentation or communication, written and not yet published."
+    },
+    "DraftKind": {
+      "oneOf": [
+        {
+          "type": "string",
+          "enum": [
+            "documentation",
+            "ticket",
+            "merge_request"
+          ]
+        },
+        {
+          "type": "string",
+          "const": "communication",
+          "description": "A message or a comment to somebody."
+        },
+        {
+          "type": "string",
+          "const": "push",
+          "description": "A branch to push."
+        }
+      ]
+    },
+    "Location": {
+      "oneOf": [
+        {
+          "type": "object",
+          "additionalProperties": false,
+          "properties": {
+            "kind": {
+              "type": "string",
+              "const": "repository"
+            },
+            "repository": {
+              "type": "string"
+            },
+            "path": {
+              "type": "string"
+            }
+          },
+          "required": [
+            "kind",
+            "repository",
+            "path"
+          ]
+        },
+        {
+          "type": "object",
+          "additionalProperties": false,
+          "properties": {
+            "kind": {
+              "type": "string",
+              "const": "folder"
+            },
+            "path": {
+              "type": "string"
+            }
+          },
+          "required": [
+            "kind",
+            "path"
+          ],
+          "description": "A folder that is kept, such as a notes folder, as an absolute or `~/` path."
+        },
+        {
+          "type": "object",
+          "additionalProperties": false,
+          "properties": {
+            "kind": {
+              "type": "string",
+              "const": "url"
+            },
+            "url": {
+              "type": "string"
+            }
+          },
+          "required": [
+            "kind",
+            "url"
+          ]
+        },
+        {
+          "type": "object",
+          "additionalProperties": false,
+          "properties": {
+            "kind": {
+              "type": "string",
+              "const": "record"
+            },
+            "application": {
+              "type": "string"
+            },
+            "id": {
+              "type": "string"
+            }
+          },
+          "required": [
+            "kind",
+            "application",
+            "id"
+          ],
+          "description": "A row that an application keeps in its database, for a text that has no address yet,\nsuch as the description of a merge request that nobody opened."
+        }
+      ],
+      "description": "Where a draft is kept."
+    }
+  }
+}

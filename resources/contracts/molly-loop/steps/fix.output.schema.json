@@ -1,0 +1,387 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://github.com/sifrious/molly/resources/contracts/molly-loop/steps/fix.output.schema.json",
+  "title": "FixOutput",
+  "description": "What the fix step hands over.",
+  "type": "object",
+  "additionalProperties": false,
+  "properties": {
+    "schema_version": {
+      "type": "integer",
+      "const": 1
+    },
+    "record": {
+      "$ref": "#/$defs/Fix"
+    }
+  },
+  "required": [
+    "schema_version",
+    "record"
+  ],
+  "$defs": {
+    "Fix": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "delivery": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/Delivery"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null
+        },
+        "diff": {
+          "type": "string",
+          "description": "The change as a unified diff.",
+          "default": ""
+        },
+        "files": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          },
+          "default": []
+        },
+        "lines_added": {
+          "type": "integer",
+          "format": "uint32",
+          "minimum": 0,
+          "default": 0
+        },
+        "author": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/Actor"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null
+        },
+        "given": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          },
+          "description": "The records and texts that the author was given.",
+          "default": []
+        },
+        "removed": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/Removed"
+          },
+          "default": []
+        },
+        "items": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/FixedItem"
+          },
+          "default": []
+        },
+        "control": {
+          "$ref": "#/$defs/Runs",
+          "description": "The runs of the case that worked before.",
+          "default": {
+            "passed": 0,
+            "failed": 0
+          }
+        }
+      },
+      "description": "The change, and the proof that each failing story now works."
+    },
+    "Delivery": {
+      "oneOf": [
+        {
+          "type": "string",
+          "const": "branch",
+          "description": "A branch of this run."
+        },
+        {
+          "type": "string",
+          "const": "proposal",
+          "description": "Text for the author of the reviewed change. Their branch is not touched."
+        }
+      ],
+      "description": "Where the change went."
+    },
+    "Actor": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "kind": {
+          "$ref": "#/$defs/ActorKind"
+        },
+        "name": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "kind",
+        "name"
+      ],
+      "description": "Who acted. The caller vouches for the kind: this crate cannot tell a person from a\nprogram that claims to be one."
+    },
+    "ActorKind": {
+      "type": "string",
+      "enum": [
+        "person",
+        "agent",
+        "program"
+      ]
+    },
+    "Removed": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "what": {
+          "type": "string",
+          "default": ""
+        },
+        "reason": {
+          "type": "string",
+          "default": ""
+        },
+        "citation": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/Citation"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null
+        },
+        "protected": {
+          "type": "boolean",
+          "description": "A protected test, public behavior or stored data also needs a person.",
+          "default": false
+        },
+        "approval": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/Approval"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null
+        }
+      },
+      "description": "Something that had to go before the change could be right."
+    },
+    "Citation": {
+      "oneOf": [
+        {
+          "type": "object",
+          "additionalProperties": false,
+          "properties": {
+            "kind": {
+              "type": "string",
+              "const": "text"
+            },
+            "path": {
+              "type": "string",
+              "description": "The path from the top of the repository."
+            },
+            "symbol": {
+              "type": "string",
+              "description": "The function, class, heading or entry in that file."
+            },
+            "commit": {
+              "type": "string"
+            },
+            "sha256": {
+              "type": "string",
+              "description": "The SHA-256 of the cited text."
+            }
+          },
+          "required": [
+            "kind",
+            "path",
+            "symbol",
+            "commit",
+            "sha256"
+          ],
+          "description": "Text in a repository: code, documentation, a test or a stored capture."
+        },
+        {
+          "type": "object",
+          "additionalProperties": false,
+          "properties": {
+            "kind": {
+              "type": "string",
+              "const": "signal"
+            },
+            "change": {
+              "type": "string",
+              "description": "The id of the change record."
+            },
+            "quote": {
+              "type": "string",
+              "description": "The words, exactly as the signal has them."
+            }
+          },
+          "required": [
+            "kind",
+            "change",
+            "quote"
+          ],
+          "description": "Words of the original signal."
+        }
+      ],
+      "description": "Text that backs a claim, pinned so that a later reader can tell whether it changed."
+    },
+    "Approval": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "by": {
+          "$ref": "#/$defs/Actor"
+        },
+        "covers": {
+          "type": "string",
+          "description": "The digest of what was approved. The approval ends when the digest changes."
+        }
+      },
+      "required": [
+        "by",
+        "covers"
+      ],
+      "description": "A person's approval of one exact thing."
+    },
+    "FixedItem": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "story": {
+          "type": "string",
+          "default": ""
+        },
+        "test_sha256": {
+          "type": "string",
+          "description": "The digest of the test that ran. It must be the locked one.",
+          "default": ""
+        },
+        "runs": {
+          "$ref": "#/$defs/Runs",
+          "default": {
+            "passed": 0,
+            "failed": 0
+          }
+        },
+        "after": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/Capture"
+          },
+          "description": "The same captures as in the inventory, made again.",
+          "default": []
+        }
+      },
+      "description": "One story, taken from failing to working."
+    },
+    "Runs": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "passed": {
+          "type": "integer",
+          "format": "uint32",
+          "minimum": 0,
+          "default": 0
+        },
+        "failed": {
+          "type": "integer",
+          "format": "uint32",
+          "minimum": 0,
+          "default": 0
+        }
+      },
+      "description": "How often a check passed and failed."
+    },
+    "Capture": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "case": {
+          "type": "string",
+          "default": ""
+        },
+        "kind": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/CaptureKind"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null
+        },
+        "is_control": {
+          "type": "boolean",
+          "description": "Whether the case is one that works, captured for comparison.",
+          "default": false
+        },
+        "path": {
+          "type": "string",
+          "description": "The path from the top of the repository.",
+          "default": ""
+        },
+        "sha256": {
+          "type": "string",
+          "description": "The SHA-256 of the file.",
+          "default": ""
+        },
+        "description": {
+          "type": "string",
+          "description": "What the file shows.",
+          "default": ""
+        },
+        "story": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "default": null
+        },
+        "checked_for_secrets": {
+          "type": "boolean",
+          "description": "Whether the file was checked for personal data and secrets.",
+          "default": false
+        }
+      },
+      "description": "One stored file that shows what happened in a case."
+    },
+    "CaptureKind": {
+      "oneOf": [
+        {
+          "type": "string",
+          "enum": [
+            "screenshot",
+            "recording"
+          ]
+        },
+        {
+          "type": "string",
+          "const": "output",
+          "description": "The output or log of a command, with its exit code."
+        },
+        {
+          "type": "string",
+          "const": "state",
+          "description": "A count or record that was saved, queued or sent."
+        }
+      ]
+    }
+  }
+}

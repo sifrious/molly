@@ -43,6 +43,8 @@ serde = { version = "1", features = ["derive"] }
 serde_yaml = "0.9"
 serde_json = { version = "1", features = ["preserve_order"] }
 rusqlite = { version = "0.43", features = ["bundled"] }
+schemars = { version = "1.2", features = ["preserve_order"] }
+serde_path_to_error = "0.1"
 sha2 = "0.10"
 ureq = { version = "2", default-features = false, features = ["json"] }
 url = "2"

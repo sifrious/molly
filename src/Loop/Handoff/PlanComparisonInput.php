@@ -1,0 +1,36 @@
+<?php
+
+namespace Sifrious\Molly\Loop\Handoff;
+
+use Sifrious\Molly\Loop\Handoff\Records\ChangeRecord;
+use Sifrious\Molly\Loop\Handoff\Records\Inventory;
+use Sifrious\Molly\Loop\Handoff\Records\Statement;
+use Sifrious\Molly\Loop\Handoff\Records\SystemCheck;
+
+/**
+ * What the plan comparison receives: the plan, the locked tests, and what the system check
+ * found.
+ *
+ * Mirrors `PlanComparisonInput` in `crates/molly-loop/src/handoff/dto.rs`.
+ */
+final readonly class PlanComparisonInput implements StepInput
+{
+    use MirrorsRust;
+
+    public const SCHEMA = 'plan_comparison.input.schema.json';
+
+    public function __construct(
+        public int $schemaVersion,
+        public ChangeRecord $change,
+        public Statement $statement,
+        public Inventory $inventory,
+        public SystemCheck $systemCheck,
+    ) {
+        StepHandoff::supports($schemaVersion);
+    }
+
+    public function step(): Step
+    {
+        return Step::PlanComparison;
+    }
+}

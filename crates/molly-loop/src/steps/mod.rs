@@ -32,7 +32,7 @@ use std::collections::BTreeMap;
 
 /// The record of one step.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(tag = "step", rename_all = "snake_case")]
+#[serde(tag = "step", rename_all = "snake_case", deny_unknown_fields)]
 pub enum Record {
     Hypothesis(Box<Hypothesis>),
     Evidence(Box<Evidence>),
@@ -71,7 +71,8 @@ impl<'a> Earlier<'a> {
 
     earlier!(
         hypothesis: Hypothesis, evidence: Evidence, statement: Statement, inventory: Inventory,
-        fix: Fix, system_check: SystemCheck, plan_comparison: PlanComparison, drafts: Drafts, monitor: Monitor
+        fix: Fix, system_check: SystemCheck, plan_comparison: PlanComparison, drafts: Drafts,
+        publish: Publish, monitor: Monitor, compare: Compare
     );
 }
 

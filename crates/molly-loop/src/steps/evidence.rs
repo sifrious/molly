@@ -5,10 +5,11 @@ use crate::manifest::Manifest;
 use crate::repeat::{ConditionMap, Runs};
 use crate::search::{Absence, Existence};
 use crate::triage::Authority;
+use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 
 /// What the test of the hypothesis showed. Each outcome has its own next move.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
 #[serde(rename_all = "snake_case")]
 pub enum Outcome {
     /// The observed result contradicts an expectation that has authority.
@@ -22,7 +23,7 @@ pub enum Outcome {
 }
 
 /// What happened when the hypothesis was tested.
-#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
 #[serde(default, deny_unknown_fields)]
 pub struct Evidence {
     pub outcome: Option<Outcome>,

@@ -7,10 +7,11 @@ use crate::digest;
 use crate::gaps::Gaps;
 use crate::manifest::Capture;
 use crate::repeat::Runs;
+use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 
 /// Where the change went.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
 #[serde(rename_all = "snake_case")]
 pub enum Delivery {
     /// A branch of this run.
@@ -20,7 +21,7 @@ pub enum Delivery {
 }
 
 /// One story, taken from failing to working.
-#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
 #[serde(default, deny_unknown_fields)]
 pub struct FixedItem {
     pub story: String,
@@ -32,7 +33,7 @@ pub struct FixedItem {
 }
 
 /// Something that had to go before the change could be right.
-#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
 #[serde(default, deny_unknown_fields)]
 pub struct Removed {
     pub what: String,
@@ -52,7 +53,7 @@ impl Removed {
 }
 
 /// The change, and the proof that each failing story now works.
-#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
 #[serde(default, deny_unknown_fields)]
 pub struct Fix {
     pub delivery: Option<Delivery>,

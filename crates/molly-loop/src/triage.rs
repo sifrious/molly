@@ -3,13 +3,14 @@
 use crate::claim::{Citation, Claim};
 use crate::gaps::Gaps;
 use crate::search::Search;
+use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 
 /// The `schema_version` of a triage record.
 pub const SCHEMA_VERSION: &str = "loop-triage.v1";
 
 /// Who or what says that an expected result is right.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
 #[serde(tag = "kind", rename_all = "snake_case", deny_unknown_fields)]
 pub enum Authority {
     Person {
@@ -53,7 +54,7 @@ pub enum Standing {
 }
 
 /// Which actors are affected, how often, and what data is at risk.
-#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
 #[serde(default, deny_unknown_fields)]
 pub struct Impact {
     pub actors: Claim,
@@ -63,7 +64,7 @@ pub struct Impact {
 
 /// Earlier or parallel work, with the searches that looked for it. An empty list with no
 /// search means that nobody looked.
-#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
 #[serde(default, deny_unknown_fields)]
 pub struct Related {
     pub found: Vec<Claim>,
@@ -84,7 +85,7 @@ impl Related {
 }
 
 /// Something the evidence cannot settle, and the person who can.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct Question {
     pub id: String,
@@ -104,7 +105,7 @@ impl Question {
 }
 
 /// The triage of one problem in one change. A change with two problems gets two records.
-#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
 #[serde(default, deny_unknown_fields)]
 pub struct Triage {
     pub schema_version: String,

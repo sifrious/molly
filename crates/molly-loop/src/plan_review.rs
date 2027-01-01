@@ -5,10 +5,13 @@
 
 use crate::actor::Actor;
 use crate::gaps::Gaps;
+use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 
 /// One of the seven checks. JSON uses the letter.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize)]
+#[derive(
+    Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize, JsonSchema,
+)]
 pub enum Check {
     /// Derivable stored data.
     A,
@@ -53,7 +56,7 @@ impl Check {
 }
 
 /// Why a part of the plan is there.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
 #[serde(rename_all = "snake_case")]
 pub enum Label {
     /// A story fails without it.
@@ -65,7 +68,7 @@ pub enum Label {
 }
 
 /// Something that the plan adds or keeps.
-#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
 #[serde(default, deny_unknown_fields)]
 pub struct Part {
     pub name: String,
@@ -81,7 +84,7 @@ pub struct Part {
 
 /// One number from one probe, taken before the change. Measurements stay separate and are
 /// never added into a score.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct Measurement {
     pub probe: String,
@@ -92,7 +95,7 @@ pub struct Measurement {
 }
 
 /// A check that was not run, and why.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct SkippedCheck {
     pub check: Check,
@@ -101,7 +104,7 @@ pub struct SkippedCheck {
 }
 
 /// The review of one plan.
-#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
 #[serde(default, deny_unknown_fields)]
 pub struct PlanReview {
     pub checks_run: Vec<Check>,

@@ -1,0 +1,332 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://github.com/sifrious/molly/resources/contracts/molly-loop/steps/plan_comparison.output.schema.json",
+  "title": "PlanComparisonOutput",
+  "description": "What the plan comparison hands over.",
+  "type": "object",
+  "additionalProperties": false,
+  "properties": {
+    "schema_version": {
+      "type": "integer",
+      "const": 1
+    },
+    "record": {
+      "$ref": "#/$defs/PlanComparison"
+    }
+  },
+  "required": [
+    "schema_version",
+    "record"
+  ],
+  "$defs": {
+    "PlanComparison": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "resolutions": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/Resolution"
+          },
+          "default": []
+        },
+        "clashes": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/Clash"
+          },
+          "default": []
+        },
+        "open": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/OpenSystem"
+          },
+          "default": []
+        },
+        "rechecks": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/Recheck"
+          },
+          "description": "Needed when a clash was fixed.",
+          "default": []
+        }
+      },
+      "description": "The plan beside what the system check found, with every clash fixed."
+    },
+    "Resolution": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "planned": {
+          "type": "string",
+          "default": ""
+        },
+        "observed": {
+          "$ref": "#/$defs/Claim",
+          "default": {
+            "grade": "unknown",
+            "reason": "not given"
+          }
+        },
+        "follows": {
+          "type": "boolean",
+          "description": "Whether the result follows the plan.",
+          "default": false
+        },
+        "accepted_because": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "description": "Why a difference is accepted.",
+          "default": null
+        }
+      },
+      "description": "One part of the plan beside what came of it."
+    },
+    "Claim": {
+      "oneOf": [
+        {
+          "type": "object",
+          "additionalProperties": false,
+          "properties": {
+            "grade": {
+              "type": "string",
+              "const": "observed"
+            },
+            "text": {
+              "type": "string"
+            },
+            "citations": {
+              "type": "array",
+              "items": {
+                "$ref": "#/$defs/Citation"
+              }
+            }
+          },
+          "required": [
+            "grade",
+            "text",
+            "citations"
+          ],
+          "description": "Somebody or something saw it."
+        },
+        {
+          "type": "object",
+          "additionalProperties": false,
+          "properties": {
+            "grade": {
+              "type": "string",
+              "const": "inferred"
+            },
+            "text": {
+              "type": "string"
+            },
+            "citations": {
+              "type": "array",
+              "items": {
+                "$ref": "#/$defs/Citation"
+              }
+            }
+          },
+          "required": [
+            "grade",
+            "text",
+            "citations"
+          ],
+          "description": "It follows from what was seen."
+        },
+        {
+          "type": "object",
+          "additionalProperties": false,
+          "properties": {
+            "grade": {
+              "type": "string",
+              "const": "assumed"
+            },
+            "text": {
+              "type": "string"
+            }
+          },
+          "required": [
+            "grade",
+            "text"
+          ],
+          "description": "Nobody has shown it. An assumed claim supports nothing."
+        },
+        {
+          "type": "object",
+          "additionalProperties": false,
+          "properties": {
+            "grade": {
+              "type": "string",
+              "const": "unknown"
+            },
+            "reason": {
+              "type": "string"
+            }
+          },
+          "required": [
+            "grade",
+            "reason"
+          ],
+          "description": "Nobody can cite an answer. The reason says what was tried or who might know."
+        }
+      ],
+      "description": "One thing that a record says, and how it is known."
+    },
+    "Citation": {
+      "oneOf": [
+        {
+          "type": "object",
+          "additionalProperties": false,
+          "properties": {
+            "kind": {
+              "type": "string",
+              "const": "text"
+            },
+            "path": {
+              "type": "string",
+              "description": "The path from the top of the repository."
+            },
+            "symbol": {
+              "type": "string",
+              "description": "The function, class, heading or entry in that file."
+            },
+            "commit": {
+              "type": "string"
+            },
+            "sha256": {
+              "type": "string",
+              "description": "The SHA-256 of the cited text."
+            }
+          },
+          "required": [
+            "kind",
+            "path",
+            "symbol",
+            "commit",
+            "sha256"
+          ],
+          "description": "Text in a repository: code, documentation, a test or a stored capture."
+        },
+        {
+          "type": "object",
+          "additionalProperties": false,
+          "properties": {
+            "kind": {
+              "type": "string",
+              "const": "signal"
+            },
+            "change": {
+              "type": "string",
+              "description": "The id of the change record."
+            },
+            "quote": {
+              "type": "string",
+              "description": "The words, exactly as the signal has them."
+            }
+          },
+          "required": [
+            "kind",
+            "change",
+            "quote"
+          ],
+          "description": "Words of the original signal."
+        }
+      ],
+      "description": "Text that backs a claim, pinned so that a later reader can tell whether it changed."
+    },
+    "Clash": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "system": {
+          "type": "string",
+          "default": ""
+        },
+        "cause": {
+          "$ref": "#/$defs/Claim",
+          "default": {
+            "grade": "unknown",
+            "reason": "not given"
+          }
+        },
+        "fix": {
+          "type": "string",
+          "default": ""
+        },
+        "diff": {
+          "type": "string",
+          "default": ""
+        },
+        "files": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          },
+          "default": []
+        }
+      },
+      "description": "A clash with another system, and the fix made for it in this step."
+    },
+    "OpenSystem": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "system": {
+          "type": "string",
+          "default": ""
+        },
+        "next": {
+          "type": "string",
+          "default": ""
+        }
+      },
+      "description": "A system whose outcome nobody could tell, and what happens with it."
+    },
+    "Recheck": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "story": {
+          "type": "string",
+          "default": ""
+        },
+        "test_sha256": {
+          "type": "string",
+          "default": ""
+        },
+        "runs": {
+          "$ref": "#/$defs/Runs",
+          "default": {
+            "passed": 0,
+            "failed": 0
+          }
+        }
+      },
+      "description": "A locked test, run again after the clashes were fixed."
+    },
+    "Runs": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "passed": {
+          "type": "integer",
+          "format": "uint32",
+          "minimum": 0,
+          "default": 0
+        },
+        "failed": {
+          "type": "integer",
+          "format": "uint32",
+          "minimum": 0,
+          "default": 0
+        }
+      },
+      "description": "How often a check passed and failed."
+    }
+  }
+}

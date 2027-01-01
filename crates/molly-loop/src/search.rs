@@ -7,10 +7,11 @@
 use crate::claim::Citation;
 use crate::digest::is_commit;
 use crate::gaps::Gaps;
+use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 
 /// What was searched.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
 #[serde(rename_all = "snake_case")]
 pub enum SearchKind {
     /// A list that is complete, such as a route list or the cases of an enum.
@@ -23,7 +24,7 @@ pub enum SearchKind {
 }
 
 /// Something known to exist that the same search should find.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct Control {
     pub looked_for: String,
@@ -31,7 +32,7 @@ pub struct Control {
 }
 
 /// How a search result compares with the behavior that was looked for.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
 #[serde(rename_all = "snake_case")]
 pub enum Match {
     Same,
@@ -40,7 +41,7 @@ pub enum Match {
 }
 
 /// A search result that somebody read.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct Candidate {
     pub is: Match,
@@ -48,7 +49,7 @@ pub struct Candidate {
 }
 
 /// One query, saved so that no step repeats it.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct Search {
     pub kind: SearchKind,
@@ -107,7 +108,7 @@ impl Search {
 }
 
 /// What happened when the behavior was called.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
 #[serde(rename_all = "snake_case")]
 pub enum Call {
     /// The call ran and the behavior was not there.
@@ -129,7 +130,7 @@ pub enum Existence {
 }
 
 /// The searches behind a claim that something is missing.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct Absence {
     /// The behavior, described without a name: actor, motion, condition and result.

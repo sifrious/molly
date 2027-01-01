@@ -1,10 +1,11 @@
 use super::Earlier;
 use crate::claim::Claim;
 use crate::gaps::Gaps;
+use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 
 /// How the fix gets on with one other system.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
 #[serde(rename_all = "snake_case")]
 pub enum SystemOutcome {
     /// Cited evidence shows that the system still works.
@@ -14,7 +15,7 @@ pub enum SystemOutcome {
     Unknown,
 }
 
-#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
 #[serde(default, deny_unknown_fields)]
 pub struct SystemResult {
     /// The name that the plan uses.
@@ -25,7 +26,7 @@ pub struct SystemResult {
 }
 
 /// The fix, looked at from every other system that the plan names.
-#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
 #[serde(default, deny_unknown_fields)]
 pub struct SystemCheck {
     /// The digest of the fix record that was looked at.

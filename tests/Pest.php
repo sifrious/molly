@@ -23,7 +23,7 @@ use Symfony\Component\Process\Process;
 
 // These suites construct their subjects directly. Keep them on Pest's base case
 // instead of booting Testbench for every dataset row.
-$standaloneUnitDirectories = ['Contracts', 'Execution', 'Journal', 'Lessons', 'Tui', 'Verification', 'Work'];
+$standaloneUnitDirectories = ['Contracts', 'Execution', 'Journal', 'Lessons', 'Loop', 'Tui', 'Verification', 'Work'];
 $laravelUnitTargets = array_filter(
     glob(__DIR__.'/Unit/*') ?: [],
     static fn (string $path): bool => ! in_array(basename($path), $standaloneUnitDirectories, true),

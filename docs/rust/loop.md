@@ -272,6 +272,8 @@ The step records use some of these modules. No step uses `actors`, `expectations
 
 The JSON Schemas are in `resources/contracts/molly-loop/`: change, triage, desk-triage, run, check, decision, texts, run-refusal and run-result. The crate does not read them when it runs.
 
+`resources/contracts/molly-loop/steps/` holds the input and output document of each step, generated from the types in `crates/molly-loop/src/handoff`. `handoff::read` checks a document against the schema of its type and lists every refused field with its path, a kind such as `unknown_field` or `invalid_variant`, a suggested field name, and the accepted values. `handoff::format_repair_prompt` turns that list into a prompt for a model, and `handoff::read_step_record` reads a saved record without a version as version 1. `src/Loop/Handoff` in PHP reads the same documents with the same errors. The [contract README](../../resources/contracts/molly-loop/README.md#step-documents) lists the files and the error kinds.
+
 ## Limits
 
 - `molly-core run --loop` carries out only `fix`. The caller runs the other steps, stores the run and schedules the crawls.

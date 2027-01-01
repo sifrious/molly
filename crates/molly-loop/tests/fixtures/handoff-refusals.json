@@ -1,0 +1,146 @@
+[
+  {
+    "case": "null for a field that is not optional",
+    "step": "statement",
+    "set": {"/record/plan/id": null},
+    "errors": [
+      {"path": "record.plan.id", "kind": "invalid_type", "message": "invalid type: null, expected a string", "suggestion": null, "allowed_values": []}
+    ]
+  },
+  {
+    "case": "unknown field exit_code",
+    "step": "evidence",
+    "set": {"/record/reproduction/exit_code": 1},
+    "errors": [
+      {"path": "record.reproduction.exit_code", "kind": "unknown_field", "message": "unknown field `exit_code`", "suggestion": null, "allowed_values": ["path", "sha256", "command", "stated_reason", "output", "runs"]}
+    ]
+  },
+  {
+    "case": "unknown field grade",
+    "step": "system_check",
+    "set": {"/record/results/0/grade": "observed"},
+    "errors": [
+      {"path": "record.results[0].grade", "kind": "unknown_field", "message": "unknown field `grade`", "suggestion": null, "allowed_values": ["system", "outcome", "because"]}
+    ]
+  },
+  {
+    "case": "unknown field lock_command",
+    "step": "inventory",
+    "set": {"/record/items/0/test/lock_command": "vendor/bin/pest --filter=duplicate"},
+    "errors": [
+      {"path": "record.items[0].test.lock_command", "kind": "unknown_field", "message": "unknown field `lock_command`", "suggestion": "command", "allowed_values": ["path", "sha256", "command", "stated_reason", "output", "runs"]}
+    ]
+  },
+  {
+    "case": "unknown variant H",
+    "step": "statement",
+    "set": {"/record/plan/review/checks_run/0": "H"},
+    "errors": [
+      {"path": "record.plan.review.checks_run[0]", "kind": "invalid_variant", "message": "unknown variant `H`", "suggestion": null, "allowed_values": ["A", "B", "C", "D", "E", "F", "G"]}
+    ]
+  },
+  {
+    "case": "a misspelled field",
+    "step": "evidence",
+    "set": {"/record/reproduction/stated_reasn": "queued: true"},
+    "errors": [
+      {"path": "record.reproduction.stated_reasn", "kind": "unknown_field", "message": "unknown field `stated_reasn`", "suggestion": "stated_reason", "allowed_values": ["path", "sha256", "command", "stated_reason", "output", "runs"]}
+    ]
+  },
+  {
+    "case": "a claim without its grade",
+    "step": "hypothesis",
+    "set": {"/record/motive": {"text": "the agent waits for a job that does not exist"}},
+    "errors": [
+      {"path": "record.motive.grade", "kind": "missing_field", "message": "missing field `grade`", "suggestion": null, "allowed_values": ["observed", "inferred", "assumed", "unknown"]}
+    ]
+  },
+  {
+    "case": "a claim with a grade that does not exist",
+    "step": "hypothesis",
+    "set": {"/record/motive/grade": "certain"},
+    "errors": [
+      {"path": "record.motive.grade", "kind": "invalid_variant", "message": "unknown variant `certain`", "suggestion": null, "allowed_values": ["observed", "inferred", "assumed", "unknown"]}
+    ]
+  },
+  {
+    "case": "a number where an enum value is expected",
+    "step": "evidence",
+    "set": {"/record/outcome": 3},
+    "errors": [
+      {"path": "record.outcome", "kind": "invalid_type", "message": "invalid type: an integer, expected a string", "suggestion": null, "allowed_values": ["reproduced", "not_reproduced", "expectation_wrong", "already_exists"]}
+    ]
+  },
+  {
+    "case": "a count below zero",
+    "step": "inventory",
+    "set": {"/record/items/0/test/runs/passed": -1},
+    "errors": [
+      {"path": "record.items[0].test.runs.passed", "kind": "invalid_value", "message": "invalid value: -1, expected an integer from 0 to 4294967295", "suggestion": null, "allowed_values": []}
+    ]
+  },
+  {
+    "case": "a list where a record is expected",
+    "step": "drafts",
+    "set": {"/record": ["draft"]},
+    "errors": [
+      {"path": "record", "kind": "invalid_type", "message": "invalid type: a list, expected an object", "suggestion": null, "allowed_values": []}
+    ]
+  },
+  {
+    "case": "a missing record",
+    "step": "publish",
+    "set": {"/record": null},
+    "errors": [
+      {"path": "record", "kind": "invalid_type", "message": "invalid type: null, expected an object", "suggestion": null, "allowed_values": []}
+    ]
+  },
+  {
+    "case": "every wrong field at once, in the order of the schema",
+    "step": "statement",
+    "set": {
+      "/record/plan/review/checks_run/0": "H",
+      "/record/plan/id": null,
+      "/record/stories/0/grade": "observed"
+    },
+    "errors": [
+      {"path": "record.stories[0].grade", "kind": "unknown_field", "message": "unknown field `grade`", "suggestion": null, "allowed_values": ["id", "expectation", "text", "on_screen"]},
+      {"path": "record.plan.id", "kind": "invalid_type", "message": "invalid type: null, expected a string", "suggestion": null, "allowed_values": []},
+      {"path": "record.plan.review.checks_run[0]", "kind": "invalid_variant", "message": "unknown variant `H`", "suggestion": null, "allowed_values": ["A", "B", "C", "D", "E", "F", "G"]}
+    ]
+  },
+  {
+    "case": "a newer schema_version hides every other error",
+    "step": "fix",
+    "set": {"/schema_version": 2, "/record/exit_code": 0},
+    "errors": [
+      {"path": "schema_version", "kind": "unsupported_version", "message": "schema_version 2 is not supported", "suggestion": null, "allowed_values": ["1"]}
+    ]
+  },
+  {
+    "case": "a schema_version written as text",
+    "step": "monitor",
+    "set": {"/schema_version": "v1"},
+    "errors": [
+      {"path": "schema_version", "kind": "invalid_type", "message": "invalid type: a string, expected an integer", "suggestion": null, "allowed_values": []}
+    ]
+  },
+  {
+    "case": "a missing schema_version",
+    "step": "compare",
+    "set": {"/extra": true},
+    "remove": ["/schema_version"],
+    "errors": [
+      {"path": "extra", "kind": "unknown_field", "message": "unknown field `extra`", "suggestion": null, "allowed_values": ["schema_version", "record"]},
+      {"path": "schema_version", "kind": "missing_field", "message": "missing field `schema_version`", "suggestion": null, "allowed_values": []}
+    ]
+  },
+  {
+    "case": "a tag where the follow-up kind is not known",
+    "step": "follow_up",
+    "set": {"/record/work/0/kind": "refactor"},
+    "errors": [
+      {"path": "record.work[0].kind", "kind": "invalid_variant", "message": "unknown variant `refactor`", "suggestion": null, "allowed_values": ["cleanup", "should_fix", "tracking", "documentation", "parity", "new_problem"]}
+    ]
+  }
+]
