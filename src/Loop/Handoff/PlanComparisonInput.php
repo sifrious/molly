@@ -4,6 +4,7 @@ namespace Sifrious\Molly\Loop\Handoff;
 
 use Sifrious\Molly\Loop\Handoff\Records\ChangeRecord;
 use Sifrious\Molly\Loop\Handoff\Records\Fix;
+use Sifrious\Molly\Loop\Handoff\Records\GroupContext;
 use Sifrious\Molly\Loop\Handoff\Records\Inventory;
 use Sifrious\Molly\Loop\Handoff\Records\Statement;
 use Sifrious\Molly\Loop\Handoff\Records\SystemCheck;
@@ -27,6 +28,9 @@ final readonly class PlanComparisonInput implements StepInput
         public Inventory $inventory,
         public Fix $fix,
         public SystemCheck $systemCheck,
+        /** What the supervisor of the group adds. */
+        #[OmitWhenNull]
+        public ?GroupContext $groupContext = null,
     ) {
         StepHandoff::supports($schemaVersion);
     }

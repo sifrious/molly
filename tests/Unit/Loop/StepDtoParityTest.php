@@ -26,6 +26,9 @@ require_once __DIR__.'/../../Support/StepHandoffDocuments.php';
 /** The PHP class of a type under `$defs`. PHP cannot name a class Case, Match or Parent. */
 function stepDtoClass(string $definition): string
 {
+    if ($definition === 'Step') {
+        return Step::class;
+    }
     $renamed = ['Case' => 'ConditionCase', 'Match' => 'CandidateMatch', 'Parent' => 'ParentRun'];
 
     return 'Sifrious\\Molly\\Loop\\Handoff\\Records\\'.($renamed[$definition] ?? $definition);
@@ -227,6 +230,7 @@ it('has no PHP record that the schemas do not name', function () {
         }
     }
     $files = array_map(fn (string $file): string => 'Sifrious\\Molly\\Loop\\Handoff\\Records\\'.basename($file, '.php'), glob(dirname(__DIR__, 3).'/src/Loop/Handoff/Records/*.php'));
+    $named = array_values(array_diff($named, [Step::class]));
     sort($named);
     sort($files);
 

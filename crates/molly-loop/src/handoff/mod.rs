@@ -18,6 +18,7 @@
 mod check;
 mod dto;
 mod entering;
+mod group_context;
 mod repair;
 mod results;
 mod upgrade;
@@ -32,6 +33,7 @@ pub use dto::{
 };
 pub(crate) use entering::read_record;
 pub use entering::{Refusal, read_document};
+pub use group_context::{CopiedField, GroupContext};
 pub use repair::format_repair_prompt;
 pub use results::{
     TarpitCheck, TarpitClassification, TarpitFinding, TarpitFindingSeverity, TarpitMeasured,
