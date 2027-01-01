@@ -248,3 +248,148 @@ fn a_usage_error_exits_with_2_and_prints_nothing_on_standard_output() {
         assert!(String::from_utf8_lossy(&output.stderr).starts_with("Usage: molly-loop"));
     }
 }
+
+/// One misspelled field in the record of each step: where its object is, the name it should have
+/// and the name it gets.
+const MISSPELLED: [(Step, &str, &str, &str); 12] = [
+    (Step::Hypothesis, "/triage", "condition", "conditon"),
+    (
+        Step::Evidence,
+        "/reproduction",
+        "stated_reason",
+        "stated_reasn",
+    ),
+    (Step::Statement, "/plan", "files", "fils"),
+    (Step::Inventory, "/items/0/test", "command", "comand"),
+    (Step::Fix, "/items/0", "test_sha256", "test_sha265"),
+    (Step::SystemCheck, "/results/0", "outcome", "outcom"),
+    (Step::PlanComparison, "/resolutions/0", "planned", "planed"),
+    (Step::Drafts, "/items/0", "purpose", "purpse"),
+    (Step::Publish, "/items/0", "receipt", "reciept"),
+    (Step::Monitor, "/crawls/0/visits/0", "parity", "partiy"),
+    (Step::Compare, "/review", "checks_run", "check_run"),
+    (Step::FollowUp, "", "receipts", "reciepts"),
+];
+
+/// The record with the field at `pointer` renamed from `name` to `typo`.
+fn misspell(record: &Value, (pointer, name, typo): (&str, &str, &str)) -> Value {
+    let mut record = record.clone();
+    let object = record
+        .pointer_mut(pointer)
+        .unwrap()
+        .as_object_mut()
+        .unwrap();
+    let value = object.remove(name).unwrap();
+    object.insert(typo.to_owned(), value);
+    record
+}
+
+fn versioned(record: &Value) -> Value {
+    let mut fields = record.clone();
+    let step = fields.as_object_mut().unwrap().remove("step").unwrap();
+    json!({"step": step, "schema_version": 1, "record": fields})
+}
+
+/// What a command prints when it refuses the fields of a record.
+fn refused_fields(command: &str, input: &Value) -> Value {
+    let output = call(&[command], &input.to_string());
+    assert_eq!(output.status.code(), Some(1), "{command}: {output:?}");
+    serde_json::from_slice(&output.stdout).unwrap()
+}
+
+#[test]
+fn a_misspelled_field_of_any_step_is_refused_with_its_path_and_the_right_name() {
+    let mut example = example();
+    let change = example.run["change"].clone();
+    let empty = answer("start", &change);
+    for (step, pointer, name, typo) in MISSPELLED {
+        let good = example.record(step).clone();
+        let object = pointer.split('/').skip(1).fold(String::new(), |path, key| {
+            match key.parse::<usize>() {
+                Ok(index) => format!("{path}[{index}]"),
+                Err(_) => format!("{path}.{key}"),
+            }
+        });
+        let bad = misspell(&good, (pointer, name, typo));
+        for (record, inside) in [(bad.clone(), ""), (versioned(&bad), ".record")] {
+            let entry = json!({"entry": "handoff", "record": record});
+            let mut saved = empty.clone();
+            saved["entries"] = json!([entry]);
+            for (command, input, path) in [
+                ("add", json!({"run": empty, "entry": entry}), "entry.record"),
+                ("check", json!({"run": empty, "record": record}), "record"),
+                ("next", json!({"run": saved}), "run.entries[0].record"),
+            ] {
+                let printed = refused_fields(command, &input);
+                let path = format!("{path}{inside}{object}.{typo}");
+                let fields = printed["fields"].as_array().unwrap();
+                let field = fields.iter().find(|field| field["path"] == json!(path));
+                let field = field.unwrap_or_else(|| panic!("{command} {path}: {printed}"));
+                assert_eq!(field["kind"], "unknown_field", "{command} {path}");
+                assert_eq!(field["suggestion"], name, "{command} {path}");
+                let line = format!("{path}: unknown field `{typo}`, did you mean `{name}`?");
+                let error = printed["error"].as_str().unwrap();
+                assert!(error.contains(&line), "{error}");
+            }
+            let printed = refused_fields("digest", &record);
+            let path = format!("{inside}{object}.{typo}");
+            let path = path.trim_start_matches('.');
+            let fields = printed["fields"].as_array().unwrap();
+            assert!(
+                fields.iter().any(|field| field["path"] == path),
+                "{printed}"
+            );
+        }
+    }
+}
+
+#[test]
+fn a_record_gets_the_same_answers_with_and_without_its_version() {
+    let mut example = example();
+    let mut run = answer("start", &example.run["change"]);
+    let mut saved = run.clone();
+    for (step, ..) in MISSPELLED {
+        let record = example.record(step).clone();
+        let with_version = versioned(&record);
+        assert_eq!(answer("digest", &record), answer("digest", &with_version));
+        let check = |record: &Value| {
+            answer(
+                "check",
+                &json!({"run": run, "record": record, "texts": example.texts}),
+            )
+        };
+        assert_eq!(check(&record), check(&with_version));
+        let add = |record: &Value| {
+            let entry = json!({"entry": "handoff", "record": record});
+            answer("add", &json!({"run": run, "entry": entry}))
+        };
+        let added = add(&record);
+        assert_eq!(added, add(&with_version));
+        run = added;
+        let entry = json!({"entry": "handoff", "record": with_version});
+        saved["entries"].as_array_mut().unwrap().push(entry);
+        let next = |run: &Value| answer("next", &json!({"run": run, "texts": example.texts}));
+        assert_eq!(next(&run), next(&saved));
+    }
+}
+
+#[test]
+fn an_unfinished_record_is_still_an_answer_and_a_newer_version_is_refused() {
+    let mut example = example();
+    let run = answer("start", &example.run["change"]);
+    let record = json!({"step": "statement"});
+    let checked = answer("check", &json!({"run": run, "record": record}));
+    assert_eq!(checked["accepted"], false);
+
+    let mut newer = versioned(example.record(Step::Fix));
+    newer["schema_version"] = json!(2);
+    let printed = refused_fields("check", &json!({"run": run, "record": newer}));
+    assert_eq!(printed["fields"][0]["path"], "record.schema_version");
+    assert_eq!(printed["fields"][0]["kind"], "unsupported_version");
+}
+
+#[test]
+fn a_field_that_is_there_twice_is_still_refused() {
+    let input = r#"{"step": "fix", "files": [], "files": []}"#;
+    assert!(refusal("digest", input).contains("duplicate field"));
+}

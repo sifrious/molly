@@ -14,7 +14,7 @@ fn main() -> ExitCode {
     };
     let mut input = String::new();
     if let Err(error) = std::io::stdin().read_to_string(&mut input) {
-        println!("{}", refused(&error.to_string()));
+        println!("{}", refused(&error.to_string().into()));
         return ExitCode::from(1);
     }
     match answer(command, &input) {

@@ -14,6 +14,7 @@
 
 mod check;
 mod dto;
+mod entering;
 mod repair;
 mod upgrade;
 
@@ -25,6 +26,8 @@ pub use dto::{
     PlanComparisonOutput, PublishInput, PublishOutput, StatementInput, StatementOutput, StepInput,
     StepOutput, SystemCheckInput, SystemCheckOutput,
 };
+pub(crate) use entering::read_record;
+pub use entering::{Refusal, read_document};
 pub use repair::format_repair_prompt;
 pub use upgrade::{read_step_record, upgrade_step_record};
 

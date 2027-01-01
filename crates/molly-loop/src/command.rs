@@ -8,6 +8,7 @@ use crate::claim::Context;
 use crate::entry::Entry;
 use crate::facilitator::{Texts, may_act, missing, next};
 use crate::gaps::{Gaps, Missing};
+use crate::handoff::{Refusal, read_document, read_record};
 use crate::run::Run;
 use crate::steps::{FollowUp, Limits, Monitor, Record};
 use crate::triage_form::TriageForm;
@@ -72,10 +73,15 @@ struct Open {
     limits: Limits,
 }
 
-/// What a caller prints for a document that was refused.
+/// What a caller prints for a document that was refused. `fields` is there only when the step
+/// records have wrong fields.
 #[must_use]
-pub fn refused(error: &str) -> Value {
-    json!({"status": "refused", "error": error})
+pub fn refused(refusal: &Refusal) -> Value {
+    let mut document = json!({"status": "refused", "error": refusal.error});
+    if !refusal.fields.is_empty() {
+        document["fields"] = json!(refusal.fields);
+    }
+    document
 }
 
 /// Answers one command, or `None` when there is no such command.
@@ -83,23 +89,24 @@ pub fn refused(error: &str) -> Value {
 /// # Errors
 /// Why the document was refused.
 #[must_use]
-pub fn answer(command: &str, input: &str) -> Option<Result<Value, String>> {
+pub fn answer(command: &str, input: &str) -> Option<Result<Value, Refusal>> {
     Some(match command {
         "change" => read::<Arrival>(input).and_then(|arrival| {
             let record = ChangeRecord::new(arrival).map_err(|error| error.to_string())?;
             Ok(json!(record))
         }),
         "start" => read::<ChangeRecord>(input).map(|change| json!(Run::new(change))),
-        "add" => read::<Add>(input).and_then(|Add { mut run, entry }| {
+        "add" => read_document::<Add>(input.as_bytes()).and_then(|Add { mut run, entry }| {
             run.add(entry).map_err(|error| error.to_string())?;
             Ok(json!(run))
         }),
-        "check" => read::<CheckRecord>(input).and_then(check),
-        "next" => {
-            read::<RunWithTexts>(input).map(|RunWithTexts { run, texts }| decision(&run, &texts))
-        }
+        "check" => read_document::<CheckRecord>(input.as_bytes()).and_then(check),
+        "next" => read_document::<RunWithTexts>(input.as_bytes())
+            .map(|RunWithTexts { run, texts }| decision(&run, &texts)),
         "triage" => read::<CheckTriage>(input).map(|check| json!({"missing": triage_gaps(&check)})),
-        "digest" => read::<Record>(input).map(|record| json!({"sha256": record.sha256()})),
+        "digest" => {
+            read_record::<Record>(input.as_bytes()).map(|record| json!({"sha256": record.sha256()}))
+        }
         "flags" => read::<Monitor>(input).map(|monitor| json!({"flags": monitor.flags()})),
         "open" => read::<Open>(input).and_then(|o| {
             let runs = o
@@ -111,8 +118,8 @@ pub fn answer(command: &str, input: &str) -> Option<Result<Value, String>> {
     })
 }
 
-fn read<T: DeserializeOwned>(input: &str) -> Result<T, String> {
-    serde_json::from_str(input).map_err(|error| error.to_string())
+fn read<T: DeserializeOwned>(input: &str) -> Result<T, Refusal> {
+    serde_json::from_str(input).map_err(|error| error.to_string().into())
 }
 
 /// What `next` prints: the next action, whether the run may act, and the open questions.
@@ -127,7 +134,7 @@ pub fn decision(run: &Run, texts: &Texts) -> Value {
 }
 
 /// Hands the record over in a copy of the run, and says what the run would do then.
-fn check(input: CheckRecord) -> Result<Value, String> {
+fn check(input: CheckRecord) -> Result<Value, Refusal> {
     let CheckRecord {
         mut run,
         record,
