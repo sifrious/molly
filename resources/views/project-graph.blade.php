@@ -120,20 +120,21 @@
 <section class="plate" aria-label="Graph retrieval and code search">
     <div class="plate-head"><h2 class="label">Graph retrieval &amp; code representation explorer</h2><a href="{{ route('molly.loop.index') }}">Customize agentic loop &rarr;</a></div>
     <div class="plate-body">
-        <form method="get" action="{{ route('molly.graph') }}" style="display:flex;flex-direction:row;gap:8px;flex-wrap:wrap;align-items:end;margin-bottom:12px">
+        <form class="field-row filters" method="get" action="{{ route('molly.graph') }}" style="margin-bottom:12px">
             <input type="hidden" name="workspace" value="{{ $workspace }}">
-            <label style="flex:1 1 240px;margin:0">Search nodes / code files / symbols<br><input type="text" name="q" value="{{ $query ?? '' }}" placeholder="e.g. RunController, file, blocker"></label>
-            <label style="margin:0">Node type<br>
-                <select name="type">
+            <div><label for="graph-q">Search nodes / code files / symbols</label><input id="graph-q" type="text" name="q" value="{{ $query ?? '' }}" placeholder="e.g. RunController, file, blocker"></div>
+            <div>
+                <label for="graph-type">Node type</label>
+                <select id="graph-type" name="type">
                     <option value="">All types</option>
                     @foreach(array_keys($typeCounts) as $tk)
                         <option value="{{ $tk }}" {{ ($typeFilter ?? '') === $tk ? 'selected' : '' }}>{{ $types[$tk] ?? $tk }} ({{ $typeCounts[$tk] }})</option>
                     @endforeach
                 </select>
-            </label>
-            <button type="submit" style="align-self:end">Filter graph</button>
+            </div>
+            <button type="submit">Filter graph</button>
             @if(($query ?? '') !== '' || ($typeFilter ?? '') !== '')
-                <a href="{{ route('molly.graph', ['workspace' => $workspace]) }}" style="padding:8px 0">Clear</a>
+                <a href="{{ route('molly.graph', ['workspace' => $workspace]) }}">Clear</a>
             @endif
         </form>
         @php($shownNodes = $matchedNodes ?? $nodes)
@@ -145,13 +146,15 @@
         @endif
         <details class="graph-index-controls" open style="border:1px solid var(--border,#d0d7de);border-radius:8px;padding:10px;margin-bottom:12px">
             <summary style="cursor:pointer;font-weight:600">Populate Three-Graph Knowledge Store</summary>
-            <form method="post" action="{{ route('molly.graph.index') }}" style="display:grid;grid-template-columns:repeat(auto-fit,minmax(220px,1fr));gap:8px;align-items:end;margin-top:8px">
+            <form method="post" action="{{ route('molly.graph.index') }}" style="margin-top:8px">
                 @csrf
-                <label>Workspace directory<br><input class="field" type="text" name="workspace" value="{{ $workspace }}" required maxlength="4096" style="width:100%"></label>
-                <label>Workspace ID<br><input class="field" type="text" name="workspace_id" value="molly" maxlength="200" style="width:100%"></label>
-                <label>Composer package (optional, auto from composer.lock)<br><input class="field" type="text" name="package_name" placeholder="e.g. laravel/framework" maxlength="200" style="width:100%"></label>
-                <label>Framework docs directory (optional, defaults to workspace docs/)<br><input class="field" type="text" name="docs_dir" placeholder="{{ rtrim($workspace, '/') }}/docs" maxlength="4096" style="width:100%"></label>
-                <div style="display:flex;gap:8px;flex-wrap:wrap;grid-column:1/-1">
+                <div class="field-row even">
+                    <div><label for="index-workspace">Workspace directory</label><input id="index-workspace" class="field" type="text" name="workspace" value="{{ $workspace }}" required maxlength="4096"></div>
+                    <div><label for="index-workspace-id">Workspace ID</label><input id="index-workspace-id" class="field" type="text" name="workspace_id" value="molly" maxlength="200"></div>
+                    <div><label for="index-package-name">Composer package (optional, auto from composer.lock)</label><input id="index-package-name" class="field" type="text" name="package_name" placeholder="e.g. laravel/framework" maxlength="200"></div>
+                    <div><label for="index-docs-dir">Framework docs directory (optional, defaults to workspace docs/)</label><input id="index-docs-dir" class="field" type="text" name="docs_dir" placeholder="{{ rtrim($workspace, '/') }}/docs" maxlength="4096"></div>
+                </div>
+                <div class="row">
                     <button class="button" type="submit" name="kind" value="application">Index Application Code</button>
                     <button class="button" type="submit" name="kind" value="framework-docs">Index Framework Docs</button>
                     <button class="button" type="submit" name="kind" value="work">Index Work / Runs Graph</button>

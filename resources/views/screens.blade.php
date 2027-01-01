@@ -74,7 +74,7 @@
     </div>
 </section>
 <form class="plate" method="get" action="{{ route('molly.screens.index') }}" aria-label="Filter screens">
-    <div class="plate-body screen-filters">
+    <div class="plate-body field-row screen-filters">
         <input type="hidden" name="workspace" value="{{ $workspace }}">
         <div class="wide">
             <label for="q">Search name, URI or view</label>
