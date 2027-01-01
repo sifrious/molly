@@ -1,0 +1,5 @@
+<?php
+// This does not invoke the registered GraphQL extension.
+it('checks the foo query result', function () {
+    expect('bar')->toBeString();
+});
