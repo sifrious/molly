@@ -192,6 +192,16 @@ V2 is a Rust crate inside the Merry repository, proposed at `tools/shooter/` wit
 
 Newest first. Each entry is additive unless it says a fixture was wrong.
 
+### Revision 10: a hand-off from any caller (2027-01-01)
+
+Built on revision 9. Every earlier fixture is unchanged and still valid.
+
+Changed files: `schemas/handoff.schema.json`, new `fixtures/handoff/other-caller.json`, `README.md`.
+
+**handoff 1.2**
+- `producer.system` is the name of the program that wrote the hand-off. It no longer has to be `merry`, so Molly can be used without Merry.
+- `producer.merry_commit` and `dispatch.merry_folder` are required only when `producer.system` is `merry`. Merry's own hand-offs are checked as before. Molly's router and gate read neither field.
+
 ### Revision 9: independent re-review of revision 8 (2026-12-22)
 
 Built on revision 8. Every earlier fixture is unchanged and still valid.

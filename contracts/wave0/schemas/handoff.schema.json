@@ -2,8 +2,8 @@
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "$id": "https://github.com/sifrious/molly/contracts/wave0/schemas/handoff.schema.json",
   "title": "handoff.json",
-  "x-revision": "1.1",
-  "description": "What Merry hands Molly for one change object, written by M2 after the test is locked (lifecycle stage 7, lock-the-test) and read by Molly's router (R2) and run (molly-core run). It is immutable: a later attempt reuses the same file, and its SHA-256 is quoted in route.json and in the handoff message. task is a complete Molly task.json (molly-run Task, deny_unknown_fields); M2 writes it byte for byte to dispatch.task_file as well.",
+  "x-revision": "1.2",
+  "description": "What a caller, such as Merry, hands Molly for one change object. Any program may write it: the fields that name Merry are required only when producer.system is merry. In Merry it is written by M2 after the test is locked (lifecycle stage 7, lock-the-test) and read by Molly's router (R2) and run (molly-core run). It is immutable: a later attempt reuses the same file, and its SHA-256 is quoted in route.json and in the handoff message. task is a complete Molly task.json (molly-run Task, deny_unknown_fields); M2 writes it byte for byte to dispatch.task_file as well.",
   "type": "object",
   "additionalProperties": false,
   "required": ["schema_version", "handoff_id", "created_at", "producer", "lifecycle_stage", "next_stage", "track", "change", "mapping", "test_lock", "gap_proof", "sensitive", "pinned_tier", "task", "dispatch", "refs"],
@@ -14,11 +14,11 @@
     "producer": {
       "type": "object",
       "additionalProperties": false,
-      "required": ["system", "merry_commit", "operation"],
+      "required": ["system", "operation"],
       "properties": {
-        "system": { "const": "merry" },
-        "merry_commit": { "$ref": "common.schema.json#/$defs/commit" },
-        "operation": { "$ref": "common.schema.json#/$defs/ulid", "description": "The loop.handoff operation that wrote this file." }
+        "system": { "type": "string", "pattern": "^[a-z0-9][a-z0-9._-]{0,79}$", "description": "The program that wrote this file: merry, or the name of any other caller." },
+        "merry_commit": { "$ref": "common.schema.json#/$defs/commit", "description": "Required when system is merry." },
+        "operation": { "$ref": "common.schema.json#/$defs/ulid", "description": "The operation that wrote this file, loop.handoff in Merry." }
       }
     },
     "lifecycle_stage": { "const": "lock-the-test", "description": "The lifecycle stage that writes a hand-off." },
@@ -167,19 +167,26 @@
       "description": "Where M2 puts things for molly-core run (--task, --evidence, --state, --run-id).",
       "type": "object",
       "additionalProperties": false,
-      "required": ["task_file", "evidence_root", "state_root", "run_id", "merry_folder"],
+      "required": ["task_file", "evidence_root", "state_root", "run_id"],
       "properties": {
         "task_file": { "$ref": "common.schema.json#/$defs/absolute_path" },
         "evidence_root": { "$ref": "common.schema.json#/$defs/absolute_path" },
         "state_root": { "$ref": "common.schema.json#/$defs/absolute_path" },
         "run_id": { "$ref": "common.schema.json#/$defs/run_id" },
-        "merry_folder": { "$ref": "common.schema.json#/$defs/absolute_path", "description": "DispatchOperation::folder(track, stage): where M2 writes draft.md, result.json and shots/ for EvidenceStep." }
+        "merry_folder": { "$ref": "common.schema.json#/$defs/absolute_path", "description": "Required when producer.system is merry. DispatchOperation::folder(track, stage): where M2 writes draft.md, result.json and shots/ for EvidenceStep." }
       }
     },
     "refs": {
       "description": "Every source behind the hand-off: run:<id>, shot:<path>, operation:<ulid>, ask:<id>, commit:<sha>.",
       "type": "array",
       "items": { "type": "string", "pattern": "^[a-z_]+:.+$", "maxLength": 1000 }
+    }
+  },
+  "if": { "properties": { "producer": { "properties": { "system": { "const": "merry" } } } } },
+  "then": {
+    "properties": {
+      "producer": { "required": ["merry_commit"] },
+      "dispatch": { "required": ["merry_folder"] }
     }
   },
   "$defs": {
