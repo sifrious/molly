@@ -64,6 +64,9 @@ function stepDtoSchemaType(array $schema): string
     if (isset($schema['$ref'])) {
         return Str::after($schema['$ref'], '#/$defs/');
     }
+    if (! isset($schema['type'])) {
+        return 'mixed';
+    }
     $types = (array) $schema['type'];
     $type = array_values(array_diff($types, ['null']));
 
@@ -72,7 +75,7 @@ function stepDtoSchemaType(array $schema): string
         ['integer'] => 'int',
         ['boolean'] => 'bool',
         ['array'] => 'list<'.stepDtoSchemaType($schema['items']).'>',
-        ['object'] => 'map<'.stepDtoSchemaType($schema['additionalProperties']).'>',
+        ['object'] => 'map<'.stepDtoSchemaType((array) ($schema['additionalProperties'] === true ? [] : $schema['additionalProperties'])).'>',
         default => 'unknown',
     };
 }
@@ -81,8 +84,8 @@ function stepDtoSchemaType(array $schema): string
 function stepDtoPhpType(ReflectionParameter $parameter): string
 {
     $type = $parameter->getType();
-    $named = fn (string $name): string => in_array($name, ['string', 'int', 'bool'], true) ? $name : Mirror::definition($name);
-    $nullable = $type->allowsNull() ? '?' : '';
+    $named = fn (string $name): string => in_array($name, ['string', 'int', 'bool', 'mixed'], true) ? $name : Mirror::definition($name);
+    $nullable = $type->allowsNull() && $type->getName() !== 'mixed' ? '?' : '';
     if ($type->getName() !== 'array') {
         return $nullable.$named($type->getName());
     }
@@ -138,7 +141,7 @@ function stepDtoPhpFields(string $class): array
     return $fields;
 }
 
-/** @return array<string, array<string, mixed>> every type under `$defs` of the two envelopes */
+/** @return array<string, array<string, mixed>> every type under `$defs` of the two envelopes and the results */
 function stepDtoDefinitions(): array
 {
     return StepSchemas::definitions();

@@ -1,0 +1,140 @@
+[
+  {
+    "case": "a misspelled field of a Tarpit finding",
+    "document": "tarpit",
+    "set": {
+      "/record/findings/0/recomendation": "x"
+    },
+    "errors": [
+      {
+        "path": "record.findings[0].recomendation",
+        "kind": "unknown_field",
+        "message": "unknown field `recomendation`",
+        "suggestion": "recommendation",
+        "allowed_values": [
+          "code",
+          "classification",
+          "severity",
+          "path",
+          "line",
+          "problem",
+          "recommendation",
+          "observations"
+        ]
+      }
+    ]
+  },
+  {
+    "case": "a finding cannot have no severity",
+    "document": "tarpit",
+    "set": {
+      "/record/findings/0/severity": "none"
+    },
+    "errors": [
+      {
+        "path": "record.findings[0].severity",
+        "kind": "invalid_variant",
+        "message": "unknown variant `none`",
+        "suggestion": null,
+        "allowed_values": [
+          "warning",
+          "blocking"
+        ]
+      }
+    ]
+  },
+  {
+    "case": "a check with an unknown status",
+    "document": "tarpit",
+    "set": {
+      "/record/checks/A/status": "fine"
+    },
+    "errors": [
+      {
+        "path": "record.checks.A.status",
+        "kind": "invalid_variant",
+        "message": "unknown variant `fine`",
+        "suggestion": null,
+        "allowed_values": [
+          "clean",
+          "findings"
+        ]
+      }
+    ]
+  },
+  {
+    "case": "an outcome in small letters",
+    "document": "verification",
+    "set": {
+      "/record/outcome": "pass"
+    },
+    "errors": [
+      {
+        "path": "record.outcome",
+        "kind": "invalid_variant",
+        "message": "unknown variant `pass`",
+        "suggestion": null,
+        "allowed_values": [
+          "PASS",
+          "FAIL",
+          "REVIEW_REQUIRED",
+          "NOT_RUN"
+        ]
+      }
+    ]
+  },
+  {
+    "case": "a misspelled field of a command",
+    "document": "verification",
+    "set": {
+      "/record/commands/1/exit_cod": 1
+    },
+    "errors": [
+      {
+        "path": "record.commands[1].exit_cod",
+        "kind": "unknown_field",
+        "message": "unknown field `exit_cod`",
+        "suggestion": "exit_code",
+        "allowed_values": [
+          "cmd",
+          "timed_out",
+          "exit_code",
+          "error",
+          "kind",
+          "cwd",
+          "escaped_group",
+          "duration_ms",
+          "env",
+          "stdout_sha256",
+          "stderr_sha256",
+          "stdout_tail",
+          "stderr_tail",
+          "network_denied",
+          "resource_limit_exceeded",
+          "resource_watchdog_error",
+          "sweep",
+          "added",
+          "cases"
+        ]
+      }
+    ]
+  },
+  {
+    "case": "a verdict from a newer build",
+    "document": "verification",
+    "set": {
+      "/schema_version": 2
+    },
+    "errors": [
+      {
+        "path": "schema_version",
+        "kind": "unsupported_version",
+        "message": "schema_version 2 is not supported",
+        "suggestion": null,
+        "allowed_values": [
+          "1"
+        ]
+      }
+    ]
+  }
+]
