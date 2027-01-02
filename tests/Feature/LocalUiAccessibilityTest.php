@@ -174,3 +174,25 @@ it('shows change impact items in dark text and lists the revisions as plain term
     expect($xpath->query('//dl/*[not(self::dt or self::dd or self::div)]')->length)->toBe(0)
         ->and(trim($xpath->query("//dl/dt[normalize-space()='Before']/following-sibling::dd[1]")->item(0)->textContent))->toBe('a1b2c3d4e5f6');
 });
+
+it('keeps the controls of a form row level when one label wraps', function () {
+    config()->set('molly.loop.steps_path', sys_get_temp_dir().'/molly-field-rows-'.Str::uuid().'.json');
+
+    foreach (['/molly/graph', '/molly/loop'] as $page) {
+        $xpath = uiXPath($this->get($page)->assertOk()->getContent());
+        $cells = $xpath->query("//*[contains(concat(' ', @class, ' '), ' field-row ')]/div");
+
+        expect($cells->length)->toBeGreaterThan(0, $page);
+        foreach ($cells as $cell) {
+            // The label and its control are two elements, so they can take two rows of the grid.
+            $label = $xpath->query('label', $cell)->item(0);
+            $control = $xpath->query('input|select', $cell)->item(0);
+            expect($label?->getAttribute('for'))->not->toBeEmpty($page)
+                ->and($control?->getAttribute('id'))->toBe($label->getAttribute('for'), $page);
+        }
+    }
+    foreach (uiStylesheets() as $name => $css) {
+        expect(cssDeclarations($css, '.field-row > div:not(.row)') + cssDeclarations($css, '.field-row>div:not(.row)'))
+            ->toMatchArray(['grid-row' => 'span 2', 'grid-template-rows' => 'subgrid'], $name);
+    }
+});

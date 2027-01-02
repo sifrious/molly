@@ -2,7 +2,6 @@
 @section('title', 'Learning paths')
 @section('content')
 <h1>Learning paths</h1>
-<p>Goal-oriented walks over Molly's knowledge and project graphs. Each path follows graph relationships from a starting concept through connected nodes. Gaps are reported when connectivity is missing.</p>
 
 @if($templates === [])
 <p class="notice">No path templates are available. Index a knowledge graph first with <code>php artisan molly:knowledge:index laravel</code>.</p>

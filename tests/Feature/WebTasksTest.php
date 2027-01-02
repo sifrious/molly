@@ -280,7 +280,6 @@ it('renders the project graph from saved records without starting a run', functi
         ->assertSee('Project graph')
         ->assertSee('health-check')
         ->assertSee('pest blocked completion')
-        ->assertSee('This page rebuilds the graph from saved records.')
         ->assertDontSee('<script>alert(1)</script>', false);
     expect(Run::query()->where('status', 'running')->count())->toBe(0);
 });

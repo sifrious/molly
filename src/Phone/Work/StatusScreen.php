@@ -52,9 +52,8 @@ final readonly class StatusScreen
 
         $this->page = new Page([
             new Heading(
-                'What is happening now.',
+                'Status',
                 $running === [] ? 'Nothing is running' : count($running).' running now',
-                'What Molly works on now, which model writes it, what she did last, and whether this machine is ready for more. The page reads the saved records again every 5 seconds.',
             ),
             $work['error'] === null ? null : new Notice($work['error'], true),
             self::results($running, $latest, $result),

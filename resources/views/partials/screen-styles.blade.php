@@ -19,9 +19,7 @@
 .screen-caption .chip { align-self: flex-start; margin-top: 4px; }
 .screen-facts { list-style: none; margin: 0; padding: 0; display: flex; flex-wrap: wrap; gap: 4px 28px; }
 .screen-facts b { font-weight: 600; }
-.screen-filters { display: grid; grid-template-columns: minmax(200px, 2fr) repeat(5, minmax(0, 1fr)); gap: 12px; align-items: end; }
-.screen-filters > div { min-width: 0; }
-.screen-filters .row { grid-column: 1 / -1; }
+.field-row.screen-filters { grid-template-columns: minmax(200px, 2fr) repeat(5, minmax(0, 1fr)); }
 .screen-page { display: grid; grid-template-columns: 340px minmax(0, 1fr); gap: 24px; align-items: start; }
 .screen-page > * { min-width: 0; }
 .screen-page dl, .screen-about dl { grid-template-columns: minmax(0, 1fr); gap: 2px; }
@@ -49,6 +47,6 @@
 .screen-turn a { overflow-wrap: anywhere; }
 .screen-page pre { font-size: 12px; }
 .sheet code { overflow-wrap: anywhere; }
-@media (max-width: 1000px) { .screen-page { grid-template-columns: minmax(0, 1fr); } .screen-filters { grid-template-columns: repeat(2, minmax(0, 1fr)); } .screen-filters .wide { grid-column: 1 / -1; } }
+@media (max-width: 1000px) { .screen-page { grid-template-columns: minmax(0, 1fr); } .field-row.screen-filters { grid-template-columns: repeat(2, minmax(0, 1fr)); } .screen-filters .wide { grid-column: 1 / -1; } }
 @media (max-width: 700px) { .page { padding-inline: 16px; } .masthead-inner { padding-inline: 16px; } .screen-cell .screen-frame { width: min(var(--cell-small), 100%); } .screen-matrix tbody th, .screen-matrix td:not(:last-child) { width: auto; } .screen-matrix th, .screen-matrix td { padding: 7px 8px; } }
 </style>

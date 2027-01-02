@@ -13,7 +13,7 @@
     <div class="head">
         <p class="kicker">{{ $board['total'] }} {{ $board['total'] === 1 ? 'card' : 'cards' }} in {{ $board['scope'] === null ? 'every workspace' : 'one workspace' }}</p>
         <h1 class="display">Factory</h1>
-        <p class="lede">This page works without JavaScript. Read at {{ \Illuminate\Support\Carbon::createFromTimestampMs($board['observedAt'])->toDayDateTimeString() }} from {{ $board['cursor']['records'] }} saved records. Reload the page to read them again.</p>
+        <p class="lede">Read at {{ \Illuminate\Support\Carbon::createFromTimestampMs($board['observedAt'])->toDayDateTimeString() }} from {{ $board['cursor']['records'] }} saved records.</p>
     </div>
     @if($board['error'])<p class="notice errors" role="alert">{{ $board['error'] }}</p>@endif
     <nav aria-label="Workspace">

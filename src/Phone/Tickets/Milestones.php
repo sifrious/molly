@@ -44,9 +44,8 @@ final readonly class Milestones
 
         $this->page = new Page([
             new Heading(
-                'The road, in lanes.',
+                'Milestones',
                 'Linear snapshot · fetched '.TicketWords::fetchedOn($graph['fetchedAt']).' · '.count($graph['milestones']).' milestones',
-                'Each lane is a milestone from the curated order. Tickets sit in order of dependency depth, so in a lane a ticket comes after the tickets it follows. Tickets and links on the critical path say so.',
             ),
             new Line('Milestone swimlanes', 'HEADING'),
             array_map(fn (array $milestone) => self::lane($milestone, $byKey, $arrows, $graph['critical'], $ticketsUrl), $graph['milestones']),

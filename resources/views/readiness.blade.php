@@ -7,8 +7,7 @@
 @endphp
 <div class="head">
     <p class="kicker">@if($error)Workspace not found @elseif($report['ready'])No failed checks @else{{ $checks->get('failed', collect())->count() }} failed @endif</p>
-    <h1 class="display">Ready to <span class="mw-grad-word">run?</span></h1>
-    <p class="lede">The checks of <code>php artisan molly:doctor</code> for one workspace, except the database write probe. Refresh reads the checks again. It does not install a model, start a task, or write a plan row.</p>
+    <h1 class="display">Readiness</h1>
 </div>
 <form class="plate" method="get" action="{{ route('molly.readiness') }}">
     <div class="plate-body field-row">

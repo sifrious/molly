@@ -2,7 +2,6 @@
 @section('title', 'Create task')
 @section('content')
 <h1>Create task</h1>
-<p>Saving a task does not start execution. Choose a trusted, disposable workspace.</p>
 <form method="post" action="{{ route('molly.tasks.store') }}">
 @csrf
 <label for="nickname">Nickname, optional</label><input id="nickname" name="nickname" maxlength="64" value="{{ old('nickname') }}" aria-describedby="nickname-help">
@@ -13,7 +12,8 @@
 <p class="hint" id="prompt-help">Describe one small change, or import a GitHub issue below. The imported issue replaces this prompt.</p>
 <label for="issue_url">GitHub issue URL, optional</label><input id="issue_url" name="issue_url" type="url" value="{{ old('issue_url') }}" aria-describedby="issue-help">
 <p class="hint" id="issue-help">Use https://github.com/OWNER/REPOSITORY/issues/NUMBER. Import reads the issue through your signed-in GitHub CLI.</p>
-<label for="workspace">Workspace directory</label><input id="workspace" name="workspace" required value="{{ old('workspace', base_path()) }}">
+<label for="workspace">Workspace directory</label><input id="workspace" name="workspace" required value="{{ old('workspace', base_path()) }}" aria-describedby="workspace-help">
+<p class="hint" id="workspace-help">Choose a trusted, disposable workspace.</p>
 <label for="test_path">Required Pest test file</label><input id="test_path" name="test_path" required value="{{ old('test_path') }}" aria-describedby="test-help">
 <p class="hint" id="test-help">A PHP file under tests/. The implementation writer cannot change this test unless you opt in below.</p>
 <label for="paths">Files Molly may change</label><textarea id="paths" name="paths" aria-describedby="paths-help">{{ old('paths') }}</textarea>

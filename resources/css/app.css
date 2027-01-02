@@ -260,10 +260,17 @@ a.stat:hover, button.stat:hover { box-shadow: var(--shadow-card); }
 .records .value { order: 2; } .records .chip { margin: 0; }
 .records .more-text { order: 3; grid-column: 1 / -1; color: var(--soft); overflow-wrap: anywhere; }
 
-/* One form field and its button on a line. */
-.field-row { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 4px 12px; align-items: end; }
-.field-row .button { min-height: 36px; }
-.field-row .hint { grid-column: 1 / -1; margin: 0; }
+/* Form fields and their button on a line. Each field is a div with a label, then a control. The two
+   rows are shared, so the controls stay level when one label wraps. */
+.field-row { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 12px; align-items: end; }
+.field-row.even { grid-template-columns: repeat(auto-fit, minmax(min(100%, 180px), 1fr)); }
+.field-row.filters { grid-template-columns: minmax(0, 1fr); grid-auto-columns: auto; grid-auto-flow: column; }
+.field-row > div:not(.row) { display: grid; grid-row: span 2; grid-template-rows: subgrid; row-gap: 4px; align-self: stretch; min-width: 0; }
+.field-row > div > label { align-self: end; margin: 0; }
+.field-row > div > :is(input, select) { min-height: 38px; }
+.field-row > :is(button, a) { grid-row: span 2; align-self: end; justify-self: start; min-height: 38px; }
+.field-row > a:not(.button) { display: inline-flex; align-items: center; }
+.field-row > :is(.hint, .row) { grid-column: 1 / -1; margin: 0; }
 
 /* The lines of a board, drawn on the server. */
 .edges path { fill: none; }
@@ -365,7 +372,8 @@ a.stat:hover, button.stat:hover { box-shadow: var(--shadow-card); }
   .molly-now-chip > span:not(.molly-now-ticks) { display: none; }
   .masthead-inner { gap: 8px 32px; }
   .display { font-size: 34px; }
-  .field-row { grid-template-columns: minmax(0, 1fr); } .field-row .button { justify-self: start; margin-top: 6px; }
+  .field-row { grid-template-columns: minmax(0, 1fr); }
+  .field-row.filters { grid-template-columns: auto auto minmax(0, 1fr); grid-auto-flow: row; column-gap: 8px; } .field-row.filters > div:first-of-type { grid-column: 1 / -1; }
   :where(.sheet) :where(dl) { grid-template-columns: minmax(0, 1fr); gap: 2px; }
 }
 @media (prefers-reduced-motion: reduce) { .molly-now::details-content, .molly-now-toggle { transition: none; } .molly-now[data-state='running'] .molly-now-dot { animation: none; } }

@@ -25,7 +25,7 @@ final readonly class Connections
     {
         $this->content = new Stack([
             new Line('Back to '.$task, 'LINK', Press::open('/molly/tasks/'.$taskId)),
-            new Heading('Connections for '.$task, lede: 'Link an Amp thread to keep a record of where you worked on this task. Moving the thread to another task keeps the earlier association.'),
+            new Heading('Connections for '.$task),
             new Field('Amp thread ID', Press::set('thread'), $thread, 'Copy the ID from an Amp thread URL. Saving a link does not start work or verify a connection.', placeholder: 'T-00000000-0000-0000-0000-000000000000'),
             new Button('Link thread', Press::call('link', $taskId)),
             new Line('Task association history', 'HEADING'),

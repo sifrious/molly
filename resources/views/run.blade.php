@@ -90,7 +90,7 @@
         @endif
         <form class="stack" method="post" action="{{ route('molly.runs.ask', $run->id) }}">
             @csrf
-            <div class="field-row">
+            <div class="field-row even">
                 <div>
                     <label for="ask-step">Target step</label>
                     <select class="field" id="ask-step" name="step">
@@ -116,7 +116,7 @@
                     </datalist>
                 </div>
             </div>
-            <div class="field-row" id="ask-external-fields" style="display:none">
+            <div class="field-row even" id="ask-external-fields" style="display:none">
                 <div>
                     <label for="ask-endpoint">External endpoint (OpenAI-compatible)</label>
                     <input class="field" id="ask-endpoint" name="endpoint" placeholder="http://127.0.0.1:11434/v1/chat/completions">
@@ -143,7 +143,7 @@
   p.addEventListener('change', sync);
   sync();
 })();
-<\/script>
+</script>
 
 <h2 id="tarpit">Tarpit review</h2>
 <p>{{ $writer['kind'] === 'unknown' ? 'The run does not say which model reviewed the supplied files.' : $writer['name'].' reviewed the supplied files.' }} A clean review does not prove whole-repository safety.</p>

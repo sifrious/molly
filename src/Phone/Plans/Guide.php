@@ -27,7 +27,7 @@ final readonly class Guide
         public ?string $ref = null,
     ) {
         $this->body = [
-            new Heading('Planning guide', lede: 'The bundled guide connects planning questions to source excerpts. The questions help you define small tasks. The guide does not inspect your repository or generate an assessment.'),
+            new Heading('Planning guide'),
             new Line("Guide version {$version}."),
             new Line('Start a plan', 'LINK', Press::open('/molly/plans/create')),
             new Line('Questions', 'HEADING'),

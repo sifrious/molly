@@ -50,9 +50,8 @@ final readonly class Inbox
 
         $this->page = new Page([
             new Heading(
-                'What needs you.',
+                'Needs you',
                 $open === [] ? 'Nothing is waiting' : count($open).' waiting for you',
-                'Work that stopped because a person has to look at it. Open one to see the change, what the checks said, and the decision it waits for.',
             ),
             $inbox['error'] === null ? null : new Notice($inbox['error'], true),
             self::needs($open, $need),

@@ -8,8 +8,7 @@
 <div class="epic-head">
     <div class="head">
         <p class="kicker">{{ $total }} saved {{ $total === 1 ? 'task' : 'tasks' }}</p>
-        <h1 class="display">What you asked <span class="mw-grad-word">for.</span></h1>
-        <p class="lede">A task is one small change with a required Pest test. Save a prompt and the files Molly may change, then start a run. The latest 100 tasks are listed.</p>
+        <h1 class="display">Tasks</h1>
     </div>
     <a class="button" href="{{ route('molly.tasks.create') }}">Create task</a>
 </div>

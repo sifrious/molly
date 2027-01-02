@@ -18,7 +18,7 @@ beforeEach(function (): void {
 it('creates, resolves, toggles, reorders, and deletes scoped custom loop steps in canonical loop-steps.json format', function () {
     $this->get('http://localhost/molly/loop')
         ->assertOk()
-        ->assertSee('Customize every');
+        ->assertSee('Loop <span class="mw-grad-word">studio</span>', false);
 
     $this->post('http://localhost/molly/loop/steps', [
         'name' => 'Subset Blade rule',
@@ -147,7 +147,9 @@ it('renders process pipeline, prompts.jsonl conversation turns, and ask-model co
         ->assertSee('Process pipeline')
         ->assertSee('Sidecar recorded prompt for attempt 1')
         ->assertSee('Sidecar recorded model output for attempt 1')
-        ->assertSee('Ask a model about this run or step');
+        ->assertSee('Ask a model about this run or step')
+        // An escaped closing tag leaves the script open, and the browser hides the rest of the page.
+        ->assertDontSee('<\/script>', false);
 
     $this->post("http://localhost/molly/runs/{$run->id}/ask", [
         'question' => 'Why did this run pass?',

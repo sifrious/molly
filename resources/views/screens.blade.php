@@ -38,8 +38,7 @@
 @endphp
 <div class="head">
     <p class="kicker">{{ $counts['routes'] }} {{ Str::plural('route', $counts['routes']) }} · {{ $total }} {{ Str::plural('screen', $total) }} · {{ $totalViews }} Blade {{ Str::plural('view', $totalViews) }}</p>
-    <h1 class="display">What each page <span class="mw-grad-word">looks like.</span></h1>
-    <p class="lede">Screenshots of this workspace, taken from the states in its screen plan. A route can have more than one screen, such as a tab or an open menu.</p>
+    <h1 class="display">Screens</h1>
 </div>
 @unless($about['captured'])
 <div class="notice" role="status">
@@ -74,7 +73,7 @@
     </div>
 </section>
 <form class="plate" method="get" action="{{ route('molly.screens.index') }}" aria-label="Filter screens">
-    <div class="plate-body screen-filters">
+    <div class="plate-body field-row screen-filters">
         <input type="hidden" name="workspace" value="{{ $workspace }}">
         <div class="wide">
             <label for="q">Search name, URI or view</label>
