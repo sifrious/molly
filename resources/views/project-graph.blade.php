@@ -120,10 +120,10 @@
 <section class="plate" aria-label="Graph retrieval and code search">
     <div class="plate-head"><h2 class="label">Graph retrieval &amp; code representation explorer</h2><a href="{{ route('molly.loop.index') }}">Customize agentic loop &rarr;</a></div>
     <div class="plate-body">
-        <form method="get" action="{{ route('molly.graph') }}" style="display:flex;gap:8px;flex-wrap:wrap;align-items:end;margin-bottom:12px">
+        <form method="get" action="{{ route('molly.graph') }}" style="display:flex;flex-direction:row;gap:8px;flex-wrap:wrap;align-items:end;margin-bottom:12px">
             <input type="hidden" name="workspace" value="{{ $workspace }}">
-            <label>Search nodes / code files / symbols<br><input type="text" name="q" value="{{ $query ?? '' }}" placeholder="e.g. RunController, file, blocker" style="min-width:240px"></label>
-            <label>Node type<br>
+            <label style="flex:1 1 240px;margin:0">Search nodes / code files / symbols<br><input type="text" name="q" value="{{ $query ?? '' }}" placeholder="e.g. RunController, file, blocker"></label>
+            <label style="margin:0">Node type<br>
                 <select name="type">
                     <option value="">All types</option>
                     @foreach(array_keys($typeCounts) as $tk)
@@ -131,9 +131,9 @@
                     @endforeach
                 </select>
             </label>
-            <button type="submit">Filter graph</button>
+            <button type="submit" style="align-self:end">Filter graph</button>
             @if(($query ?? '') !== '' || ($typeFilter ?? '') !== '')
-                <a href="{{ route('molly.graph', ['workspace' => $workspace]) }}">Clear</a>
+                <a href="{{ route('molly.graph', ['workspace' => $workspace]) }}" style="padding:8px 0">Clear</a>
             @endif
         </form>
         @php($shownNodes = $matchedNodes ?? $nodes)
