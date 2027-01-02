@@ -1,0 +1,3680 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://github.com/sifrious/molly/resources/contracts/molly-loop/steps/input.schema.json",
+  "title": "StepInput",
+  "description": "The input of any step, tagged with the step.",
+  "oneOf": [
+    {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "step": {
+          "type": "string",
+          "const": "hypothesis"
+        },
+        "schema_version": {
+          "type": "integer",
+          "const": 1
+        },
+        "change": {
+          "$ref": "#/$defs/ChangeRecord"
+        },
+        "group_context": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/GroupContext"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "What the supervisor of the group adds."
+        }
+      },
+      "required": [
+        "step",
+        "schema_version",
+        "change"
+      ],
+      "description": "What the hypothesis step receives: the change, with its signal word for word."
+    },
+    {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "step": {
+          "type": "string",
+          "const": "evidence"
+        },
+        "schema_version": {
+          "type": "integer",
+          "const": 1
+        },
+        "change": {
+          "$ref": "#/$defs/ChangeRecord"
+        },
+        "hypothesis": {
+          "$ref": "#/$defs/Hypothesis"
+        },
+        "group_context": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/GroupContext"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "What the supervisor of the group adds."
+        }
+      },
+      "required": [
+        "step",
+        "schema_version",
+        "change",
+        "hypothesis"
+      ],
+      "description": "What the evidence step receives: the hypothesis to test."
+    },
+    {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "step": {
+          "type": "string",
+          "const": "statement"
+        },
+        "schema_version": {
+          "type": "integer",
+          "const": 1
+        },
+        "change": {
+          "$ref": "#/$defs/ChangeRecord"
+        },
+        "hypothesis": {
+          "$ref": "#/$defs/Hypothesis"
+        },
+        "evidence": {
+          "$ref": "#/$defs/Evidence"
+        },
+        "group_context": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/GroupContext"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "What the supervisor of the group adds."
+        }
+      },
+      "required": [
+        "step",
+        "schema_version",
+        "change",
+        "hypothesis",
+        "evidence"
+      ],
+      "description": "What the statement step receives: the hypothesis, whose authority can stand behind the\nexpected result, and the evidence."
+    },
+    {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "step": {
+          "type": "string",
+          "const": "inventory"
+        },
+        "schema_version": {
+          "type": "integer",
+          "const": 1
+        },
+        "change": {
+          "$ref": "#/$defs/ChangeRecord"
+        },
+        "statement": {
+          "$ref": "#/$defs/Statement"
+        },
+        "group_context": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/GroupContext"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "What the supervisor of the group adds."
+        }
+      },
+      "required": [
+        "step",
+        "schema_version",
+        "change",
+        "statement"
+      ],
+      "description": "What the inventory step receives: the statement, whose stories each need a test."
+    },
+    {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "step": {
+          "type": "string",
+          "const": "fix"
+        },
+        "schema_version": {
+          "type": "integer",
+          "const": 1
+        },
+        "change": {
+          "$ref": "#/$defs/ChangeRecord"
+        },
+        "statement": {
+          "$ref": "#/$defs/Statement"
+        },
+        "inventory": {
+          "$ref": "#/$defs/Inventory"
+        },
+        "group_context": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/GroupContext"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "What the supervisor of the group adds."
+        }
+      },
+      "required": [
+        "step",
+        "schema_version",
+        "change",
+        "statement",
+        "inventory"
+      ],
+      "description": "What the fix step receives: the plan of the statement, and the tests that the inventory\nlocked."
+    },
+    {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "step": {
+          "type": "string",
+          "const": "system_check"
+        },
+        "schema_version": {
+          "type": "integer",
+          "const": 1
+        },
+        "change": {
+          "$ref": "#/$defs/ChangeRecord"
+        },
+        "statement": {
+          "$ref": "#/$defs/Statement"
+        },
+        "fix": {
+          "$ref": "#/$defs/Fix"
+        },
+        "group_context": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/GroupContext"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "What the supervisor of the group adds."
+        }
+      },
+      "required": [
+        "step",
+        "schema_version",
+        "change",
+        "statement",
+        "fix"
+      ],
+      "description": "What the system check receives: the systems that the plan names, and the fix."
+    },
+    {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "step": {
+          "type": "string",
+          "const": "plan_comparison"
+        },
+        "schema_version": {
+          "type": "integer",
+          "const": 1
+        },
+        "change": {
+          "$ref": "#/$defs/ChangeRecord"
+        },
+        "statement": {
+          "$ref": "#/$defs/Statement"
+        },
+        "inventory": {
+          "$ref": "#/$defs/Inventory"
+        },
+        "fix": {
+          "$ref": "#/$defs/Fix"
+        },
+        "system_check": {
+          "$ref": "#/$defs/SystemCheck"
+        },
+        "group_context": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/GroupContext"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "What the supervisor of the group adds."
+        }
+      },
+      "required": [
+        "step",
+        "schema_version",
+        "change",
+        "statement",
+        "inventory",
+        "fix",
+        "system_check"
+      ],
+      "description": "What the plan comparison receives: the plan, the locked tests, the fix, and what the system\ncheck found."
+    },
+    {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "step": {
+          "type": "string",
+          "const": "drafts"
+        },
+        "schema_version": {
+          "type": "integer",
+          "const": 1
+        },
+        "change": {
+          "$ref": "#/$defs/ChangeRecord"
+        },
+        "statement": {
+          "$ref": "#/$defs/Statement"
+        },
+        "fix": {
+          "$ref": "#/$defs/Fix"
+        },
+        "plan_comparison": {
+          "$ref": "#/$defs/PlanComparison"
+        },
+        "group_context": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/GroupContext"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "What the supervisor of the group adds."
+        }
+      },
+      "required": [
+        "step",
+        "schema_version",
+        "change",
+        "statement",
+        "fix",
+        "plan_comparison"
+      ],
+      "description": "What the drafts step receives: the statement and the fix to write about, and the plan\ncomparison."
+    },
+    {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "step": {
+          "type": "string",
+          "const": "publish"
+        },
+        "schema_version": {
+          "type": "integer",
+          "const": 1
+        },
+        "change": {
+          "$ref": "#/$defs/ChangeRecord"
+        },
+        "drafts": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/Drafts"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "group_context": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/GroupContext"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "What the supervisor of the group adds."
+        }
+      },
+      "required": [
+        "step",
+        "schema_version",
+        "change"
+      ],
+      "description": "What the publish step receives: the drafts, or `null` when the drafts step had nothing to\ndo."
+    },
+    {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "step": {
+          "type": "string",
+          "const": "monitor"
+        },
+        "schema_version": {
+          "type": "integer",
+          "const": 1
+        },
+        "change": {
+          "$ref": "#/$defs/ChangeRecord"
+        },
+        "fix": {
+          "$ref": "#/$defs/Fix"
+        },
+        "publish": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/Publish"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "group_context": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/GroupContext"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "What the supervisor of the group adds."
+        }
+      },
+      "required": [
+        "step",
+        "schema_version",
+        "change",
+        "fix"
+      ],
+      "description": "What the monitor step receives: the fix to watch, and the receipts, or `null` when nothing\nwas published."
+    },
+    {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "step": {
+          "type": "string",
+          "const": "compare"
+        },
+        "schema_version": {
+          "type": "integer",
+          "const": 1
+        },
+        "change": {
+          "$ref": "#/$defs/ChangeRecord"
+        },
+        "statement": {
+          "$ref": "#/$defs/Statement"
+        },
+        "fix": {
+          "$ref": "#/$defs/Fix"
+        },
+        "monitor": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/Monitor"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "group_context": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/GroupContext"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "What the supervisor of the group adds."
+        }
+      },
+      "required": [
+        "step",
+        "schema_version",
+        "change",
+        "statement",
+        "fix"
+      ],
+      "description": "What the compare step receives: the plan, the fix, and the monitor record when the monitor\nran."
+    },
+    {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "step": {
+          "type": "string",
+          "const": "follow_up"
+        },
+        "schema_version": {
+          "type": "integer",
+          "const": 1
+        },
+        "change": {
+          "$ref": "#/$defs/ChangeRecord"
+        },
+        "hypothesis": {
+          "$ref": "#/$defs/Hypothesis"
+        },
+        "evidence": {
+          "$ref": "#/$defs/Evidence"
+        },
+        "statement": {
+          "$ref": "#/$defs/Statement"
+        },
+        "inventory": {
+          "$ref": "#/$defs/Inventory"
+        },
+        "fix": {
+          "$ref": "#/$defs/Fix"
+        },
+        "system_check": {
+          "$ref": "#/$defs/SystemCheck"
+        },
+        "plan_comparison": {
+          "$ref": "#/$defs/PlanComparison"
+        },
+        "drafts": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/Drafts"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "publish": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/Publish"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "monitor": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/Monitor"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "compare": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/Compare"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "group_context": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/GroupContext"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "What the supervisor of the group adds."
+        }
+      },
+      "required": [
+        "step",
+        "schema_version",
+        "change",
+        "hypothesis",
+        "evidence",
+        "statement",
+        "inventory",
+        "fix",
+        "system_check",
+        "plan_comparison"
+      ],
+      "description": "What the follow-up step receives: every earlier record. A step that had nothing to do has\n`null`."
+    }
+  ],
+  "$defs": {
+    "ChangeRecord": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "schema_version": {
+          "type": "string",
+          "const": "loop-change.v1"
+        },
+        "id": {
+          "type": "string"
+        },
+        "source": {
+          "$ref": "#/$defs/Source"
+        },
+        "source_id": {
+          "type": "string"
+        },
+        "occurred_at": {
+          "type": "string"
+        },
+        "signal": {
+          "type": "string"
+        },
+        "signal_sha256": {
+          "type": "string"
+        },
+        "provenance": {
+          "$ref": "#/$defs/Provenance"
+        },
+        "parent": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/Parent"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        }
+      },
+      "required": [
+        "schema_version",
+        "id",
+        "source",
+        "source_id",
+        "occurred_at",
+        "signal",
+        "signal_sha256",
+        "provenance"
+      ],
+      "description": "One incoming change. Read its fields through the methods: a record never changes."
+    },
+    "Source": {
+      "oneOf": [
+        {
+          "type": "string",
+          "enum": [
+            "merge_request",
+            "telegram",
+            "sentry",
+            "mixpanel",
+            "prompt",
+            "other"
+          ]
+        },
+        {
+          "type": "string",
+          "const": "review",
+          "description": "Another person's pull or merge request, read to review it. Such a run proposes and\nnever changes their branch."
+        },
+        {
+          "type": "string",
+          "const": "follow_up",
+          "description": "Work that an earlier run left."
+        }
+      ],
+      "description": "Where a signal came from."
+    },
+    "Provenance": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "recorded_by": {
+          "type": "string",
+          "description": "The program or command that made the record."
+        },
+        "recorded_at": {
+          "type": "string",
+          "description": "When it was recorded, in RFC 3339."
+        },
+        "command_id": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "description": "The id of the command that carried the change, when there was one."
+        },
+        "locator": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "description": "Where to open the original."
+        }
+      },
+      "required": [
+        "recorded_by",
+        "recorded_at"
+      ],
+      "description": "Who recorded the change, and when."
+    },
+    "Parent": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "change": {
+          "type": "string",
+          "description": "The id of the parent's change record."
+        },
+        "depth": {
+          "type": "integer",
+          "format": "uint32",
+          "minimum": 0,
+          "description": "How many runs came before this one. The first follow-up has depth 1."
+        }
+      },
+      "required": [
+        "change",
+        "depth"
+      ],
+      "description": "The run that a follow-up came from."
+    },
+    "GroupContext": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "guidance": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "description": "What the supervisor wants the step to know.",
+          "default": null
+        },
+        "copied": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/CopiedField"
+          },
+          "description": "Fields of earlier records that the step does not receive otherwise.",
+          "default": []
+        }
+      },
+      "description": "Context and guidance that the supervisor of a group wrote for one step."
+    },
+    "CopiedField": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "from": {
+          "$ref": "#/$defs/Step",
+          "description": "The step whose record it is."
+        },
+        "sha256": {
+          "type": "string",
+          "description": "The digest of that record."
+        },
+        "field": {
+          "type": "string",
+          "description": "Where the field is in the record, such as `plan.files`."
+        },
+        "value": {
+          "description": "The value, as the record has it."
+        }
+      },
+      "required": [
+        "from",
+        "sha256",
+        "field",
+        "value"
+      ],
+      "description": "One field of an earlier record, and where it comes from."
+    },
+    "Step": {
+      "type": "string",
+      "enum": [
+        "hypothesis",
+        "evidence",
+        "statement",
+        "inventory",
+        "fix",
+        "system_check",
+        "plan_comparison",
+        "drafts",
+        "publish",
+        "monitor",
+        "compare",
+        "follow_up"
+      ],
+      "description": "A step of the loop. The variants are in the order in which they run."
+    },
+    "Hypothesis": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "triage": {
+          "$ref": "#/$defs/Triage",
+          "default": {
+            "schema_version": "",
+            "change": "",
+            "actor": {
+              "grade": "unknown",
+              "reason": "not given"
+            },
+            "variant": null,
+            "motion": {
+              "grade": "unknown",
+              "reason": "not given"
+            },
+            "condition": {
+              "grade": "unknown",
+              "reason": "not given"
+            },
+            "expected": {
+              "grade": "unknown",
+              "reason": "not given"
+            },
+            "observed": {
+              "grade": "unknown",
+              "reason": "not given"
+            },
+            "location": {
+              "grade": "unknown",
+              "reason": "not given"
+            },
+            "authority": null,
+            "impact": {
+              "actors": {
+                "grade": "unknown",
+                "reason": "not given"
+              },
+              "frequency": {
+                "grade": "unknown",
+                "reason": "not given"
+              },
+              "data_at_risk": {
+                "grade": "unknown",
+                "reason": "not given"
+              }
+            },
+            "history": {
+              "found": [],
+              "searches": []
+            },
+            "open_questions": []
+          }
+        },
+        "motive": {
+          "$ref": "#/$defs/Claim",
+          "description": "Why the code should change.",
+          "default": {
+            "grade": "unknown",
+            "reason": "not given"
+          }
+        },
+        "environment": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          },
+          "description": "Runtime facts that could cause or hide the problem.",
+          "default": []
+        },
+        "seam_options": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          },
+          "description": "Places where the framework lets the change go. The statement step chooses one.",
+          "default": []
+        },
+        "pattern_options": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          },
+          "description": "Patterns that could fit. \"None needed\" is the usual answer.",
+          "default": []
+        },
+        "overlap": {
+          "$ref": "#/$defs/Related",
+          "description": "Other runs or open changes that touch the same files.",
+          "default": {
+            "found": [],
+            "searches": []
+          }
+        },
+        "absence": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/Absence"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "Needed when functionality seems to be missing.",
+          "default": null
+        }
+      },
+      "description": "The claim that there is a problem. The evidence step can prove it wrong."
+    },
+    "Triage": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "schema_version": {
+          "type": "string",
+          "default": ""
+        },
+        "change": {
+          "type": "string",
+          "description": "The id of the change record.",
+          "default": ""
+        },
+        "actor": {
+          "$ref": "#/$defs/Claim",
+          "description": "The role, such as `agent.mcp`.",
+          "default": {
+            "grade": "unknown",
+            "reason": "not given"
+          }
+        },
+        "variant": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/Claim"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "The state that changes what this actor can do or see, when there is one.",
+          "default": null
+        },
+        "motion": {
+          "$ref": "#/$defs/Claim",
+          "description": "What the actor does.",
+          "default": {
+            "grade": "unknown",
+            "reason": "not given"
+          }
+        },
+        "condition": {
+          "$ref": "#/$defs/Claim",
+          "description": "What must be true when they do it.",
+          "default": {
+            "grade": "unknown",
+            "reason": "not given"
+          }
+        },
+        "expected": {
+          "$ref": "#/$defs/Claim",
+          "default": {
+            "grade": "unknown",
+            "reason": "not given"
+          }
+        },
+        "observed": {
+          "$ref": "#/$defs/Claim",
+          "default": {
+            "grade": "unknown",
+            "reason": "not given"
+          }
+        },
+        "location": {
+          "$ref": "#/$defs/Claim",
+          "description": "The path and symbol where the result is decided.",
+          "default": {
+            "grade": "unknown",
+            "reason": "not given"
+          }
+        },
+        "authority": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/Authority"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null
+        },
+        "impact": {
+          "$ref": "#/$defs/Impact",
+          "default": {
+            "actors": {
+              "grade": "unknown",
+              "reason": "not given"
+            },
+            "frequency": {
+              "grade": "unknown",
+              "reason": "not given"
+            },
+            "data_at_risk": {
+              "grade": "unknown",
+              "reason": "not given"
+            }
+          }
+        },
+        "history": {
+          "$ref": "#/$defs/Related",
+          "default": {
+            "found": [],
+            "searches": []
+          }
+        },
+        "open_questions": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/Question"
+          },
+          "default": []
+        }
+      },
+      "description": "The triage of one problem in one change. A change with two problems gets two records."
+    },
+    "Claim": {
+      "oneOf": [
+        {
+          "type": "object",
+          "additionalProperties": false,
+          "properties": {
+            "grade": {
+              "type": "string",
+              "const": "observed"
+            },
+            "text": {
+              "type": "string"
+            },
+            "citations": {
+              "type": "array",
+              "items": {
+                "$ref": "#/$defs/Citation"
+              }
+            }
+          },
+          "required": [
+            "grade",
+            "text",
+            "citations"
+          ],
+          "description": "Somebody or something saw it."
+        },
+        {
+          "type": "object",
+          "additionalProperties": false,
+          "properties": {
+            "grade": {
+              "type": "string",
+              "const": "inferred"
+            },
+            "text": {
+              "type": "string"
+            },
+            "citations": {
+              "type": "array",
+              "items": {
+                "$ref": "#/$defs/Citation"
+              }
+            }
+          },
+          "required": [
+            "grade",
+            "text",
+            "citations"
+          ],
+          "description": "It follows from what was seen."
+        },
+        {
+          "type": "object",
+          "additionalProperties": false,
+          "properties": {
+            "grade": {
+              "type": "string",
+              "const": "assumed"
+            },
+            "text": {
+              "type": "string"
+            }
+          },
+          "required": [
+            "grade",
+            "text"
+          ],
+          "description": "Nobody has shown it. An assumed claim supports nothing."
+        },
+        {
+          "type": "object",
+          "additionalProperties": false,
+          "properties": {
+            "grade": {
+              "type": "string",
+              "const": "unknown"
+            },
+            "reason": {
+              "type": "string"
+            }
+          },
+          "required": [
+            "grade",
+            "reason"
+          ],
+          "description": "Nobody can cite an answer. The reason says what was tried or who might know."
+        }
+      ],
+      "description": "One thing that a record says, and how it is known."
+    },
+    "Citation": {
+      "oneOf": [
+        {
+          "type": "object",
+          "additionalProperties": false,
+          "properties": {
+            "kind": {
+              "type": "string",
+              "const": "text"
+            },
+            "path": {
+              "type": "string",
+              "description": "The path from the top of the repository."
+            },
+            "symbol": {
+              "type": "string",
+              "description": "The function, class, heading or entry in that file."
+            },
+            "commit": {
+              "type": "string"
+            },
+            "sha256": {
+              "type": "string",
+              "description": "The SHA-256 of the cited text."
+            }
+          },
+          "required": [
+            "kind",
+            "path",
+            "symbol",
+            "commit",
+            "sha256"
+          ],
+          "description": "Text in a repository: code, documentation, a test or a stored capture."
+        },
+        {
+          "type": "object",
+          "additionalProperties": false,
+          "properties": {
+            "kind": {
+              "type": "string",
+              "const": "signal"
+            },
+            "change": {
+              "type": "string",
+              "description": "The id of the change record."
+            },
+            "quote": {
+              "type": "string",
+              "description": "The words, exactly as the signal has them."
+            }
+          },
+          "required": [
+            "kind",
+            "change",
+            "quote"
+          ],
+          "description": "Words of the original signal."
+        }
+      ],
+      "description": "Text that backs a claim, pinned so that a later reader can tell whether it changed."
+    },
+    "Authority": {
+      "oneOf": [
+        {
+          "type": "object",
+          "additionalProperties": false,
+          "properties": {
+            "kind": {
+              "type": "string",
+              "const": "person"
+            },
+            "name": {
+              "type": "string"
+            },
+            "reference": {
+              "type": "string"
+            }
+          },
+          "required": [
+            "kind",
+            "name",
+            "reference"
+          ]
+        },
+        {
+          "type": "object",
+          "additionalProperties": false,
+          "properties": {
+            "kind": {
+              "type": "string",
+              "const": "ticket"
+            },
+            "reference": {
+              "type": "string"
+            }
+          },
+          "required": [
+            "kind",
+            "reference"
+          ]
+        },
+        {
+          "type": "object",
+          "additionalProperties": false,
+          "properties": {
+            "kind": {
+              "type": "string",
+              "const": "rule"
+            },
+            "citation": {
+              "$ref": "#/$defs/Citation"
+            }
+          },
+          "required": [
+            "kind",
+            "citation"
+          ],
+          "description": "A rule in the documentation."
+        },
+        {
+          "type": "object",
+          "additionalProperties": false,
+          "properties": {
+            "kind": {
+              "type": "string",
+              "const": "story"
+            },
+            "id": {
+              "type": "string"
+            }
+          },
+          "required": [
+            "kind",
+            "id"
+          ],
+          "description": "A user story that a person accepted."
+        }
+      ],
+      "description": "Who or what says that an expected result is right."
+    },
+    "Impact": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "actors": {
+          "$ref": "#/$defs/Claim",
+          "default": {
+            "grade": "unknown",
+            "reason": "not given"
+          }
+        },
+        "frequency": {
+          "$ref": "#/$defs/Claim",
+          "default": {
+            "grade": "unknown",
+            "reason": "not given"
+          }
+        },
+        "data_at_risk": {
+          "$ref": "#/$defs/Claim",
+          "default": {
+            "grade": "unknown",
+            "reason": "not given"
+          }
+        }
+      },
+      "description": "Which actors are affected, how often, and what data is at risk."
+    },
+    "Related": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "found": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/Claim"
+          },
+          "default": []
+        },
+        "searches": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/Search"
+          },
+          "default": []
+        }
+      },
+      "description": "Earlier or parallel work, with the searches that looked for it. An empty list with no\nsearch means that nobody looked."
+    },
+    "Search": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "kind": {
+          "$ref": "#/$defs/SearchKind"
+        },
+        "tool": {
+          "type": "string"
+        },
+        "query": {
+          "type": "string"
+        },
+        "scope": {
+          "type": "string"
+        },
+        "results": {
+          "type": "integer",
+          "format": "uint",
+          "minimum": 0
+        },
+        "control": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/Control"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null
+        },
+        "cannot_see": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          },
+          "description": "What this search cannot see, such as a file type that it skips.",
+          "default": []
+        },
+        "candidates": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/Candidate"
+          },
+          "description": "The results that were read.",
+          "default": []
+        }
+      },
+      "required": [
+        "kind",
+        "tool",
+        "query",
+        "scope",
+        "results"
+      ],
+      "description": "One query, saved so that no step repeats it."
+    },
+    "SearchKind": {
+      "oneOf": [
+        {
+          "type": "string",
+          "enum": [
+            "text",
+            "history",
+            "graph"
+          ]
+        },
+        {
+          "type": "string",
+          "const": "closed_list",
+          "description": "A list that is complete, such as a route list or the cases of an enum."
+        },
+        {
+          "type": "string",
+          "const": "semantic",
+          "description": "Ranked by meaning. It can add candidates and can never show absence."
+        }
+      ],
+      "description": "What was searched."
+    },
+    "Control": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "looked_for": {
+          "type": "string"
+        },
+        "found": {
+          "type": "boolean"
+        }
+      },
+      "required": [
+        "looked_for",
+        "found"
+      ],
+      "description": "Something known to exist that the same search should find."
+    },
+    "Candidate": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "is": {
+          "$ref": "#/$defs/Match"
+        },
+        "citation": {
+          "$ref": "#/$defs/Citation"
+        }
+      },
+      "required": [
+        "is",
+        "citation"
+      ],
+      "description": "A search result that somebody read."
+    },
+    "Match": {
+      "type": "string",
+      "enum": [
+        "same",
+        "partial",
+        "different"
+      ],
+      "description": "How a search result compares with the behavior that was looked for."
+    },
+    "Question": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "id": {
+          "type": "string"
+        },
+        "text": {
+          "type": "string"
+        },
+        "owner": {
+          "type": "string",
+          "description": "Who can answer it."
+        },
+        "affects_plan": {
+          "type": "boolean",
+          "description": "Whether the plan depends on the answer. Nothing acts while such a question is open."
+        }
+      },
+      "required": [
+        "id",
+        "text",
+        "owner",
+        "affects_plan"
+      ],
+      "description": "Something the evidence cannot settle, and the person who can."
+    },
+    "Absence": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "behavior": {
+          "type": "string",
+          "description": "The behavior, described without a name: actor, motion, condition and result."
+        },
+        "commit": {
+          "type": "string",
+          "description": "The commit that was searched. The record says nothing about another commit."
+        },
+        "searches": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/Search"
+          }
+        },
+        "call": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/Call"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null
+        }
+      },
+      "required": [
+        "behavior",
+        "commit",
+        "searches"
+      ],
+      "description": "The searches behind a claim that something is missing."
+    },
+    "Call": {
+      "oneOf": [
+        {
+          "type": "string",
+          "const": "missing_behavior",
+          "description": "The call ran and the behavior was not there."
+        },
+        {
+          "type": "string",
+          "const": "bootstrap_error",
+          "description": "The call could not run, so it shows nothing."
+        },
+        {
+          "type": "string",
+          "const": "worked",
+          "description": "The behavior was there."
+        }
+      ],
+      "description": "What happened when the behavior was called."
+    },
+    "Evidence": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "outcome": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/Outcome"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null
+        },
+        "reproduction": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/LockedTest"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "The smallest reproduction, saved as a check that fails.",
+          "default": null
+        },
+        "control": {
+          "$ref": "#/$defs/Runs",
+          "description": "The same check on the case that works.",
+          "default": {
+            "passed": 0,
+            "failed": 0
+          }
+        },
+        "conditions": {
+          "$ref": "#/$defs/ConditionMap",
+          "description": "When the problem happens, when it does not, and the edges.",
+          "default": {
+            "cases": []
+          }
+        },
+        "before": {
+          "$ref": "#/$defs/Manifest",
+          "description": "The captures made before anybody changed code, and the environment they were made in.",
+          "default": {
+            "environment": {
+              "commit": "",
+              "level": null,
+              "versions": {},
+              "configuration": {},
+              "seed_data": "",
+              "actor": "",
+              "device": null,
+              "replay_command": "",
+              "secrets": [],
+              "differs_from_real": []
+            },
+            "captures": []
+          }
+        },
+        "tried": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          },
+          "description": "For `not_reproduced`: every environment and case that was tried.",
+          "default": []
+        },
+        "corrected": {
+          "$ref": "#/$defs/Claim",
+          "description": "For `expectation_wrong`: the corrected expectation, and who says so.",
+          "default": {
+            "grade": "unknown",
+            "reason": "not given"
+          }
+        },
+        "corrected_by": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/Authority"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null
+        },
+        "found_at": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/Citation"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "For `already_exists`: where it is.",
+          "default": null
+        },
+        "absence": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/Absence"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "The search record, when functionality seemed to be missing.",
+          "default": null
+        }
+      },
+      "description": "What happened when the hypothesis was tested."
+    },
+    "Outcome": {
+      "oneOf": [
+        {
+          "type": "string",
+          "const": "reproduced",
+          "description": "The observed result contradicts an expectation that has authority."
+        },
+        {
+          "type": "string",
+          "const": "not_reproduced",
+          "description": "It did not happen in the environments that were tried."
+        },
+        {
+          "type": "string",
+          "const": "expectation_wrong",
+          "description": "The behavior is right and the expectation was not."
+        },
+        {
+          "type": "string",
+          "const": "already_exists",
+          "description": "The functionality that seemed to be missing was found."
+        }
+      ],
+      "description": "What the test of the hypothesis showed. Each outcome has its own next move."
+    },
+    "LockedTest": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "path": {
+          "type": "string",
+          "default": ""
+        },
+        "sha256": {
+          "type": "string",
+          "default": ""
+        },
+        "command": {
+          "type": "string",
+          "default": ""
+        },
+        "stated_reason": {
+          "type": "string",
+          "description": "Words that the failure must show. A test that fails for another reason proves nothing.",
+          "default": ""
+        },
+        "output": {
+          "type": "string",
+          "description": "What the check printed.",
+          "default": ""
+        },
+        "runs": {
+          "$ref": "#/$defs/Runs",
+          "default": {
+            "passed": 0,
+            "failed": 0
+          }
+        }
+      },
+      "description": "An automated check, locked by the digest of its file."
+    },
+    "Runs": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "passed": {
+          "type": "integer",
+          "format": "uint32",
+          "minimum": 0,
+          "default": 0
+        },
+        "failed": {
+          "type": "integer",
+          "format": "uint32",
+          "minimum": 0,
+          "default": 0
+        }
+      },
+      "description": "How often a check passed and failed."
+    },
+    "ConditionMap": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "cases": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/Case"
+          },
+          "default": []
+        }
+      },
+      "description": "The tried cases."
+    },
+    "Case": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "name": {
+          "type": "string",
+          "default": ""
+        },
+        "facts": {
+          "type": "object",
+          "additionalProperties": {
+            "type": "string"
+          },
+          "description": "The facts of the situation, by name, such as `worker` and `stopped`.",
+          "default": {}
+        },
+        "happens": {
+          "type": [
+            "boolean",
+            "null"
+          ],
+          "description": "Whether the problem happened. `None` when nobody knows.",
+          "default": null
+        },
+        "observed": {
+          "type": "string",
+          "description": "What was seen.",
+          "default": ""
+        },
+        "is_control": {
+          "type": "boolean",
+          "description": "Whether the case was tried to show where the problem stays away.",
+          "default": false
+        }
+      },
+      "description": "One tried situation, and whether the problem happened in it."
+    },
+    "Manifest": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "environment": {
+          "$ref": "#/$defs/Environment",
+          "default": {
+            "commit": "",
+            "level": null,
+            "versions": {},
+            "configuration": {},
+            "seed_data": "",
+            "actor": "",
+            "device": null,
+            "replay_command": "",
+            "secrets": [],
+            "differs_from_real": []
+          }
+        },
+        "captures": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/Capture"
+          },
+          "default": []
+        }
+      },
+      "description": "Every capture of one run, with the environment that they share."
+    },
+    "Environment": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "commit": {
+          "type": "string",
+          "default": ""
+        },
+        "level": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/Level"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null
+        },
+        "versions": {
+          "type": "object",
+          "additionalProperties": {
+            "type": "string"
+          },
+          "default": {}
+        },
+        "configuration": {
+          "type": "object",
+          "additionalProperties": {
+            "type": "string"
+          },
+          "default": {}
+        },
+        "seed_data": {
+          "type": "string",
+          "default": ""
+        },
+        "actor": {
+          "type": "string",
+          "description": "The kind of user or program that ran it.",
+          "default": ""
+        },
+        "device": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "description": "The browser or device, when the run used one.",
+          "default": null
+        },
+        "replay_command": {
+          "type": "string",
+          "default": ""
+        },
+        "secrets": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          },
+          "description": "The names of the secrets that the run needs. Their values are never stored.",
+          "default": []
+        },
+        "differs_from_real": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          },
+          "description": "How it differs from the real environment.",
+          "default": []
+        }
+      },
+      "description": "What another actor needs to repeat the run."
+    },
+    "Level": {
+      "oneOf": [
+        {
+          "type": "string",
+          "const": "production_read_only",
+          "description": "Logs and existing records. Nothing is reproduced by writing there."
+        },
+        {
+          "type": "string",
+          "const": "staging",
+          "description": "Staging, or a copy with the same services."
+        },
+        {
+          "type": "string",
+          "const": "local_real_parts",
+          "description": "The local application with a real server, browser, queue, cache and database."
+        },
+        {
+          "type": "string",
+          "const": "automated_fakes",
+          "description": "An automated test. Only the application code is real."
+        }
+      ],
+      "description": "How close an environment is to the real one, from the closest down."
+    },
+    "Capture": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "case": {
+          "type": "string",
+          "default": ""
+        },
+        "kind": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/CaptureKind"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null
+        },
+        "is_control": {
+          "type": "boolean",
+          "description": "Whether the case is one that works, captured for comparison.",
+          "default": false
+        },
+        "path": {
+          "type": "string",
+          "description": "The path from the top of the repository.",
+          "default": ""
+        },
+        "sha256": {
+          "type": "string",
+          "description": "The SHA-256 of the file.",
+          "default": ""
+        },
+        "description": {
+          "type": "string",
+          "description": "What the file shows.",
+          "default": ""
+        },
+        "story": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "default": null
+        },
+        "checked_for_secrets": {
+          "type": "boolean",
+          "description": "Whether the file was checked for personal data and secrets.",
+          "default": false
+        }
+      },
+      "description": "One stored file that shows what happened in a case."
+    },
+    "CaptureKind": {
+      "oneOf": [
+        {
+          "type": "string",
+          "enum": [
+            "screenshot",
+            "recording"
+          ]
+        },
+        {
+          "type": "string",
+          "const": "output",
+          "description": "The output or log of a command, with its exit code."
+        },
+        {
+          "type": "string",
+          "const": "state",
+          "description": "A count or record that was saved, queued or sent."
+        }
+      ]
+    },
+    "Statement": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "actor": {
+          "$ref": "#/$defs/Claim",
+          "default": {
+            "grade": "unknown",
+            "reason": "not given"
+          }
+        },
+        "motion": {
+          "$ref": "#/$defs/Claim",
+          "default": {
+            "grade": "unknown",
+            "reason": "not given"
+          }
+        },
+        "condition": {
+          "$ref": "#/$defs/Claim",
+          "default": {
+            "grade": "unknown",
+            "reason": "not given"
+          }
+        },
+        "expected": {
+          "$ref": "#/$defs/Claim",
+          "default": {
+            "grade": "unknown",
+            "reason": "not given"
+          }
+        },
+        "observed": {
+          "$ref": "#/$defs/Claim",
+          "default": {
+            "grade": "unknown",
+            "reason": "not given"
+          }
+        },
+        "location": {
+          "$ref": "#/$defs/Claim",
+          "default": {
+            "grade": "unknown",
+            "reason": "not given"
+          }
+        },
+        "disproved_by": {
+          "type": "string",
+          "description": "The check that could prove the statement wrong.",
+          "default": ""
+        },
+        "stories": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/Story"
+          },
+          "default": []
+        },
+        "plan": {
+          "$ref": "#/$defs/Plan",
+          "default": {
+            "id": "",
+            "change": "",
+            "files": [],
+            "seam": "",
+            "pattern": "",
+            "lines_added": 0,
+            "new_names": [],
+            "systems": [],
+            "risk": "",
+            "undo": {
+              "how": "",
+              "permanent": [],
+              "agreed_by": null
+            },
+            "review": {
+              "checks_run": [],
+              "skipped": [],
+              "baseline": [],
+              "parts": []
+            }
+          }
+        },
+        "rejected": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/RejectedPlan"
+          },
+          "default": []
+        },
+        "must_not_change": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          },
+          "default": []
+        },
+        "after": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/AfterCase"
+          },
+          "default": []
+        },
+        "signals": {
+          "$ref": "#/$defs/Signals",
+          "default": {
+            "original": "",
+            "fix_worked": "",
+            "where_logged": ""
+          }
+        },
+        "findings": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/Claim"
+          },
+          "default": []
+        },
+        "insights": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/Insight"
+          },
+          "default": []
+        },
+        "seams": {
+          "type": [
+            "array",
+            "null"
+          ],
+          "items": {
+            "$ref": "#/$defs/Seam"
+          },
+          "description": "Every seam that the change uses, so that the tests can be written from them. `None` when\nthe caller does not record seams."
+        }
+      },
+      "description": "The problem in one reading, and the plan that solves it."
+    },
+    "Story": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "id": {
+          "type": "string",
+          "default": ""
+        },
+        "expectation": {
+          "type": "string",
+          "description": "The expectation that the story belongs to.",
+          "default": ""
+        },
+        "text": {
+          "type": "string",
+          "default": ""
+        },
+        "on_screen": {
+          "type": "boolean",
+          "description": "Whether the result shows on a page or device screen, so that a screenshot is needed.",
+          "default": false
+        }
+      },
+      "description": "One result that one actor should see."
+    },
+    "Plan": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "id": {
+          "type": "string",
+          "default": ""
+        },
+        "change": {
+          "type": "string",
+          "default": ""
+        },
+        "files": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          },
+          "description": "The only files that the change may touch.",
+          "default": []
+        },
+        "seam": {
+          "type": "string",
+          "default": ""
+        },
+        "pattern": {
+          "type": "string",
+          "default": ""
+        },
+        "lines_added": {
+          "type": "integer",
+          "format": "uint32",
+          "minimum": 0,
+          "description": "The most source lines that the change may add.",
+          "default": 0
+        },
+        "new_names": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          },
+          "description": "New classes, interfaces, settings, tables and dependencies, each with an owner as\n`name: owner`. The usual answer is none.",
+          "default": []
+        },
+        "systems": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          },
+          "description": "The other systems that the change could disturb.",
+          "default": []
+        },
+        "risk": {
+          "type": "string",
+          "default": ""
+        },
+        "undo": {
+          "$ref": "#/$defs/Undo",
+          "default": {
+            "how": "",
+            "permanent": [],
+            "agreed_by": null
+          }
+        },
+        "review": {
+          "$ref": "#/$defs/PlanReview",
+          "description": "The complexity review of this plan, made before any code is written.",
+          "default": {
+            "checks_run": [],
+            "skipped": [],
+            "baseline": [],
+            "parts": []
+          }
+        }
+      },
+      "description": "The plan that the statement recommends."
+    },
+    "Undo": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "how": {
+          "type": "string",
+          "default": ""
+        },
+        "permanent": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          },
+          "description": "What cannot be undone. A person agrees to it before the plan is handed over.",
+          "default": []
+        },
+        "agreed_by": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/Actor"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null
+        }
+      },
+      "description": "How to undo the change."
+    },
+    "Actor": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "kind": {
+          "$ref": "#/$defs/ActorKind"
+        },
+        "name": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "kind",
+        "name"
+      ],
+      "description": "Who acted. The caller vouches for the kind: this crate cannot tell a person from a\nprogram that claims to be one."
+    },
+    "ActorKind": {
+      "type": "string",
+      "enum": [
+        "person",
+        "agent",
+        "program"
+      ]
+    },
+    "PlanReview": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "checks_run": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/Check"
+          },
+          "default": []
+        },
+        "skipped": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/SkippedCheck"
+          },
+          "default": []
+        },
+        "baseline": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/Measurement"
+          },
+          "description": "The complexity that was there before the change, so that it is not blamed on it.",
+          "default": []
+        },
+        "parts": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/Part"
+          },
+          "default": []
+        }
+      },
+      "description": "The review of one plan."
+    },
+    "Check": {
+      "oneOf": [
+        {
+          "type": "string",
+          "const": "A",
+          "description": "Derivable stored data."
+        },
+        {
+          "type": "string",
+          "const": "B",
+          "description": "Impure decisions."
+        },
+        {
+          "type": "string",
+          "const": "C",
+          "description": "Decisions in transport code."
+        },
+        {
+          "type": "string",
+          "const": "D",
+          "description": "Hidden ordering."
+        },
+        {
+          "type": "string",
+          "const": "E",
+          "description": "Speculative generality."
+        },
+        {
+          "type": "string",
+          "const": "F",
+          "description": "Volume."
+        },
+        {
+          "type": "string",
+          "const": "G",
+          "description": "Leaky caches and indexes."
+        }
+      ],
+      "description": "One of the seven checks. JSON uses the letter."
+    },
+    "SkippedCheck": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "check": {
+          "$ref": "#/$defs/Check"
+        },
+        "reason": {
+          "type": "string",
+          "default": ""
+        }
+      },
+      "required": [
+        "check"
+      ],
+      "description": "A check that was not run, and why."
+    },
+    "Measurement": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "probe": {
+          "type": "string"
+        },
+        "path": {
+          "type": "string"
+        },
+        "value": {
+          "type": "integer",
+          "format": "uint64",
+          "minimum": 0
+        },
+        "limitation": {
+          "type": "string",
+          "description": "What the number does not show."
+        }
+      },
+      "required": [
+        "probe",
+        "path",
+        "value",
+        "limitation"
+      ],
+      "description": "One number from one probe, taken before the change. Measurements stay separate and are\nnever added into a score."
+    },
+    "Part": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "name": {
+          "type": "string",
+          "default": ""
+        },
+        "label": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/Label"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null
+        },
+        "check": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/Check"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "The check that found it, when one did.",
+          "default": null
+        },
+        "reason": {
+          "type": "string",
+          "default": ""
+        },
+        "needed_by": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "description": "The story that fails without it.",
+          "default": null
+        },
+        "agreed_by": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/Actor"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "The person who agreed to keep it.",
+          "default": null
+        }
+      },
+      "description": "Something that the plan adds or keeps."
+    },
+    "Label": {
+      "oneOf": [
+        {
+          "type": "string",
+          "const": "essential",
+          "description": "A story fails without it."
+        },
+        {
+          "type": "string",
+          "const": "pragmatic",
+          "description": "A person agreed to keep it, for a written reason."
+        },
+        {
+          "type": "string",
+          "const": "accidental",
+          "description": "Every story still passes without it, so the plan must lose it."
+        }
+      ],
+      "description": "Why a part of the plan is there."
+    },
+    "RejectedPlan": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "plan": {
+          "type": "string",
+          "default": ""
+        },
+        "reason": {
+          "type": "string",
+          "default": ""
+        }
+      }
+    },
+    "AfterCase": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "case": {
+          "type": "string",
+          "default": ""
+        },
+        "before": {
+          "type": "string",
+          "default": ""
+        },
+        "after": {
+          "type": "string",
+          "default": ""
+        }
+      },
+      "description": "What a capture must show once the change works."
+    },
+    "Signals": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "original": {
+          "type": "string",
+          "description": "What shows that the problem is still there.",
+          "default": ""
+        },
+        "fix_worked": {
+          "type": "string",
+          "description": "The right result, in the same situation as the original.",
+          "default": ""
+        },
+        "where_logged": {
+          "type": "string",
+          "description": "The log or report that shows both signals.",
+          "default": ""
+        }
+      },
+      "description": "The two signals to watch, and where they show."
+    },
+    "Insight": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "text": {
+          "type": "string",
+          "description": "One or two sentences.",
+          "default": ""
+        },
+        "evidence": {
+          "$ref": "#/$defs/Claim",
+          "default": {
+            "grade": "unknown",
+            "reason": "not given"
+          }
+        },
+        "applies_to": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/Link"
+          },
+          "default": []
+        },
+        "still_holds": {
+          "type": "boolean",
+          "description": "Whether it is still true after the change. A search returns only those that are.",
+          "default": false
+        }
+      },
+      "description": "Something that the investigation taught and that the fix does not show."
+    },
+    "Link": {
+      "oneOf": [
+        {
+          "type": "object",
+          "additionalProperties": false,
+          "properties": {
+            "kind": {
+              "type": "string",
+              "const": "code"
+            },
+            "path": {
+              "type": "string",
+              "description": "The path from the top of the repository."
+            },
+            "symbol": {
+              "type": "string",
+              "description": "The function, class, heading or entry in that file."
+            }
+          },
+          "required": [
+            "kind",
+            "path",
+            "symbol"
+          ]
+        },
+        {
+          "type": "object",
+          "additionalProperties": false,
+          "properties": {
+            "kind": {
+              "type": "string",
+              "const": "situation"
+            },
+            "text": {
+              "type": "string"
+            }
+          },
+          "required": [
+            "kind",
+            "text"
+          ],
+          "description": "A situation in plain words, such as \"a button is clicked twice\"."
+        }
+      ],
+      "description": "Where an insight applies."
+    },
+    "Seam": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "name": {
+          "type": "string",
+          "default": ""
+        },
+        "documentation": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/Claim"
+          },
+          "description": "What the documentation shows, with a citation for each example. When there is none, an\nunknown claim says where somebody looked.",
+          "default": []
+        },
+        "patterns": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          },
+          "description": "Patterns in the code that fit this seam.",
+          "default": []
+        },
+        "advice": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          },
+          "description": "What to do, and what to avoid.",
+          "default": []
+        }
+      },
+      "description": "One place where the framework lets the change go, with what a test of it needs to know."
+    },
+    "Inventory": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "items": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/Item"
+          },
+          "default": []
+        },
+        "callers": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/Claim"
+          },
+          "description": "Who calls the code, and what already does part of the job.",
+          "default": []
+        },
+        "searches": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/Search"
+          },
+          "default": []
+        },
+        "already_failing": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          },
+          "description": "Checks outside this change that fail before it.",
+          "default": []
+        }
+      },
+      "description": "Every story of the statement with a failing test, or marked as already working.\n\nA failing item is the result of this step. It does not count as a failure of the run."
+    },
+    "Item": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "story": {
+          "type": "string",
+          "default": ""
+        },
+        "already_works": {
+          "type": "boolean",
+          "description": "`true` when the story works before anything changes.",
+          "default": false
+        },
+        "test": {
+          "$ref": "#/$defs/LockedTest",
+          "default": {
+            "path": "",
+            "sha256": "",
+            "command": "",
+            "stated_reason": "",
+            "output": "",
+            "runs": {
+              "passed": 0,
+              "failed": 0
+            }
+          }
+        },
+        "captures": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/Failing"
+          },
+          "description": "The screenshot, and any other evidence.",
+          "default": []
+        }
+      },
+      "description": "One story from the statement, with its test written first."
+    },
+    "Failing": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "capture": {
+          "$ref": "#/$defs/Capture",
+          "default": {
+            "case": "",
+            "kind": null,
+            "is_control": false,
+            "path": "",
+            "sha256": "",
+            "description": "",
+            "story": null,
+            "checked_for_secrets": false
+          }
+        },
+        "confirmed_by": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/Actor"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "Who looked, and confirmed that it shows the stated result.",
+          "default": null
+        }
+      },
+      "description": "A capture that shows a story failing, or already working."
+    },
+    "Fix": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "delivery": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/Delivery"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null
+        },
+        "diff": {
+          "type": "string",
+          "description": "The change as a unified diff.",
+          "default": ""
+        },
+        "files": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          },
+          "default": []
+        },
+        "lines_added": {
+          "type": "integer",
+          "format": "uint32",
+          "minimum": 0,
+          "default": 0
+        },
+        "author": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/Actor"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null
+        },
+        "given": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          },
+          "description": "The records and texts that the author was given.",
+          "default": []
+        },
+        "removed": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/Removed"
+          },
+          "default": []
+        },
+        "items": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/FixedItem"
+          },
+          "default": []
+        },
+        "control": {
+          "$ref": "#/$defs/Runs",
+          "description": "The runs of the case that worked before.",
+          "default": {
+            "passed": 0,
+            "failed": 0
+          }
+        }
+      },
+      "description": "The change, and the proof that each failing story now works."
+    },
+    "Delivery": {
+      "oneOf": [
+        {
+          "type": "string",
+          "const": "branch",
+          "description": "A branch of this run."
+        },
+        {
+          "type": "string",
+          "const": "proposal",
+          "description": "Text for the author of the reviewed change. Their branch is not touched."
+        }
+      ],
+      "description": "Where the change went."
+    },
+    "Removed": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "what": {
+          "type": "string",
+          "default": ""
+        },
+        "reason": {
+          "type": "string",
+          "default": ""
+        },
+        "citation": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/Citation"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null
+        },
+        "protected": {
+          "type": "boolean",
+          "description": "A protected test, public behavior or stored data also needs a person.",
+          "default": false
+        },
+        "approval": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/Approval"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null
+        }
+      },
+      "description": "Something that had to go before the change could be right."
+    },
+    "Approval": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "by": {
+          "$ref": "#/$defs/Actor"
+        },
+        "covers": {
+          "type": "string",
+          "description": "The digest of what was approved. The approval ends when the digest changes."
+        }
+      },
+      "required": [
+        "by",
+        "covers"
+      ],
+      "description": "A person's approval of one exact thing."
+    },
+    "FixedItem": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "story": {
+          "type": "string",
+          "default": ""
+        },
+        "test_sha256": {
+          "type": "string",
+          "description": "The digest of the test that ran. It must be the locked one.",
+          "default": ""
+        },
+        "runs": {
+          "$ref": "#/$defs/Runs",
+          "default": {
+            "passed": 0,
+            "failed": 0
+          }
+        },
+        "after": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/Capture"
+          },
+          "description": "The same captures as in the inventory, made again.",
+          "default": []
+        }
+      },
+      "description": "One story, taken from failing to working."
+    },
+    "SystemCheck": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "fix": {
+          "type": "string",
+          "description": "The digest of the fix record that was looked at.",
+          "default": ""
+        },
+        "results": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/SystemResult"
+          },
+          "default": []
+        }
+      },
+      "description": "The fix, looked at from every other system that the plan names."
+    },
+    "SystemResult": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "system": {
+          "type": "string",
+          "description": "The name that the plan uses.",
+          "default": ""
+        },
+        "outcome": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/SystemOutcome"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null
+        },
+        "because": {
+          "$ref": "#/$defs/Claim",
+          "description": "What was seen. An unknown says here why nobody could tell.",
+          "default": {
+            "grade": "unknown",
+            "reason": "not given"
+          }
+        }
+      }
+    },
+    "SystemOutcome": {
+      "oneOf": [
+        {
+          "type": "string",
+          "enum": [
+            "clash"
+          ]
+        },
+        {
+          "type": "string",
+          "const": "holds",
+          "description": "Cited evidence shows that the system still works."
+        },
+        {
+          "type": "string",
+          "const": "unknown",
+          "description": "Nobody could tell. It is never read as \"holds\"."
+        }
+      ],
+      "description": "How the fix gets on with one other system."
+    },
+    "PlanComparison": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "resolutions": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/Resolution"
+          },
+          "default": []
+        },
+        "clashes": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/Clash"
+          },
+          "default": []
+        },
+        "open": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/OpenSystem"
+          },
+          "default": []
+        },
+        "rechecks": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/Recheck"
+          },
+          "description": "Needed when a clash was fixed.",
+          "default": []
+        }
+      },
+      "description": "The plan beside what the system check found, with every clash fixed."
+    },
+    "Resolution": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "planned": {
+          "type": "string",
+          "default": ""
+        },
+        "observed": {
+          "$ref": "#/$defs/Claim",
+          "default": {
+            "grade": "unknown",
+            "reason": "not given"
+          }
+        },
+        "follows": {
+          "type": "boolean",
+          "description": "Whether the result follows the plan.",
+          "default": false
+        },
+        "accepted_because": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "description": "Why a difference is accepted.",
+          "default": null
+        }
+      },
+      "description": "One part of the plan beside what came of it."
+    },
+    "Clash": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "system": {
+          "type": "string",
+          "default": ""
+        },
+        "cause": {
+          "$ref": "#/$defs/Claim",
+          "default": {
+            "grade": "unknown",
+            "reason": "not given"
+          }
+        },
+        "fix": {
+          "type": "string",
+          "default": ""
+        },
+        "diff": {
+          "type": "string",
+          "default": ""
+        },
+        "files": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          },
+          "default": []
+        }
+      },
+      "description": "A clash with another system, and the fix made for it in this step."
+    },
+    "OpenSystem": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "system": {
+          "type": "string",
+          "default": ""
+        },
+        "next": {
+          "type": "string",
+          "default": ""
+        }
+      },
+      "description": "A system whose outcome nobody could tell, and what happens with it."
+    },
+    "Recheck": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "story": {
+          "type": "string",
+          "default": ""
+        },
+        "test_sha256": {
+          "type": "string",
+          "default": ""
+        },
+        "runs": {
+          "$ref": "#/$defs/Runs",
+          "default": {
+            "passed": 0,
+            "failed": 0
+          }
+        }
+      },
+      "description": "A locked test, run again after the clashes were fixed."
+    },
+    "Drafts": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "items": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/Draft"
+          },
+          "default": []
+        }
+      },
+      "description": "Everything that should be written about the change, as drafts."
+    },
+    "Draft": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "id": {
+          "type": "string",
+          "default": ""
+        },
+        "kind": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/DraftKind"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null
+        },
+        "title": {
+          "type": "string",
+          "default": ""
+        },
+        "purpose": {
+          "type": "string",
+          "description": "What the reader needs it for.",
+          "default": ""
+        },
+        "location": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/Location"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null
+        },
+        "sha256": {
+          "type": "string",
+          "description": "The digest of the draft's text.",
+          "default": ""
+        },
+        "seen_by_others": {
+          "type": "boolean",
+          "description": "Whether other people see a published documentation page. The other kinds always reach\nother people.",
+          "default": false
+        }
+      },
+      "description": "One piece of documentation or communication, written and not yet published."
+    },
+    "DraftKind": {
+      "oneOf": [
+        {
+          "type": "string",
+          "enum": [
+            "documentation",
+            "ticket",
+            "merge_request"
+          ]
+        },
+        {
+          "type": "string",
+          "const": "communication",
+          "description": "A message or a comment to somebody."
+        },
+        {
+          "type": "string",
+          "const": "push",
+          "description": "A branch to push."
+        }
+      ]
+    },
+    "Location": {
+      "oneOf": [
+        {
+          "type": "object",
+          "additionalProperties": false,
+          "properties": {
+            "kind": {
+              "type": "string",
+              "const": "repository"
+            },
+            "repository": {
+              "type": "string"
+            },
+            "path": {
+              "type": "string"
+            }
+          },
+          "required": [
+            "kind",
+            "repository",
+            "path"
+          ]
+        },
+        {
+          "type": "object",
+          "additionalProperties": false,
+          "properties": {
+            "kind": {
+              "type": "string",
+              "const": "folder"
+            },
+            "path": {
+              "type": "string"
+            }
+          },
+          "required": [
+            "kind",
+            "path"
+          ],
+          "description": "A folder that is kept, such as a notes folder, as an absolute or `~/` path."
+        },
+        {
+          "type": "object",
+          "additionalProperties": false,
+          "properties": {
+            "kind": {
+              "type": "string",
+              "const": "url"
+            },
+            "url": {
+              "type": "string"
+            }
+          },
+          "required": [
+            "kind",
+            "url"
+          ]
+        },
+        {
+          "type": "object",
+          "additionalProperties": false,
+          "properties": {
+            "kind": {
+              "type": "string",
+              "const": "record"
+            },
+            "application": {
+              "type": "string"
+            },
+            "id": {
+              "type": "string"
+            }
+          },
+          "required": [
+            "kind",
+            "application",
+            "id"
+          ],
+          "description": "A row that an application keeps in its database, for a text that has no address yet,\nsuch as the description of a merge request that nobody opened."
+        }
+      ],
+      "description": "Where a draft is kept."
+    },
+    "Publish": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "items": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/Published"
+          },
+          "default": []
+        }
+      },
+      "description": "The receipts of everything that was published, sent or pushed."
+    },
+    "Published": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "draft": {
+          "type": "string",
+          "default": ""
+        },
+        "approval": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/Approval"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "Covers the digest of the draft.",
+          "default": null
+        },
+        "receipt": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/Receipt"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null
+        },
+        "handed_to": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/Approval"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "The person who publishes it themselves, for a caller that cannot. The run then has no\nreceipt, and does not say that the draft went out.",
+          "default": null
+        },
+        "declined": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/Approval"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "Why a person decided not to publish it.",
+          "default": null
+        }
+      },
+      "description": "What became of one draft."
+    },
+    "Receipt": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "reference": {
+          "type": "string",
+          "description": "The link, message id or commit."
+        },
+        "at": {
+          "type": "string"
+        },
+        "sha256": {
+          "type": "string",
+          "description": "The digest of the text that went out. It must be the approved draft."
+        }
+      },
+      "required": [
+        "reference",
+        "at",
+        "sha256"
+      ],
+      "description": "Proof that a draft was published, sent or pushed."
+    },
+    "Monitor": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "every_minutes": {
+          "type": "integer",
+          "format": "uint32",
+          "minimum": 0,
+          "description": "Minutes between two crawls. The caller schedules them.",
+          "default": 0
+        },
+        "targets": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/Target"
+          },
+          "description": "Every page, account and platform that a crawl should reach.",
+          "default": []
+        },
+        "crawls": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/Crawl"
+          },
+          "default": []
+        },
+        "watch": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/Watch"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "The two release signals, when the change was released.",
+          "default": null
+        }
+      },
+      "description": "The crawls that watch the result."
+    },
+    "Target": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "page": {
+          "type": "string"
+        },
+        "account": {
+          "type": "string"
+        },
+        "platform": {
+          "$ref": "#/$defs/Platform"
+        }
+      },
+      "required": [
+        "page",
+        "account",
+        "platform"
+      ],
+      "description": "One page or view, as one seeded account sees it."
+    },
+    "Platform": {
+      "type": "string",
+      "enum": [
+        "web",
+        "ios",
+        "android"
+      ]
+    },
+    "Crawl": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "at": {
+          "type": "string",
+          "default": ""
+        },
+        "visits": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/Visit"
+          },
+          "default": []
+        }
+      },
+      "description": "One pass over every page and account."
+    },
+    "Visit": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "target": {
+          "$ref": "#/$defs/Target"
+        },
+        "sha256": {
+          "type": "string",
+          "description": "The digest of the screenshot."
+        },
+        "previous_sha256": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "description": "The digest of the screenshot before it. `None` on the first visit.",
+          "default": null
+        },
+        "parity": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/Parity"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "Asked of a web page that changed.",
+          "default": null
+        },
+        "tracking": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/Tracking"
+          },
+          "description": "Asked of every page that changed.",
+          "default": []
+        }
+      },
+      "required": [
+        "target",
+        "sha256"
+      ],
+      "description": "One screenshot of a target."
+    },
+    "Parity": {
+      "oneOf": [
+        {
+          "type": "string",
+          "enum": [
+            "needs_update",
+            "up_to_date",
+            "unknown"
+          ]
+        },
+        {
+          "type": "string",
+          "const": "not_on_mobile",
+          "description": "The page has no mobile view."
+        }
+      ],
+      "description": "Whether the mobile app needs the change that a web page shows."
+    },
+    "Tracking": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "event": {
+          "type": "string"
+        },
+        "tracked": {
+          "$ref": "#/$defs/Tracked"
+        }
+      },
+      "required": [
+        "event",
+        "tracked"
+      ]
+    },
+    "Tracked": {
+      "type": "string",
+      "enum": [
+        "complete",
+        "missing",
+        "unknown"
+      ],
+      "description": "Whether the analytics events of a page arrive."
+    },
+    "Watch": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "signals": {
+          "$ref": "#/$defs/Signals",
+          "default": {
+            "original": "",
+            "fix_worked": "",
+            "where_logged": ""
+          }
+        },
+        "run": {
+          "type": "string",
+          "default": ""
+        },
+        "expectation": {
+          "type": "string",
+          "default": ""
+        },
+        "release": {
+          "type": "string",
+          "default": ""
+        },
+        "starts_at": {
+          "type": "string",
+          "default": ""
+        },
+        "ends_at": {
+          "type": "string",
+          "default": ""
+        },
+        "original_seen": {
+          "type": "integer",
+          "format": "uint64",
+          "minimum": 0,
+          "description": "How often the original signal was seen.",
+          "default": 0
+        },
+        "fix_worked_seen": {
+          "type": "integer",
+          "format": "uint64",
+          "minimum": 0,
+          "description": "How often the fix-worked signal was seen.",
+          "default": 0
+        },
+        "first_original_at": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "default": null
+        },
+        "first_fix_worked_at": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "default": null
+        }
+      },
+      "description": "The two signals of one expectation, counted over a period after a release.\n\nEvery time is in UTC and whole seconds, such as `2030-01-31T09:00:00Z`."
+    },
+    "Compare": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "lines_added": {
+          "type": "integer",
+          "format": "uint32",
+          "minimum": 0,
+          "default": 0
+        },
+        "new_names": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          },
+          "default": []
+        },
+        "differences": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/Difference"
+          },
+          "default": []
+        },
+        "review": {
+          "$ref": "#/$defs/PlanReview",
+          "description": "The same complexity review as in the statement, made on the finished code.",
+          "default": {
+            "checks_run": [],
+            "skipped": [],
+            "baseline": [],
+            "parts": []
+          }
+        }
+      },
+      "description": "The finished change, measured first and judged second, beside the plan."
+    },
+    "Difference": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "part": {
+          "type": "string",
+          "default": ""
+        },
+        "planned": {
+          "type": "string",
+          "default": ""
+        },
+        "result": {
+          "type": "string",
+          "default": ""
+        },
+        "accepted_because": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "default": null
+        }
+      },
+      "description": "One part of the result that differs from the plan."
+    }
+  }
+}

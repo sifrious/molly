@@ -3,9 +3,10 @@ use crate::actor::Approval;
 use crate::change::Source;
 use crate::digest::is_sha256;
 use crate::gaps::Gaps;
+use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
 #[serde(rename_all = "snake_case")]
 pub enum DraftKind {
     Documentation,
@@ -18,7 +19,7 @@ pub enum DraftKind {
 }
 
 /// Where a draft is kept.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
 #[serde(tag = "kind", rename_all = "snake_case", deny_unknown_fields)]
 pub enum Location {
     Repository {
@@ -84,7 +85,7 @@ impl Location {
 }
 
 /// One piece of documentation or communication, written and not yet published.
-#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
 #[serde(default, deny_unknown_fields)]
 pub struct Draft {
     pub id: String,
@@ -109,7 +110,7 @@ impl Draft {
 }
 
 /// Everything that should be written about the change, as drafts.
-#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
 #[serde(default, deny_unknown_fields)]
 pub struct Drafts {
     pub items: Vec<Draft>,
@@ -140,7 +141,7 @@ impl Drafts {
 }
 
 /// Proof that a draft was published, sent or pushed.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct Receipt {
     /// The link, message id or commit.
@@ -151,7 +152,7 @@ pub struct Receipt {
 }
 
 /// What became of one draft.
-#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
 #[serde(default, deny_unknown_fields)]
 pub struct Published {
     pub draft: String,
@@ -166,7 +167,7 @@ pub struct Published {
 }
 
 /// The receipts of everything that was published, sent or pushed.
-#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
 #[serde(default, deny_unknown_fields)]
 pub struct Publish {
     pub items: Vec<Published>,

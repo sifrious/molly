@@ -6,10 +6,11 @@ use crate::gaps::Gaps;
 use crate::manifest::{Capture, CaptureKind};
 use crate::repeat::Runs;
 use crate::search::Search;
+use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 
 /// An automated check, locked by the digest of its file.
-#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
 #[serde(default, deny_unknown_fields)]
 pub struct LockedTest {
     pub path: String,
@@ -56,7 +57,7 @@ impl LockedTest {
 }
 
 /// A capture that shows a story failing, or already working.
-#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
 #[serde(default, deny_unknown_fields)]
 pub struct Failing {
     pub capture: Capture,
@@ -65,7 +66,7 @@ pub struct Failing {
 }
 
 /// One story from the statement, with its test written first.
-#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
 #[serde(default, deny_unknown_fields)]
 pub struct Item {
     pub story: String,
@@ -79,7 +80,7 @@ pub struct Item {
 /// Every story of the statement with a failing test, or marked as already working.
 ///
 /// A failing item is the result of this step. It does not count as a failure of the run.
-#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
 #[serde(default, deny_unknown_fields)]
 pub struct Inventory {
     pub items: Vec<Item>,

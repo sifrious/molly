@@ -1,0 +1,285 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://github.com/sifrious/molly/resources/contracts/molly-loop/steps/monitor.output.schema.json",
+  "title": "MonitorOutput",
+  "description": "What the monitor step hands over.",
+  "type": "object",
+  "additionalProperties": false,
+  "properties": {
+    "schema_version": {
+      "type": "integer",
+      "const": 1
+    },
+    "record": {
+      "$ref": "#/$defs/Monitor"
+    }
+  },
+  "required": [
+    "schema_version",
+    "record"
+  ],
+  "$defs": {
+    "Monitor": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "every_minutes": {
+          "type": "integer",
+          "format": "uint32",
+          "minimum": 0,
+          "description": "Minutes between two crawls. The caller schedules them.",
+          "default": 0
+        },
+        "targets": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/Target"
+          },
+          "description": "Every page, account and platform that a crawl should reach.",
+          "default": []
+        },
+        "crawls": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/Crawl"
+          },
+          "default": []
+        },
+        "watch": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/Watch"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "The two release signals, when the change was released.",
+          "default": null
+        }
+      },
+      "description": "The crawls that watch the result."
+    },
+    "Target": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "page": {
+          "type": "string"
+        },
+        "account": {
+          "type": "string"
+        },
+        "platform": {
+          "$ref": "#/$defs/Platform"
+        }
+      },
+      "required": [
+        "page",
+        "account",
+        "platform"
+      ],
+      "description": "One page or view, as one seeded account sees it."
+    },
+    "Platform": {
+      "type": "string",
+      "enum": [
+        "web",
+        "ios",
+        "android"
+      ]
+    },
+    "Crawl": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "at": {
+          "type": "string",
+          "default": ""
+        },
+        "visits": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/Visit"
+          },
+          "default": []
+        }
+      },
+      "description": "One pass over every page and account."
+    },
+    "Visit": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "target": {
+          "$ref": "#/$defs/Target"
+        },
+        "sha256": {
+          "type": "string",
+          "description": "The digest of the screenshot."
+        },
+        "previous_sha256": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "description": "The digest of the screenshot before it. `None` on the first visit.",
+          "default": null
+        },
+        "parity": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/Parity"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "Asked of a web page that changed.",
+          "default": null
+        },
+        "tracking": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/Tracking"
+          },
+          "description": "Asked of every page that changed.",
+          "default": []
+        }
+      },
+      "required": [
+        "target",
+        "sha256"
+      ],
+      "description": "One screenshot of a target."
+    },
+    "Parity": {
+      "oneOf": [
+        {
+          "type": "string",
+          "enum": [
+            "needs_update",
+            "up_to_date",
+            "unknown"
+          ]
+        },
+        {
+          "type": "string",
+          "const": "not_on_mobile",
+          "description": "The page has no mobile view."
+        }
+      ],
+      "description": "Whether the mobile app needs the change that a web page shows."
+    },
+    "Tracking": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "event": {
+          "type": "string"
+        },
+        "tracked": {
+          "$ref": "#/$defs/Tracked"
+        }
+      },
+      "required": [
+        "event",
+        "tracked"
+      ]
+    },
+    "Tracked": {
+      "type": "string",
+      "enum": [
+        "complete",
+        "missing",
+        "unknown"
+      ],
+      "description": "Whether the analytics events of a page arrive."
+    },
+    "Watch": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "signals": {
+          "$ref": "#/$defs/Signals",
+          "default": {
+            "original": "",
+            "fix_worked": "",
+            "where_logged": ""
+          }
+        },
+        "run": {
+          "type": "string",
+          "default": ""
+        },
+        "expectation": {
+          "type": "string",
+          "default": ""
+        },
+        "release": {
+          "type": "string",
+          "default": ""
+        },
+        "starts_at": {
+          "type": "string",
+          "default": ""
+        },
+        "ends_at": {
+          "type": "string",
+          "default": ""
+        },
+        "original_seen": {
+          "type": "integer",
+          "format": "uint64",
+          "minimum": 0,
+          "description": "How often the original signal was seen.",
+          "default": 0
+        },
+        "fix_worked_seen": {
+          "type": "integer",
+          "format": "uint64",
+          "minimum": 0,
+          "description": "How often the fix-worked signal was seen.",
+          "default": 0
+        },
+        "first_original_at": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "default": null
+        },
+        "first_fix_worked_at": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "default": null
+        }
+      },
+      "description": "The two signals of one expectation, counted over a period after a release.\n\nEvery time is in UTC and whole seconds, such as `2030-01-31T09:00:00Z`."
+    },
+    "Signals": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "original": {
+          "type": "string",
+          "description": "What shows that the problem is still there.",
+          "default": ""
+        },
+        "fix_worked": {
+          "type": "string",
+          "description": "The right result, in the same situation as the original.",
+          "default": ""
+        },
+        "where_logged": {
+          "type": "string",
+          "description": "The log or report that shows both signals.",
+          "default": ""
+        }
+      },
+      "description": "The two signals to watch, and where they show."
+    }
+  }
+}

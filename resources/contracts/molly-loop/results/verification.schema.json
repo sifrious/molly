@@ -1,0 +1,495 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://github.com/sifrious/molly/resources/contracts/molly-loop/results/verification.schema.json",
+  "title": "VerificationOutput",
+  "description": "What the verifier hands over.",
+  "type": "object",
+  "additionalProperties": false,
+  "properties": {
+    "schema_version": {
+      "type": "integer",
+      "const": 1
+    },
+    "record": {
+      "$ref": "#/$defs/Verification"
+    }
+  },
+  "required": [
+    "schema_version",
+    "record"
+  ],
+  "$defs": {
+    "Verification": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "verifier": {
+          "type": "string",
+          "description": "The program that verified."
+        },
+        "version": {
+          "type": "string"
+        },
+        "task": {
+          "type": "string"
+        },
+        "frozen_base": {
+          "type": "string",
+          "description": "The commit that the task started from, and the one that the change was made against."
+        },
+        "candidate_base": {
+          "type": "string"
+        },
+        "diff_sha256": {
+          "type": "string"
+        },
+        "outcome": {
+          "$ref": "#/$defs/VerificationOutcome"
+        },
+        "blockers": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          },
+          "description": "Why it did not pass."
+        },
+        "uncertainty": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          },
+          "description": "What the outcome does not show."
+        },
+        "isolation": {
+          "$ref": "#/$defs/VerificationIsolation"
+        },
+        "checks": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/VerificationCheck"
+          }
+        },
+        "commands": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/VerificationCommand"
+          }
+        }
+      },
+      "required": [
+        "verifier",
+        "version",
+        "task",
+        "frozen_base",
+        "candidate_base",
+        "diff_sha256",
+        "outcome",
+        "blockers",
+        "uncertainty",
+        "isolation",
+        "checks",
+        "commands"
+      ],
+      "description": "The verdict about a change, with the checks and commands behind it."
+    },
+    "VerificationOutcome": {
+      "oneOf": [
+        {
+          "type": "string",
+          "enum": [
+            "PASS",
+            "FAIL"
+          ]
+        },
+        {
+          "type": "string",
+          "const": "REVIEW_REQUIRED",
+          "description": "A person has to look at it."
+        },
+        {
+          "type": "string",
+          "const": "NOT_RUN",
+          "description": "Nothing was verified."
+        }
+      ],
+      "description": "How a verification ended."
+    },
+    "VerificationIsolation": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "mode": {
+          "type": "string",
+          "description": "The sandbox, or `limited` when there was none."
+        },
+        "filesystem_read": {
+          "type": "string"
+        },
+        "filesystem_write": {
+          "type": "string"
+        },
+        "network": {
+          "type": "string"
+        },
+        "descendants": {
+          "type": "string"
+        },
+        "self_test": {
+          "type": "string"
+        },
+        "limits": {
+          "$ref": "#/$defs/VerificationLimits"
+        },
+        "reason": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "description": "Why no sandbox was used, or why no command ran."
+        },
+        "sandbox_exec": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "description": "The program that made the sandbox, when it is not the one of the system."
+        }
+      },
+      "required": [
+        "mode",
+        "filesystem_read",
+        "filesystem_write",
+        "network",
+        "descendants",
+        "self_test",
+        "limits"
+      ],
+      "description": "How the commands ran, and what that leaves open."
+    },
+    "VerificationLimits": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "enforced": {
+          "type": "object",
+          "additionalProperties": true,
+          "description": "Each enforced limit by name, such as `memory_mb`, with its maximum and method."
+        },
+        "open": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          },
+          "description": "What nothing limits."
+        }
+      },
+      "required": [
+        "enforced",
+        "open"
+      ],
+      "description": "The limits on the commands."
+    },
+    "VerificationCheck": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "check": {
+          "type": "string"
+        },
+        "result": {
+          "$ref": "#/$defs/VerificationResult"
+        },
+        "detail": {
+          "description": "What the check looked at or refused. Each check has a form of its own."
+        }
+      },
+      "required": [
+        "check",
+        "result",
+        "detail"
+      ],
+      "description": "One check of the verifier, such as `write_scope`."
+    },
+    "VerificationResult": {
+      "type": "string",
+      "enum": [
+        "pass",
+        "FAIL",
+        "REVIEW_REQUIRED",
+        "NOT_RUN"
+      ],
+      "description": "How a check ended: `pass`, or the outcome that it gave the verification."
+    },
+    "VerificationCommand": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "cmd": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        },
+        "timed_out": {
+          "type": "boolean"
+        },
+        "exit_code": {
+          "type": [
+            "integer",
+            "null"
+          ],
+          "format": "int32",
+          "description": "`None` when the command did not start, or a signal ended it."
+        },
+        "error": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "description": "Why it did not start."
+        },
+        "kind": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "description": "`gate` for a command that checks the change and runs no test."
+        },
+        "cwd": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "escaped_group": {
+          "type": [
+            "boolean",
+            "null"
+          ],
+          "description": "Whether a process left the process group of the command."
+        },
+        "duration_ms": {
+          "type": [
+            "integer",
+            "null"
+          ],
+          "format": "uint64",
+          "minimum": 0
+        },
+        "env": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "description": "What the environment of the command held."
+        },
+        "stdout_sha256": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "stderr_sha256": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "stdout_tail": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "description": "The end of what it printed."
+        },
+        "stderr_tail": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "network_denied": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "description": "The line that shows that the command wanted the network."
+        },
+        "resource_limit_exceeded": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/VerificationExceeded"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "resource_watchdog_error": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "description": "Why the limits could not be watched."
+        },
+        "sweep": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/VerificationSweep"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "added": {
+          "type": [
+            "array",
+            "null"
+          ],
+          "items": {
+            "type": "string"
+          },
+          "description": "The arguments that the verifier added."
+        },
+        "cases": {
+          "type": [
+            "array",
+            "null"
+          ],
+          "items": {
+            "$ref": "#/$defs/VerificationCase"
+          },
+          "description": "The tests in the report of the command."
+        }
+      },
+      "required": [
+        "cmd",
+        "timed_out"
+      ],
+      "description": "A command that the verifier ran, or could not start."
+    },
+    "VerificationExceeded": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "limit": {
+          "type": "string"
+        },
+        "maximum": {
+          "type": "integer",
+          "format": "uint64",
+          "minimum": 0
+        },
+        "observed": {
+          "type": "integer",
+          "format": "uint64",
+          "minimum": 0
+        },
+        "unit": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "limit",
+        "maximum",
+        "observed",
+        "unit"
+      ],
+      "description": "The limit that ended a command."
+    },
+    "VerificationSweep": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "killed_outside_group": {
+          "type": "integer",
+          "format": "uint64",
+          "minimum": 0
+        },
+        "killed_in_group": {
+          "type": "integer",
+          "format": "uint64",
+          "minimum": 0
+        },
+        "left_running": {
+          "type": "integer",
+          "format": "uint64",
+          "minimum": 0
+        },
+        "error": {
+          "type": [
+            "string",
+            "null"
+          ]
+        }
+      },
+      "required": [
+        "killed_outside_group",
+        "killed_in_group",
+        "left_running"
+      ],
+      "description": "The processes that a command left behind."
+    },
+    "VerificationCase": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "class": {
+          "type": "string",
+          "description": "The class of a PHP test, or the package of a Go test."
+        },
+        "name": {
+          "type": "string"
+        },
+        "status": {
+          "$ref": "#/$defs/VerificationCaseStatus"
+        },
+        "file": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "failure_class": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "description": "The class of what was thrown."
+        },
+        "message": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "duration_ms": {
+          "type": [
+            "integer",
+            "null"
+          ],
+          "format": "uint64",
+          "minimum": 0
+        }
+      },
+      "required": [
+        "class",
+        "name",
+        "status"
+      ],
+      "description": "One test in the report of a command."
+    },
+    "VerificationCaseStatus": {
+      "type": "string",
+      "enum": [
+        "passed",
+        "failed",
+        "errored",
+        "skipped",
+        "not_run"
+      ],
+      "description": "How a test ended."
+    }
+  }
+}

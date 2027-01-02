@@ -1,0 +1,235 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://github.com/sifrious/molly/resources/contracts/molly-loop/steps/hypothesis.input.schema.json",
+  "title": "HypothesisInput",
+  "description": "What the hypothesis step receives: the change, with its signal word for word.",
+  "type": "object",
+  "additionalProperties": false,
+  "properties": {
+    "schema_version": {
+      "type": "integer",
+      "const": 1
+    },
+    "change": {
+      "$ref": "#/$defs/ChangeRecord"
+    },
+    "group_context": {
+      "anyOf": [
+        {
+          "$ref": "#/$defs/GroupContext"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "description": "What the supervisor of the group adds."
+    }
+  },
+  "required": [
+    "schema_version",
+    "change"
+  ],
+  "$defs": {
+    "ChangeRecord": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "schema_version": {
+          "type": "string",
+          "const": "loop-change.v1"
+        },
+        "id": {
+          "type": "string"
+        },
+        "source": {
+          "$ref": "#/$defs/Source"
+        },
+        "source_id": {
+          "type": "string"
+        },
+        "occurred_at": {
+          "type": "string"
+        },
+        "signal": {
+          "type": "string"
+        },
+        "signal_sha256": {
+          "type": "string"
+        },
+        "provenance": {
+          "$ref": "#/$defs/Provenance"
+        },
+        "parent": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/Parent"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        }
+      },
+      "required": [
+        "schema_version",
+        "id",
+        "source",
+        "source_id",
+        "occurred_at",
+        "signal",
+        "signal_sha256",
+        "provenance"
+      ],
+      "description": "One incoming change. Read its fields through the methods: a record never changes."
+    },
+    "Source": {
+      "oneOf": [
+        {
+          "type": "string",
+          "enum": [
+            "merge_request",
+            "telegram",
+            "sentry",
+            "mixpanel",
+            "prompt",
+            "other"
+          ]
+        },
+        {
+          "type": "string",
+          "const": "review",
+          "description": "Another person's pull or merge request, read to review it. Such a run proposes and\nnever changes their branch."
+        },
+        {
+          "type": "string",
+          "const": "follow_up",
+          "description": "Work that an earlier run left."
+        }
+      ],
+      "description": "Where a signal came from."
+    },
+    "Provenance": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "recorded_by": {
+          "type": "string",
+          "description": "The program or command that made the record."
+        },
+        "recorded_at": {
+          "type": "string",
+          "description": "When it was recorded, in RFC 3339."
+        },
+        "command_id": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "description": "The id of the command that carried the change, when there was one."
+        },
+        "locator": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "description": "Where to open the original."
+        }
+      },
+      "required": [
+        "recorded_by",
+        "recorded_at"
+      ],
+      "description": "Who recorded the change, and when."
+    },
+    "Parent": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "change": {
+          "type": "string",
+          "description": "The id of the parent's change record."
+        },
+        "depth": {
+          "type": "integer",
+          "format": "uint32",
+          "minimum": 0,
+          "description": "How many runs came before this one. The first follow-up has depth 1."
+        }
+      },
+      "required": [
+        "change",
+        "depth"
+      ],
+      "description": "The run that a follow-up came from."
+    },
+    "GroupContext": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "guidance": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "description": "What the supervisor wants the step to know.",
+          "default": null
+        },
+        "copied": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/CopiedField"
+          },
+          "description": "Fields of earlier records that the step does not receive otherwise.",
+          "default": []
+        }
+      },
+      "description": "Context and guidance that the supervisor of a group wrote for one step."
+    },
+    "CopiedField": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "from": {
+          "$ref": "#/$defs/Step",
+          "description": "The step whose record it is."
+        },
+        "sha256": {
+          "type": "string",
+          "description": "The digest of that record."
+        },
+        "field": {
+          "type": "string",
+          "description": "Where the field is in the record, such as `plan.files`."
+        },
+        "value": {
+          "description": "The value, as the record has it."
+        }
+      },
+      "required": [
+        "from",
+        "sha256",
+        "field",
+        "value"
+      ],
+      "description": "One field of an earlier record, and where it comes from."
+    },
+    "Step": {
+      "type": "string",
+      "enum": [
+        "hypothesis",
+        "evidence",
+        "statement",
+        "inventory",
+        "fix",
+        "system_check",
+        "plan_comparison",
+        "drafts",
+        "publish",
+        "monitor",
+        "compare",
+        "follow_up"
+      ],
+      "description": "A step of the loop. The variants are in the order in which they run."
+    }
+  }
+}

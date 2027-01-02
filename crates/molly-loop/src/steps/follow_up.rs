@@ -2,10 +2,11 @@ use super::{Earlier, Flag, Monitor};
 use crate::change::{Arrival, ChangeError, ChangeRecord, Parent, Provenance, Source};
 use crate::gaps::Gaps;
 use crate::insight::Insight;
+use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 
 /// Why a new run is opened.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
 #[serde(rename_all = "snake_case")]
 pub enum WorkKind {
     Cleanup,
@@ -32,7 +33,7 @@ impl WorkKind {
 }
 
 /// Work that this run leaves for a new one.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct Followed {
     pub kind: WorkKind,
@@ -63,7 +64,7 @@ impl Default for Limits {
 
 /// What became of one follow-up.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(tag = "result", rename_all = "snake_case")]
+#[serde(tag = "result", rename_all = "snake_case", deny_unknown_fields)]
 pub enum OpenedRun {
     /// Start a run with this change record.
     Opened { change: Box<ChangeRecord> },
@@ -73,7 +74,7 @@ pub enum OpenedRun {
     HeldForPerson { subject: String, why: String },
 }
 
-#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
 #[serde(default, deny_unknown_fields)]
 pub struct Decision {
     pub choice: String,
@@ -81,7 +82,7 @@ pub struct Decision {
 }
 
 /// What the next run needs, and the runs that this one opens.
-#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
 #[serde(default, deny_unknown_fields)]
 pub struct FollowUp {
     /// Each check that ran, as `command: result`.

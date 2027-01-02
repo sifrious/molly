@@ -5,6 +5,7 @@
 
 use crate::digest;
 use molly_verify::sha256_hex;
+use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 use std::collections::BTreeMap;
 use std::fmt;
@@ -13,7 +14,9 @@ use std::fmt;
 pub const SCHEMA_VERSION: &str = "loop-change.v1";
 
 /// Where a signal came from.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Serialize, Deserialize)]
+#[derive(
+    Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Serialize, Deserialize, JsonSchema,
+)]
 #[serde(rename_all = "snake_case")]
 pub enum Source {
     MergeRequest,
@@ -30,7 +33,7 @@ pub enum Source {
 }
 
 /// Who recorded the change, and when.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct Provenance {
     /// The program or command that made the record.
@@ -46,7 +49,7 @@ pub struct Provenance {
 }
 
 /// The run that a follow-up came from.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct Parent {
     /// The id of the parent's change record.
@@ -73,7 +76,7 @@ pub struct Arrival {
 }
 
 /// One incoming change. Read its fields through the methods: a record never changes.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
 #[serde(try_from = "Stored", into = "Stored")]
 pub struct ChangeRecord {
     id: String,
@@ -82,9 +85,10 @@ pub struct ChangeRecord {
 }
 
 /// The JSON of a change record.
-#[derive(Serialize, Deserialize)]
+#[derive(Serialize, Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
 struct Stored {
+    #[schemars(extend("const" = "loop-change.v1"))]
     schema_version: String,
     id: String,
     source: Source,

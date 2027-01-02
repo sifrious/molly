@@ -1,0 +1,350 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://github.com/sifrious/molly/resources/contracts/molly-loop/steps/follow_up.output.schema.json",
+  "title": "FollowUpOutput",
+  "description": "What the follow-up step hands over.",
+  "type": "object",
+  "additionalProperties": false,
+  "properties": {
+    "schema_version": {
+      "type": "integer",
+      "const": 1
+    },
+    "record": {
+      "$ref": "#/$defs/FollowUp"
+    }
+  },
+  "required": [
+    "schema_version",
+    "record"
+  ],
+  "$defs": {
+    "FollowUp": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "receipts": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          },
+          "description": "Each check that ran, as `command: result`.",
+          "default": []
+        },
+        "decisions": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/Decision"
+          },
+          "default": []
+        },
+        "insights": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/Insight"
+          },
+          "default": []
+        },
+        "work": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/Followed"
+          },
+          "default": []
+        }
+      },
+      "description": "What the next run needs, and the runs that this one opens."
+    },
+    "Decision": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "choice": {
+          "type": "string",
+          "default": ""
+        },
+        "reason": {
+          "type": "string",
+          "default": ""
+        }
+      }
+    },
+    "Insight": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "text": {
+          "type": "string",
+          "description": "One or two sentences.",
+          "default": ""
+        },
+        "evidence": {
+          "$ref": "#/$defs/Claim",
+          "default": {
+            "grade": "unknown",
+            "reason": "not given"
+          }
+        },
+        "applies_to": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/Link"
+          },
+          "default": []
+        },
+        "still_holds": {
+          "type": "boolean",
+          "description": "Whether it is still true after the change. A search returns only those that are.",
+          "default": false
+        }
+      },
+      "description": "Something that the investigation taught and that the fix does not show."
+    },
+    "Claim": {
+      "oneOf": [
+        {
+          "type": "object",
+          "additionalProperties": false,
+          "properties": {
+            "grade": {
+              "type": "string",
+              "const": "observed"
+            },
+            "text": {
+              "type": "string"
+            },
+            "citations": {
+              "type": "array",
+              "items": {
+                "$ref": "#/$defs/Citation"
+              }
+            }
+          },
+          "required": [
+            "grade",
+            "text",
+            "citations"
+          ],
+          "description": "Somebody or something saw it."
+        },
+        {
+          "type": "object",
+          "additionalProperties": false,
+          "properties": {
+            "grade": {
+              "type": "string",
+              "const": "inferred"
+            },
+            "text": {
+              "type": "string"
+            },
+            "citations": {
+              "type": "array",
+              "items": {
+                "$ref": "#/$defs/Citation"
+              }
+            }
+          },
+          "required": [
+            "grade",
+            "text",
+            "citations"
+          ],
+          "description": "It follows from what was seen."
+        },
+        {
+          "type": "object",
+          "additionalProperties": false,
+          "properties": {
+            "grade": {
+              "type": "string",
+              "const": "assumed"
+            },
+            "text": {
+              "type": "string"
+            }
+          },
+          "required": [
+            "grade",
+            "text"
+          ],
+          "description": "Nobody has shown it. An assumed claim supports nothing."
+        },
+        {
+          "type": "object",
+          "additionalProperties": false,
+          "properties": {
+            "grade": {
+              "type": "string",
+              "const": "unknown"
+            },
+            "reason": {
+              "type": "string"
+            }
+          },
+          "required": [
+            "grade",
+            "reason"
+          ],
+          "description": "Nobody can cite an answer. The reason says what was tried or who might know."
+        }
+      ],
+      "description": "One thing that a record says, and how it is known."
+    },
+    "Citation": {
+      "oneOf": [
+        {
+          "type": "object",
+          "additionalProperties": false,
+          "properties": {
+            "kind": {
+              "type": "string",
+              "const": "text"
+            },
+            "path": {
+              "type": "string",
+              "description": "The path from the top of the repository."
+            },
+            "symbol": {
+              "type": "string",
+              "description": "The function, class, heading or entry in that file."
+            },
+            "commit": {
+              "type": "string"
+            },
+            "sha256": {
+              "type": "string",
+              "description": "The SHA-256 of the cited text."
+            }
+          },
+          "required": [
+            "kind",
+            "path",
+            "symbol",
+            "commit",
+            "sha256"
+          ],
+          "description": "Text in a repository: code, documentation, a test or a stored capture."
+        },
+        {
+          "type": "object",
+          "additionalProperties": false,
+          "properties": {
+            "kind": {
+              "type": "string",
+              "const": "signal"
+            },
+            "change": {
+              "type": "string",
+              "description": "The id of the change record."
+            },
+            "quote": {
+              "type": "string",
+              "description": "The words, exactly as the signal has them."
+            }
+          },
+          "required": [
+            "kind",
+            "change",
+            "quote"
+          ],
+          "description": "Words of the original signal."
+        }
+      ],
+      "description": "Text that backs a claim, pinned so that a later reader can tell whether it changed."
+    },
+    "Link": {
+      "oneOf": [
+        {
+          "type": "object",
+          "additionalProperties": false,
+          "properties": {
+            "kind": {
+              "type": "string",
+              "const": "code"
+            },
+            "path": {
+              "type": "string",
+              "description": "The path from the top of the repository."
+            },
+            "symbol": {
+              "type": "string",
+              "description": "The function, class, heading or entry in that file."
+            }
+          },
+          "required": [
+            "kind",
+            "path",
+            "symbol"
+          ]
+        },
+        {
+          "type": "object",
+          "additionalProperties": false,
+          "properties": {
+            "kind": {
+              "type": "string",
+              "const": "situation"
+            },
+            "text": {
+              "type": "string"
+            }
+          },
+          "required": [
+            "kind",
+            "text"
+          ],
+          "description": "A situation in plain words, such as \"a button is clicked twice\"."
+        }
+      ],
+      "description": "Where an insight applies."
+    },
+    "Followed": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "kind": {
+          "$ref": "#/$defs/WorkKind"
+        },
+        "subject": {
+          "type": "string",
+          "description": "The page, file or system it is about. Two items with the same kind and subject are\nthe same work."
+        },
+        "text": {
+          "type": "string",
+          "description": "The signal of the new run, in full sentences."
+        }
+      },
+      "required": [
+        "kind",
+        "subject",
+        "text"
+      ],
+      "description": "Work that this run leaves for a new one."
+    },
+    "WorkKind": {
+      "oneOf": [
+        {
+          "type": "string",
+          "enum": [
+            "cleanup",
+            "should_fix",
+            "tracking",
+            "documentation"
+          ]
+        },
+        {
+          "type": "string",
+          "const": "parity",
+          "description": "The mobile app needs a change that the web has."
+        },
+        {
+          "type": "string",
+          "const": "new_problem",
+          "description": "The run found another problem."
+        }
+      ],
+      "description": "Why a new run is opened."
+    }
+  }
+}

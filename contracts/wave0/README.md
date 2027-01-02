@@ -116,8 +116,8 @@ R2 checks these top down; the first match chooses the tier. `rules_matched` list
 | 12 | `escalate.haiku_to_sonnet` | Haiku failed `escalation.haiku_fails_to_sonnet` times (1) | Sonnet |
 | 13 | `local.tier_zero` | `local.enabled`, `models.local` set, change kind in `local.change_kinds`, verdict `missing`, mapping confirmed by rule, no sensitive area, attempt 1, and the 1.1 limits: at most `local.max_authorized_files` files (default 1), at most `local.max_web_diff_lines` web diff lines (default `haiku.max_web_diff_lines`), a clean baseline unless `local.require_clean_tarpit_baseline` is false | Local (Ollama) |
 | 14 | `haiku.small` | Every `haiku.*` condition: missing, 1 file mapped 1:1, Haiku change kind, web diff at most `max_web_diff_lines`, no sensitive area, clean baseline | Haiku |
-| 15 | `sonnet.default` | Verdict `missing` and mapping confirmed by rule | Sonnet |
-| 16 | `refuse.no_rule` | Nothing matched (possible only when a config turns an Opus rule off) | Refused, `no_rule_matched` |
+| 15 | `sonnet.default` | No other rule holds. A `diverged` verdict or a mapping confirmed by a person reaches it only when `opus.on_diverged` or `opus.on_person_mapping` is false | Sonnet |
+| 16 | `refuse.no_rule` | Nothing matched. Since rule 15 takes every change that no other rule took, no config reaches it; routes written before may hold it | Refused, `no_rule_matched` |
 
 **Attempts.** `attempt.number` is always `attempt.previous.length + 1`; `previous` lists every earlier attempt of the task, across runs, oldest first.
 

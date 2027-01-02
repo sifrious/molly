@@ -5,13 +5,14 @@
 
 use crate::claim::{Claim, Context, is_repo_path};
 use crate::gaps::{Gaps, Missing};
+use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 
 /// The most sentences that an insight may have.
 const MAX_SENTENCES: usize = 2;
 
 /// Where an insight applies.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
 #[serde(tag = "kind", rename_all = "snake_case", deny_unknown_fields)]
 pub enum Link {
     Code {
@@ -49,7 +50,7 @@ impl Link {
 }
 
 /// Something that the investigation taught and that the fix does not show.
-#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
 #[serde(default, deny_unknown_fields)]
 pub struct Insight {
     /// One or two sentences.

@@ -779,3 +779,31 @@ fn a_person_mapping_needs_the_persons_confirmation_on_record() {
         "opus.person_mapping"
     );
 }
+
+/// With the two Opus rules off, a change whose mapping a person confirmed gets every attempt of
+/// the task. With them on, the first attempt runs on Opus and its failure ends the run
+/// (`a_failed_opus_attempt_stops_with_escalation_exhausted`).
+#[test]
+fn a_person_mapping_with_its_opus_rules_off_gets_three_attempts() {
+    let mut run = Handoff::new("three-tries", WORKFLOW);
+    run.handoff["change"]["verdict"] = json!("diverged");
+    run.handoff["mapping"]["confirmed_by"] = json!("person");
+    run.handoff["mapping"]["person"] = json!("Mary");
+    std::fs::write(&run.handoff_file, run.handoff.to_string()).expect("handoff");
+    run.gate.confirm_mapping(&run.task).expect("confirmed");
+    for n in 0..3 {
+        run.patch(Ok(wrong(n)));
+    }
+    let mut routing = wave0("fixtures/routing-config/minimal.json");
+    routing["opus"]["on_diverged"] = json!(false);
+    routing["opus"]["on_person_mapping"] = json!(false);
+    std::fs::write(&run.routing, routing.to_string()).expect("routing");
+    let (document, code) = run.run("e2e-three");
+    assert_eq!(code, 1, "{document}");
+    assert_valid("run-result", &document);
+    assert_eq!(run.patches_sent(), 3);
+    assert_eq!(
+        run.evidence("e2e-three", "route-1.json")["decision"]["rule"],
+        "sonnet.default"
+    );
+}

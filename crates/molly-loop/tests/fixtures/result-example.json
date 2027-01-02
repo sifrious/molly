@@ -1,0 +1,216 @@
+{
+  "tarpit": {
+    "schema_version": 1,
+    "record": {
+      "severity": "blocking",
+      "files": [
+        "app/Cart.php"
+      ],
+      "checks": {
+        "A": {
+          "status": "findings",
+          "evidence": "See the finding."
+        },
+        "B": {
+          "status": "clean",
+          "evidence": "Every line was read."
+        },
+        "C": {
+          "status": "clean",
+          "evidence": "Every line was read."
+        },
+        "D": {
+          "status": "clean",
+          "evidence": "Every line was read."
+        },
+        "E": {
+          "status": "clean",
+          "evidence": "Every line was read."
+        },
+        "F": {
+          "status": "findings",
+          "evidence": "See the finding."
+        },
+        "G": {
+          "status": "clean",
+          "evidence": "Every line was read."
+        }
+      },
+      "findings": [
+        {
+          "code": "A",
+          "classification": "accidental",
+          "severity": "warning",
+          "path": "app/Cart.php",
+          "line": 12,
+          "problem": "It stores a total that it can derive.",
+          "recommendation": "Derive it from the lines."
+        },
+        {
+          "code": "F",
+          "classification": "accidental",
+          "severity": "blocking",
+          "path": "app/Cart.php",
+          "line": 12,
+          "problem": "It stores a total that it can derive.",
+          "recommendation": "Derive it from the lines.",
+          "observations": [
+            "f-0123456789abcdef"
+          ]
+        }
+      ],
+      "structure": {
+        "mode": "partial",
+        "scope_digest": "2fcceae8f13a87ef4a2d025fd54fd617009065b6d64024c9787e29c219fc92fd",
+        "observations": 1,
+        "omitted": 0,
+        "unmeasured_paths": [
+          "app/Cart.blade.php"
+        ],
+        "cited": [
+          "f-0123456789abcdef"
+        ],
+        "reason": "1 of 2 files could not be measured by every rule.",
+        "analyzer": null
+      }
+    }
+  },
+  "verification": {
+    "schema_version": 1,
+    "record": {
+      "verifier": "molly-verify",
+      "version": "0.1.0",
+      "task": "cart-total",
+      "frozen_base": "e35ce5a7a047287522e1e9b5f8183a76360fe64a",
+      "candidate_base": "e35ce5a7a047287522e1e9b5f8183a76360fe64a",
+      "diff_sha256": "2fcceae8f13a87ef4a2d025fd54fd617009065b6d64024c9787e29c219fc92fd",
+      "outcome": "FAIL",
+      "blockers": [
+        "command_failed: vendor/bin/pest (exit 1)"
+      ],
+      "uncertainty": [
+        "A test program can report too much."
+      ],
+      "isolation": {
+        "mode": "linux-bubblewrap",
+        "filesystem_read": "enforced",
+        "filesystem_write": "enforced",
+        "network": "enforced",
+        "descendants": "enforced",
+        "self_test": "passed",
+        "limits": {
+          "enforced": {
+            "memory_mb": {
+              "maximum": 4096,
+              "method": "resident-memory watchdog",
+              "poll_ms": 25
+            },
+            "verdict_output_tail_bytes": 4000
+          },
+          "open": [
+            "disk space"
+          ]
+        },
+        "sandbox_exec": "/usr/local/bin/bwrap"
+      },
+      "checks": [
+        {
+          "check": "non_empty_diff",
+          "result": "pass",
+          "detail": 476
+        },
+        {
+          "check": "write_scope",
+          "result": "pass",
+          "detail": null
+        },
+        {
+          "check": "protected_integrity",
+          "result": "pass",
+          "detail": 2
+        },
+        {
+          "check": "vendor",
+          "result": "pass",
+          "detail": {
+            "left_out": [
+              "bin"
+            ]
+          }
+        },
+        {
+          "check": "commands",
+          "result": "FAIL",
+          "detail": [
+            "command_failed: vendor/bin/pest (exit 1)"
+          ]
+        }
+      ],
+      "commands": [
+        {
+          "cmd": [
+            "vendor/bin/pint",
+            "--test"
+          ],
+          "timed_out": false,
+          "exit_code": null,
+          "error": "No such file or directory",
+          "kind": "gate"
+        },
+        {
+          "cmd": [
+            "vendor/bin/pest"
+          ],
+          "timed_out": false,
+          "exit_code": 1,
+          "cwd": "<verifier workspace at frozen base + candidate diff>",
+          "escaped_group": true,
+          "duration_ms": 812,
+          "env": "cleared",
+          "stdout_sha256": "2fcceae8f13a87ef4a2d025fd54fd617009065b6d64024c9787e29c219fc92fd",
+          "stderr_sha256": "2fcceae8f13a87ef4a2d025fd54fd617009065b6d64024c9787e29c219fc92fd",
+          "stdout_tail": "1 failed",
+          "stderr_tail": "",
+          "network_denied": "Could not resolve host",
+          "resource_limit_exceeded": {
+            "limit": "memory",
+            "maximum": 4294967296,
+            "observed": 4294967300,
+            "unit": "bytes"
+          },
+          "resource_watchdog_error": "ps stopped",
+          "sweep": {
+            "killed_outside_group": 1,
+            "killed_in_group": 0,
+            "left_running": 0,
+            "error": "one process had gone"
+          },
+          "added": [
+            "--log-junit",
+            "<scratch>/report.xml"
+          ],
+          "cases": [
+            {
+              "class": "Tests\\Unit\\CartTest",
+              "name": "adds",
+              "status": "failed",
+              "file": "tests/Unit/CartTest.php",
+              "failure_class": "ExpectationFailedException",
+              "message": null,
+              "duration_ms": 3
+            },
+            {
+              "class": "Tests\\Unit\\CartTest",
+              "name": "empties",
+              "status": "passed",
+              "file": null,
+              "failure_class": null,
+              "message": null,
+              "duration_ms": null
+            }
+          ]
+        }
+      ]
+    }
+  }
+}

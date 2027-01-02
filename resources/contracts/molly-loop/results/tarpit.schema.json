@@ -1,0 +1,243 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://github.com/sifrious/molly/resources/contracts/molly-loop/results/tarpit.schema.json",
+  "title": "TarpitOutput",
+  "description": "What the Tarpit check hands over.",
+  "type": "object",
+  "additionalProperties": false,
+  "properties": {
+    "schema_version": {
+      "type": "integer",
+      "const": 1
+    },
+    "record": {
+      "$ref": "#/$defs/TarpitReview"
+    }
+  },
+  "required": [
+    "schema_version",
+    "record"
+  ],
+  "$defs": {
+    "TarpitReview": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "severity": {
+          "$ref": "#/$defs/TarpitSeverity",
+          "description": "How serious the worst finding is."
+        },
+        "files": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          },
+          "description": "The files that were reviewed."
+        },
+        "checks": {
+          "type": "object",
+          "additionalProperties": {
+            "$ref": "#/$defs/TarpitCheck"
+          },
+          "description": "The checks `A` to `G`, by letter."
+        },
+        "findings": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/TarpitFinding"
+          }
+        },
+        "structure": {
+          "$ref": "#/$defs/TarpitStructure"
+        }
+      },
+      "required": [
+        "severity",
+        "files",
+        "checks",
+        "findings",
+        "structure"
+      ],
+      "description": "A review of a change for needless complexity. It is advice, and it passes nothing."
+    },
+    "TarpitSeverity": {
+      "oneOf": [
+        {
+          "type": "string",
+          "enum": [
+            "warning",
+            "blocking"
+          ]
+        },
+        {
+          "type": "string",
+          "const": "none",
+          "description": "There is no finding."
+        }
+      ],
+      "description": "How serious the worst finding of a review is."
+    },
+    "TarpitCheck": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "status": {
+          "$ref": "#/$defs/TarpitStatus"
+        },
+        "evidence": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "status",
+        "evidence"
+      ],
+      "description": "What one check of the review found."
+    },
+    "TarpitStatus": {
+      "type": "string",
+      "enum": [
+        "clean",
+        "findings"
+      ],
+      "description": "Whether a check has findings."
+    },
+    "TarpitFinding": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "code": {
+          "type": "string",
+          "description": "The letter of the check."
+        },
+        "classification": {
+          "$ref": "#/$defs/TarpitClassification"
+        },
+        "severity": {
+          "$ref": "#/$defs/TarpitFindingSeverity"
+        },
+        "path": {
+          "type": "string"
+        },
+        "line": {
+          "type": "integer",
+          "format": "uint32",
+          "minimum": 0
+        },
+        "problem": {
+          "type": "string"
+        },
+        "recommendation": {
+          "type": "string"
+        },
+        "observations": {
+          "type": [
+            "array",
+            "null"
+          ],
+          "items": {
+            "type": "string"
+          },
+          "description": "The structure observations that the finding cites, when it names any."
+        }
+      },
+      "required": [
+        "code",
+        "classification",
+        "severity",
+        "path",
+        "line",
+        "problem",
+        "recommendation"
+      ],
+      "description": "One place that the review names."
+    },
+    "TarpitClassification": {
+      "type": "string",
+      "enum": [
+        "essential",
+        "accidental",
+        "pragmatic"
+      ],
+      "description": "Whether the change needs the part that a finding names."
+    },
+    "TarpitFindingSeverity": {
+      "type": "string",
+      "enum": [
+        "warning",
+        "blocking"
+      ],
+      "description": "How serious one finding is, from the least to the most."
+    },
+    "TarpitStructure": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "mode": {
+          "$ref": "#/$defs/TarpitMeasured"
+        },
+        "scope_digest": {
+          "type": "string",
+          "description": "The digest of the files that were measured."
+        },
+        "observations": {
+          "type": "integer",
+          "format": "uint32",
+          "minimum": 0,
+          "description": "How many observations the reviewer was given."
+        },
+        "omitted": {
+          "type": "integer",
+          "format": "uint32",
+          "minimum": 0,
+          "description": "How many were left out."
+        },
+        "unmeasured_paths": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        },
+        "cited": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          },
+          "description": "The observations that the findings cite."
+        },
+        "reason": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "description": "Why the measurement is not complete."
+        },
+        "analyzer": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "description": "The name and version of the analyzer."
+        }
+      },
+      "required": [
+        "mode",
+        "scope_digest",
+        "observations",
+        "omitted",
+        "unmeasured_paths",
+        "cited"
+      ],
+      "description": "What the structure analyzer measured for the review."
+    },
+    "TarpitMeasured": {
+      "type": "string",
+      "enum": [
+        "measured",
+        "partial",
+        "unmeasured"
+      ],
+      "description": "How much of the change the structure analyzer measured."
+    }
+  }
+}

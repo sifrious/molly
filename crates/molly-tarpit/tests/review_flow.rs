@@ -673,3 +673,22 @@ mod carry {
         assert_eq!((result.new.len(), result.carried.len()), (1, 0));
     }
 }
+
+#[test]
+fn a_review_is_handed_over_as_a_versioned_document() {
+    let path = "app/Weight.php";
+    for (findings, severity) in [
+        (vec![], "none"),
+        (vec![finding("A", path, 5, "accidental")], "warning"),
+    ] {
+        let review = outcome(reply(findings), Framing::Chat).expect("a valid review");
+        let handoff = review.to_handoff(&[path.to_owned()]).expect("a document");
+        let handoff = json!(handoff);
+        assert_eq!(handoff["schema_version"], 1);
+        assert_eq!(handoff["record"]["severity"], severity);
+        assert_eq!(handoff["record"]["files"], json!([path]));
+        for (field, value) in review.to_value().as_object().expect("an object") {
+            assert_eq!(&handoff["record"][field], value, "{field}");
+        }
+    }
+}

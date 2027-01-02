@@ -1,0 +1,194 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://github.com/sifrious/molly/resources/contracts/molly-loop/steps/drafts.output.schema.json",
+  "title": "DraftsOutput",
+  "description": "What the drafts step hands over.",
+  "type": "object",
+  "additionalProperties": false,
+  "properties": {
+    "schema_version": {
+      "type": "integer",
+      "const": 1
+    },
+    "record": {
+      "$ref": "#/$defs/Drafts"
+    }
+  },
+  "required": [
+    "schema_version",
+    "record"
+  ],
+  "$defs": {
+    "Drafts": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "items": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/Draft"
+          },
+          "default": []
+        }
+      },
+      "description": "Everything that should be written about the change, as drafts."
+    },
+    "Draft": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "id": {
+          "type": "string",
+          "default": ""
+        },
+        "kind": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/DraftKind"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null
+        },
+        "title": {
+          "type": "string",
+          "default": ""
+        },
+        "purpose": {
+          "type": "string",
+          "description": "What the reader needs it for.",
+          "default": ""
+        },
+        "location": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/Location"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null
+        },
+        "sha256": {
+          "type": "string",
+          "description": "The digest of the draft's text.",
+          "default": ""
+        },
+        "seen_by_others": {
+          "type": "boolean",
+          "description": "Whether other people see a published documentation page. The other kinds always reach\nother people.",
+          "default": false
+        }
+      },
+      "description": "One piece of documentation or communication, written and not yet published."
+    },
+    "DraftKind": {
+      "oneOf": [
+        {
+          "type": "string",
+          "enum": [
+            "documentation",
+            "ticket",
+            "merge_request"
+          ]
+        },
+        {
+          "type": "string",
+          "const": "communication",
+          "description": "A message or a comment to somebody."
+        },
+        {
+          "type": "string",
+          "const": "push",
+          "description": "A branch to push."
+        }
+      ]
+    },
+    "Location": {
+      "oneOf": [
+        {
+          "type": "object",
+          "additionalProperties": false,
+          "properties": {
+            "kind": {
+              "type": "string",
+              "const": "repository"
+            },
+            "repository": {
+              "type": "string"
+            },
+            "path": {
+              "type": "string"
+            }
+          },
+          "required": [
+            "kind",
+            "repository",
+            "path"
+          ]
+        },
+        {
+          "type": "object",
+          "additionalProperties": false,
+          "properties": {
+            "kind": {
+              "type": "string",
+              "const": "folder"
+            },
+            "path": {
+              "type": "string"
+            }
+          },
+          "required": [
+            "kind",
+            "path"
+          ],
+          "description": "A folder that is kept, such as a notes folder, as an absolute or `~/` path."
+        },
+        {
+          "type": "object",
+          "additionalProperties": false,
+          "properties": {
+            "kind": {
+              "type": "string",
+              "const": "url"
+            },
+            "url": {
+              "type": "string"
+            }
+          },
+          "required": [
+            "kind",
+            "url"
+          ]
+        },
+        {
+          "type": "object",
+          "additionalProperties": false,
+          "properties": {
+            "kind": {
+              "type": "string",
+              "const": "record"
+            },
+            "application": {
+              "type": "string"
+            },
+            "id": {
+              "type": "string"
+            }
+          },
+          "required": [
+            "kind",
+            "application",
+            "id"
+          ],
+          "description": "A row that an application keeps in its database, for a text that has no address yet,\nsuch as the description of a merge request that nobody opened."
+        }
+      ],
+      "description": "Where a draft is kept."
+    }
+  }
+}

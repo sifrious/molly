@@ -1,0 +1,246 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://github.com/sifrious/molly/resources/contracts/molly-loop/steps/system_check.output.schema.json",
+  "title": "SystemCheckOutput",
+  "description": "What the system check hands over.",
+  "type": "object",
+  "additionalProperties": false,
+  "properties": {
+    "schema_version": {
+      "type": "integer",
+      "const": 1
+    },
+    "record": {
+      "$ref": "#/$defs/SystemCheck"
+    }
+  },
+  "required": [
+    "schema_version",
+    "record"
+  ],
+  "$defs": {
+    "SystemCheck": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "fix": {
+          "type": "string",
+          "description": "The digest of the fix record that was looked at.",
+          "default": ""
+        },
+        "results": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/SystemResult"
+          },
+          "default": []
+        }
+      },
+      "description": "The fix, looked at from every other system that the plan names."
+    },
+    "SystemResult": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "system": {
+          "type": "string",
+          "description": "The name that the plan uses.",
+          "default": ""
+        },
+        "outcome": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/SystemOutcome"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null
+        },
+        "because": {
+          "$ref": "#/$defs/Claim",
+          "description": "What was seen. An unknown says here why nobody could tell.",
+          "default": {
+            "grade": "unknown",
+            "reason": "not given"
+          }
+        }
+      }
+    },
+    "SystemOutcome": {
+      "oneOf": [
+        {
+          "type": "string",
+          "enum": [
+            "clash"
+          ]
+        },
+        {
+          "type": "string",
+          "const": "holds",
+          "description": "Cited evidence shows that the system still works."
+        },
+        {
+          "type": "string",
+          "const": "unknown",
+          "description": "Nobody could tell. It is never read as \"holds\"."
+        }
+      ],
+      "description": "How the fix gets on with one other system."
+    },
+    "Claim": {
+      "oneOf": [
+        {
+          "type": "object",
+          "additionalProperties": false,
+          "properties": {
+            "grade": {
+              "type": "string",
+              "const": "observed"
+            },
+            "text": {
+              "type": "string"
+            },
+            "citations": {
+              "type": "array",
+              "items": {
+                "$ref": "#/$defs/Citation"
+              }
+            }
+          },
+          "required": [
+            "grade",
+            "text",
+            "citations"
+          ],
+          "description": "Somebody or something saw it."
+        },
+        {
+          "type": "object",
+          "additionalProperties": false,
+          "properties": {
+            "grade": {
+              "type": "string",
+              "const": "inferred"
+            },
+            "text": {
+              "type": "string"
+            },
+            "citations": {
+              "type": "array",
+              "items": {
+                "$ref": "#/$defs/Citation"
+              }
+            }
+          },
+          "required": [
+            "grade",
+            "text",
+            "citations"
+          ],
+          "description": "It follows from what was seen."
+        },
+        {
+          "type": "object",
+          "additionalProperties": false,
+          "properties": {
+            "grade": {
+              "type": "string",
+              "const": "assumed"
+            },
+            "text": {
+              "type": "string"
+            }
+          },
+          "required": [
+            "grade",
+            "text"
+          ],
+          "description": "Nobody has shown it. An assumed claim supports nothing."
+        },
+        {
+          "type": "object",
+          "additionalProperties": false,
+          "properties": {
+            "grade": {
+              "type": "string",
+              "const": "unknown"
+            },
+            "reason": {
+              "type": "string"
+            }
+          },
+          "required": [
+            "grade",
+            "reason"
+          ],
+          "description": "Nobody can cite an answer. The reason says what was tried or who might know."
+        }
+      ],
+      "description": "One thing that a record says, and how it is known."
+    },
+    "Citation": {
+      "oneOf": [
+        {
+          "type": "object",
+          "additionalProperties": false,
+          "properties": {
+            "kind": {
+              "type": "string",
+              "const": "text"
+            },
+            "path": {
+              "type": "string",
+              "description": "The path from the top of the repository."
+            },
+            "symbol": {
+              "type": "string",
+              "description": "The function, class, heading or entry in that file."
+            },
+            "commit": {
+              "type": "string"
+            },
+            "sha256": {
+              "type": "string",
+              "description": "The SHA-256 of the cited text."
+            }
+          },
+          "required": [
+            "kind",
+            "path",
+            "symbol",
+            "commit",
+            "sha256"
+          ],
+          "description": "Text in a repository: code, documentation, a test or a stored capture."
+        },
+        {
+          "type": "object",
+          "additionalProperties": false,
+          "properties": {
+            "kind": {
+              "type": "string",
+              "const": "signal"
+            },
+            "change": {
+              "type": "string",
+              "description": "The id of the change record."
+            },
+            "quote": {
+              "type": "string",
+              "description": "The words, exactly as the signal has them."
+            }
+          },
+          "required": [
+            "kind",
+            "change",
+            "quote"
+          ],
+          "description": "Words of the original signal."
+        }
+      ],
+      "description": "Text that backs a claim, pinned so that a later reader can tell whether it changed."
+    }
+  }
+}

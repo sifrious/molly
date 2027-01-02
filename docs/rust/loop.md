@@ -75,7 +75,7 @@ The steps have three groups: identify (`hypothesis`, `evidence`, `statement`), a
 | --- | --- | --- |
 | `hypothesis` | The triage, the motive, the environment, and the searches for earlier and overlapping work | A main claim is unknown, no authority is named, or nobody looked for history or overlap |
 | `evidence` | An outcome: `reproduced`, `not_reproduced`, `expectation_wrong` or `already_exists`, with its proof | The reproduction never failed or failed for another reason, the control did not pass every time, or the conditions or captures are incomplete |
-| `statement` | The problem in one reading, the user stories, and the plan with its complexity review | A claim is assumed or uncited, a claim contains the word "or", there is no story, or a complexity check did not run or found an accidental part |
+| `statement` | The problem in one reading, the user stories, the plan with its complexity review, and optionally the seams that the tests are written from | A claim is assumed or uncited, a claim contains the word "or", there is no story, a listed seam has no name or documentation, or a complexity check did not run or found an accidental part |
 | `inventory` | One locked test per story, failing or marked `already_works`, with its captures | A story has no test, a test fails for another reason than the stated one, or a story with `on_screen` has no screenshot |
 | `fix` | The diff, the files, and the same tests passing | The diff and the listed files differ, a file is outside the plan, a locked test was edited or replaced, a test passes fewer times than it ran before, or a capture has no counterpart |
 | `system_check` | `holds`, `clash` or `unknown` for each system that the plan names | It names another fix, a system was not looked at, or a result has no support |
@@ -137,6 +137,26 @@ Each command reads one JSON document from standard input and prints one line of 
 | `open` | `{parent, follow_up, open, provenance, limits}`, with `follow_up` without a `step` field | The runs to open, already open, or held for a person |
 
 The exit code is 0 for an answer, 1 for a refused document and 2 for a usage error. A refused document prints `{"status":"refused","error":"..."}`. A step record that lacks something is an answer, so `check`, `next` and `triage` exit 0 and list what is missing.
+
+`add`, `check`, `next`, `digest` and `molly-core run --loop` check every step record in the document against the schema of its step before they use it. A misspelled field, a wrong type or an unknown value is refused, with its path in the document and the nearest field name:
+
+```json
+{
+  "status": "refused",
+  "error": "record.plan.fils: unknown field `fils`, did you mean `files`?",
+  "fields": [
+    {
+      "path": "record.plan.fils",
+      "kind": "unknown_field",
+      "message": "unknown field `fils`",
+      "suggestion": "files",
+      "allowed_values": ["id", "change", "files"]
+    }
+  ]
+}
+```
+
+`allowed_values` is shortened here. `error` names every refused field, separated by `; `, and `fields` is there only when a step record has wrong fields. The [contract README](../../resources/contracts/molly-loop/README.md#step-documents) lists the kinds. A record may have the form `{"step": ..., "schema_version": 1, "record": {...}}` or the form without a version. Both get the same answer and the same digest, and a run keeps the form without a version.
 
 `check` adds the record to a copy of the run and stores nothing. It prints everything `next` prints, and also `step`, the record's `sha256`, `accepted` and `missing`. `accepted` is about this record alone. When an earlier step is unfinished, `next` names that step, so go on only when `accepted` is `true` and `next` is not an earlier step.
 
@@ -271,6 +291,8 @@ The step records use some of these modules. No step uses `actors`, `expectations
 ## Schemas
 
 The JSON Schemas are in `resources/contracts/molly-loop/`: change, triage, desk-triage, run, check, decision, texts, run-refusal and run-result. The crate does not read them when it runs.
+
+`resources/contracts/molly-loop/steps/` holds the input and output document of each step, generated from the types in `crates/molly-loop/src/handoff`. `handoff::read` checks a document against the schema of its type and lists every refused field with its path, a kind such as `unknown_field` or `invalid_variant`, a suggested field name, and the accepted values. `handoff::format_repair_prompt` turns that list into a prompt for a model, and `handoff::read_step_record` reads a saved record without a version as version 1. `src/Loop/Handoff` in PHP reads the same documents with the same errors. The [contract README](../../resources/contracts/molly-loop/README.md#step-documents) lists the files and the error kinds.
 
 ## Limits
 

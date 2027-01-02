@@ -2,11 +2,12 @@
 
 use crate::change::ChangeRecord;
 use crate::digest::{is_commit, is_sha256};
+use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 use std::fmt;
 
 /// Text that backs a claim, pinned so that a later reader can tell whether it changed.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
 #[serde(tag = "kind", rename_all = "snake_case", deny_unknown_fields)]
 pub enum Citation {
     /// Text in a repository: code, documentation, a test or a stored capture.
@@ -162,7 +163,7 @@ pub fn is_repo_path(path: &str) -> bool {
 }
 
 /// One thing that a record says, and how it is known.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
 #[serde(tag = "grade", rename_all = "snake_case", deny_unknown_fields)]
 pub enum Claim {
     /// Somebody or something saw it.

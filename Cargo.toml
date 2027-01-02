@@ -43,6 +43,8 @@ serde = { version = "1", features = ["derive"] }
 serde_yaml = "0.9"
 serde_json = { version = "1", features = ["preserve_order"] }
 rusqlite = { version = "0.43", features = ["bundled"] }
+schemars = { version = "1.2", features = ["preserve_order"] }
+serde_path_to_error = "0.1"
 sha2 = "0.10"
 ureq = { version = "2", default-features = false, features = ["json"] }
 url = "2"
@@ -52,3 +54,12 @@ unsafe_code = "forbid"
 
 [workspace.lints.clippy]
 all = { level = "deny", priority = -1 }
+
+# molly-redaction's tests read files of 10 MB and more against a time limit, and hash each file with
+# sha2. Unoptimized, they go over the limit on a slow CI machine. Overflow checks and debug
+# assertions stay on.
+[profile.dev.package.molly-redaction]
+opt-level = 2
+
+[profile.dev.package.sha2]
+opt-level = 2

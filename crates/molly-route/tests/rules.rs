@@ -493,16 +493,60 @@ fn accidental_complexity_sends_opus_and_turning_the_rule_off_leaves_sonnet() {
 }
 
 #[test]
-fn diverged_with_the_opus_rules_off_has_no_rule() {
+fn a_diverged_change_goes_to_opus_while_its_rules_are_on() {
     let mut doc = handoff(TWO);
     doc["change"]["verdict"] = json!("diverged");
+    doc["mapping"]["confirmed_by"] = json!("person");
+    doc["mapping"]["person"] = json!("Mary");
+    let d = decide(&doc, &config(), clean(), &[]);
+    assert_eq!(
+        (d["tier"].as_str(), &d["rules_matched"]),
+        (
+            Some("opus"),
+            &json!(["opus.diverged", "opus.person_mapping"])
+        )
+    );
+    // Turning one rule off leaves the other.
     let mut cfg = config();
     cfg["opus"]["on_diverged"] = json!(false);
-    let d = decide(&doc, &cfg, clean(), &[]);
     assert_eq!(
-        (d["rule"].as_str(), d["code"].as_str()),
-        (Some("refuse.no_rule"), Some("no_rule_matched"))
+        decide(&doc, &cfg, clean(), &[])["rule"],
+        "opus.person_mapping"
     );
+}
+
+#[test]
+fn a_diverged_change_with_its_opus_rules_off_climbs_the_ladder() {
+    let mut doc = handoff(TWO);
+    doc["change"]["verdict"] = json!("diverged");
+    doc["mapping"]["confirmed_by"] = json!("person");
+    doc["mapping"]["person"] = json!("Mary");
+    let mut cfg = config();
+    cfg["opus"]["on_diverged"] = json!(false);
+    cfg["opus"]["on_person_mapping"] = json!(false);
+
+    let first = decide(&doc, &cfg, clean(), &[]);
+    assert_eq!(
+        (first["tier"].as_str(), first["rule"].as_str()),
+        (Some("sonnet"), Some("sonnet.default"))
+    );
+    let one = [previous("sonnet", "FAIL", Some("a"))];
+    assert_eq!(decide(&doc, &cfg, clean(), &one)["tier"], "sonnet");
+    let two = [
+        previous("sonnet", "FAIL", Some("a")),
+        previous("sonnet", "FAIL", Some("b")),
+    ];
+    assert_eq!(decide(&doc, &cfg, clean(), &two)["tier"], "opus");
+    let three = [
+        previous("sonnet", "FAIL", Some("a")),
+        previous("sonnet", "FAIL", Some("b")),
+        previous("opus", "FAIL", Some("c")),
+    ];
+    assert_eq!(decide(&doc, &cfg, clean(), &three)["status"], "refused");
+
+    // The other Opus rules still hold.
+    let four = handoff(&["a/1.php", "a/2.php", "a/3.php", "a/4.php"]);
+    assert_eq!(decide(&four, &cfg, clean(), &[])["rule"], "opus.files");
 }
 
 #[test]
