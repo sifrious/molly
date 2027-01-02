@@ -508,3 +508,23 @@ fn private_writer_refuses_a_sealed_but_invalid_stage_three_output() {
     assert!(!run.root.join("state").exists());
     assert!(!run.root.join("evidence").exists());
 }
+
+#[test]
+fn a_misspelled_field_in_the_loop_file_stops_the_run_and_names_the_field() {
+    let mut run = Run::new("loop-misspelled", "http://127.0.0.1:1");
+    run.task = copy_task(&run.root);
+    let mut document = ready();
+    let plan = document["run"]["entries"][2]["record"]["plan"].as_object_mut();
+    let plan = plan.expect("plan");
+    let files = plan.remove("files").expect("files");
+    plan.insert("fils".to_owned(), files);
+    let file = run.root.join("loop.json");
+    std::fs::write(&file, document.to_string()).expect("loop file");
+    run.extra = vec!["--loop".to_owned(), file.display().to_string()];
+    let (exit, response) = run.once();
+    assert_ne!(exit, 0, "{response}");
+    let line = "run.entries[2].record.plan.fils: unknown field `fils`, did you mean `files`?";
+    assert!(response.to_string().contains(line), "{response}");
+    assert!(!run.root.join("state").exists());
+    assert!(!run.root.join("evidence").exists());
+}

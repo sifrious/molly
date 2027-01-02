@@ -13,6 +13,7 @@ mod report;
 use std::path::Path;
 
 use molly_loop::command::{RunWithTexts, decision};
+use molly_loop::handoff::read_document;
 use molly_loop::step::Step;
 use molly_loop::steps::{Fix, Inventory, Record, Statement};
 use molly_verify::{git_bytes, has_to_run, matches_entry, sha256_hex};
@@ -65,7 +66,7 @@ impl LoopGate {
     /// [`RunError::Io`] when the file cannot be read or is not such a document.
     pub fn read(path: &Path) -> Result<Self, RunError> {
         let bytes = std::fs::read(path).map_err(io("read the loop file"))?;
-        let file: GateFile = serde_json::from_slice(&bytes).map_err(io("the loop file"))?;
+        let file: GateFile = read_document(&bytes).map_err(io("the loop file"))?;
         let input = RunWithTexts {
             run: file.run,
             texts: file.texts,

@@ -57,6 +57,8 @@ For an unknown field, `suggestion` names the field with the nearest name when th
 
 A run journal keeps each step record without a version: `{"step": "fix", ...fields}`. `upgrade_step_record` and `StepHandoff::upgradeRecord()` move such a record to version 1, `{"step": "fix", "schema_version": 1, "record": {...fields}}`. `read_step_record` and `StepHandoff::readRecord()` read a record of either version. A higher version, such as one from a newer build, is refused with `unsupported_version`.
 
+`molly-loop` and `molly-core run --loop` read the records of a run in either form, and print and digest them without a version.
+
 ### Limits of the PHP check
 
 - PHP decodes `{}` and `[]` to the same empty array, so the PHP check takes an empty array where an object is expected. Rust refuses `[]` there.
