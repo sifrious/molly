@@ -2,10 +2,11 @@ use super::{Earlier, SystemOutcome};
 use crate::claim::Claim;
 use crate::gaps::Gaps;
 use crate::repeat::Runs;
+use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 
 /// One part of the plan beside what came of it.
-#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
 #[serde(default, deny_unknown_fields)]
 pub struct Resolution {
     pub planned: String,
@@ -17,7 +18,7 @@ pub struct Resolution {
 }
 
 /// A clash with another system, and the fix made for it in this step.
-#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
 #[serde(default, deny_unknown_fields)]
 pub struct Clash {
     pub system: String,
@@ -28,7 +29,7 @@ pub struct Clash {
 }
 
 /// A system whose outcome nobody could tell, and what happens with it.
-#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
 #[serde(default, deny_unknown_fields)]
 pub struct OpenSystem {
     pub system: String,
@@ -36,7 +37,7 @@ pub struct OpenSystem {
 }
 
 /// A locked test, run again after the clashes were fixed.
-#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
 #[serde(default, deny_unknown_fields)]
 pub struct Recheck {
     pub story: String,
@@ -45,7 +46,7 @@ pub struct Recheck {
 }
 
 /// The plan beside what the system check found, with every clash fixed.
-#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
 #[serde(default, deny_unknown_fields)]
 pub struct PlanComparison {
     pub resolutions: Vec<Resolution>,

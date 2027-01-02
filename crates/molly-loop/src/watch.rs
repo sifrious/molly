@@ -4,10 +4,11 @@
 //! signals: the original one, and the right result in the same situation.
 
 use crate::gaps::Gaps;
+use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 
 /// The two signals to watch, and where they show.
-#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
 #[serde(default, deny_unknown_fields)]
 pub struct Signals {
     /// What shows that the problem is still there.
@@ -79,7 +80,7 @@ pub struct LogLine {
 /// The two signals of one expectation, counted over a period after a release.
 ///
 /// Every time is in UTC and whole seconds, such as `2030-01-31T09:00:00Z`.
-#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
 #[serde(default, deny_unknown_fields)]
 pub struct Watch {
     pub signals: Signals,

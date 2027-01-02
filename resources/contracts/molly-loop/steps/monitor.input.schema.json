@@ -1,0 +1,303 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://github.com/sifrious/molly/resources/contracts/molly-loop/steps/monitor.input.schema.json",
+  "title": "MonitorInput",
+  "description": "What the monitor step receives: the receipts, or `null` when nothing was published.",
+  "type": "object",
+  "additionalProperties": false,
+  "properties": {
+    "schema_version": {
+      "type": "integer",
+      "const": 1
+    },
+    "change": {
+      "$ref": "#/$defs/ChangeRecord"
+    },
+    "publish": {
+      "anyOf": [
+        {
+          "$ref": "#/$defs/Publish"
+        },
+        {
+          "type": "null"
+        }
+      ]
+    }
+  },
+  "required": [
+    "schema_version",
+    "change"
+  ],
+  "$defs": {
+    "ChangeRecord": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "schema_version": {
+          "type": "string",
+          "const": "loop-change.v1"
+        },
+        "id": {
+          "type": "string"
+        },
+        "source": {
+          "$ref": "#/$defs/Source"
+        },
+        "source_id": {
+          "type": "string"
+        },
+        "occurred_at": {
+          "type": "string"
+        },
+        "signal": {
+          "type": "string"
+        },
+        "signal_sha256": {
+          "type": "string"
+        },
+        "provenance": {
+          "$ref": "#/$defs/Provenance"
+        },
+        "parent": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/Parent"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        }
+      },
+      "required": [
+        "schema_version",
+        "id",
+        "source",
+        "source_id",
+        "occurred_at",
+        "signal",
+        "signal_sha256",
+        "provenance"
+      ],
+      "description": "One incoming change. Read its fields through the methods: a record never changes."
+    },
+    "Source": {
+      "oneOf": [
+        {
+          "type": "string",
+          "enum": [
+            "merge_request",
+            "telegram",
+            "sentry",
+            "mixpanel",
+            "prompt",
+            "other"
+          ]
+        },
+        {
+          "type": "string",
+          "const": "review",
+          "description": "Another person's pull or merge request, read to review it. Such a run proposes and\nnever changes their branch."
+        },
+        {
+          "type": "string",
+          "const": "follow_up",
+          "description": "Work that an earlier run left."
+        }
+      ],
+      "description": "Where a signal came from."
+    },
+    "Provenance": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "recorded_by": {
+          "type": "string",
+          "description": "The program or command that made the record."
+        },
+        "recorded_at": {
+          "type": "string",
+          "description": "When it was recorded, in RFC 3339."
+        },
+        "command_id": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "description": "The id of the command that carried the change, when there was one."
+        },
+        "locator": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "description": "Where to open the original."
+        }
+      },
+      "required": [
+        "recorded_by",
+        "recorded_at"
+      ],
+      "description": "Who recorded the change, and when."
+    },
+    "Parent": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "change": {
+          "type": "string",
+          "description": "The id of the parent's change record."
+        },
+        "depth": {
+          "type": "integer",
+          "format": "uint32",
+          "minimum": 0,
+          "description": "How many runs came before this one. The first follow-up has depth 1."
+        }
+      },
+      "required": [
+        "change",
+        "depth"
+      ],
+      "description": "The run that a follow-up came from."
+    },
+    "Publish": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "items": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/Published"
+          },
+          "default": []
+        }
+      },
+      "description": "The receipts of everything that was published, sent or pushed."
+    },
+    "Published": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "draft": {
+          "type": "string",
+          "default": ""
+        },
+        "approval": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/Approval"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "Covers the digest of the draft.",
+          "default": null
+        },
+        "receipt": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/Receipt"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null
+        },
+        "handed_to": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/Approval"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "The person who publishes it themselves, for a caller that cannot. The run then has no\nreceipt, and does not say that the draft went out.",
+          "default": null
+        },
+        "declined": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/Approval"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "Why a person decided not to publish it.",
+          "default": null
+        }
+      },
+      "description": "What became of one draft."
+    },
+    "Approval": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "by": {
+          "$ref": "#/$defs/Actor"
+        },
+        "covers": {
+          "type": "string",
+          "description": "The digest of what was approved. The approval ends when the digest changes."
+        }
+      },
+      "required": [
+        "by",
+        "covers"
+      ],
+      "description": "A person's approval of one exact thing."
+    },
+    "Actor": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "kind": {
+          "$ref": "#/$defs/ActorKind"
+        },
+        "name": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "kind",
+        "name"
+      ],
+      "description": "Who acted. The caller vouches for the kind: this crate cannot tell a person from a\nprogram that claims to be one."
+    },
+    "ActorKind": {
+      "type": "string",
+      "enum": [
+        "person",
+        "agent",
+        "program"
+      ]
+    },
+    "Receipt": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "reference": {
+          "type": "string",
+          "description": "The link, message id or commit."
+        },
+        "at": {
+          "type": "string"
+        },
+        "sha256": {
+          "type": "string",
+          "description": "The digest of the text that went out. It must be the approved draft."
+        }
+      },
+      "required": [
+        "reference",
+        "at",
+        "sha256"
+      ],
+      "description": "Proof that a draft was published, sent or pushed."
+    }
+  }
+}

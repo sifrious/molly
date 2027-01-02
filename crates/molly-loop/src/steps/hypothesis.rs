@@ -2,10 +2,11 @@ use crate::claim::Claim;
 use crate::gaps::Gaps;
 use crate::search::Absence;
 use crate::triage::{Related, Triage};
+use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 
 /// The claim that there is a problem. The evidence step can prove it wrong.
-#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
 #[serde(default, deny_unknown_fields)]
 pub struct Hypothesis {
     pub triage: Triage,

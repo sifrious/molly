@@ -1,11 +1,12 @@
 //! Repeated runs of one check, and the map of the facts that decide when a problem happens.
 
 use crate::gaps::Gaps;
+use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 use std::collections::{BTreeMap, BTreeSet};
 
 /// How often a check passed and failed.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize, JsonSchema)]
 #[serde(default, deny_unknown_fields)]
 pub struct Runs {
     pub passed: u32,
@@ -53,7 +54,7 @@ pub fn repeat(times: u32, mut run: impl FnMut() -> bool) -> Runs {
 }
 
 /// One tried situation, and whether the problem happened in it.
-#[derive(Debug, Clone, PartialEq, Eq, Default, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Eq, Default, Serialize, Deserialize, JsonSchema)]
 #[serde(default, deny_unknown_fields)]
 pub struct Case {
     pub name: String,
@@ -68,7 +69,7 @@ pub struct Case {
 }
 
 /// The tried cases.
-#[derive(Debug, Clone, PartialEq, Eq, Default, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Eq, Default, Serialize, Deserialize, JsonSchema)]
 #[serde(default, deny_unknown_fields)]
 pub struct ConditionMap {
     pub cases: Vec<Case>,

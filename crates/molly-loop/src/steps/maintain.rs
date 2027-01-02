@@ -5,12 +5,15 @@ use crate::digest::is_sha256;
 use crate::gaps::Gaps;
 use crate::plan_review::PlanReview;
 use crate::watch::Watch;
+use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 
 /// The most minutes between two crawls.
 pub const LONGEST_PAUSE: u32 = 30;
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Serialize, Deserialize)]
+#[derive(
+    Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Serialize, Deserialize, JsonSchema,
+)]
 #[serde(rename_all = "snake_case")]
 pub enum Platform {
     Web,
@@ -19,7 +22,7 @@ pub enum Platform {
 }
 
 /// One page or view, as one seeded account sees it.
-#[derive(Debug, Clone, PartialEq, Eq, PartialOrd, Ord, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Eq, PartialOrd, Ord, Serialize, Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct Target {
     pub page: String,
@@ -28,7 +31,7 @@ pub struct Target {
 }
 
 /// Whether the mobile app needs the change that a web page shows.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
 #[serde(rename_all = "snake_case")]
 pub enum Parity {
     NeedsUpdate,
@@ -39,7 +42,7 @@ pub enum Parity {
 }
 
 /// Whether the analytics events of a page arrive.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
 #[serde(rename_all = "snake_case")]
 pub enum Tracked {
     Complete,
@@ -47,7 +50,7 @@ pub enum Tracked {
     Unknown,
 }
 
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct Tracking {
     pub event: String,
@@ -55,7 +58,7 @@ pub struct Tracking {
 }
 
 /// One screenshot of a target.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct Visit {
     pub target: Target,
@@ -82,7 +85,7 @@ impl Visit {
 }
 
 /// One pass over every page and account.
-#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
 #[serde(default, deny_unknown_fields)]
 pub struct Crawl {
     pub at: String,
@@ -91,7 +94,7 @@ pub struct Crawl {
 
 /// Something that a person should look at.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(tag = "kind", rename_all = "snake_case")]
+#[serde(tag = "kind", rename_all = "snake_case", deny_unknown_fields)]
 pub enum Flag {
     /// The page looks different.
     Changed { target: Target },
@@ -108,7 +111,7 @@ pub enum Flag {
 }
 
 /// The crawls that watch the result.
-#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
 #[serde(default, deny_unknown_fields)]
 pub struct Monitor {
     /// Minutes between two crawls. The caller schedules them.
@@ -222,7 +225,7 @@ impl Visit {
 }
 
 /// One part of the result that differs from the plan.
-#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
 #[serde(default, deny_unknown_fields)]
 pub struct Difference {
     pub part: String,
@@ -232,7 +235,7 @@ pub struct Difference {
 }
 
 /// The finished change, measured first and judged second, beside the plan.
-#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
 #[serde(default, deny_unknown_fields)]
 pub struct Compare {
     pub lines_added: u32,

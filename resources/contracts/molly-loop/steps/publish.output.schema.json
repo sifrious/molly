@@ -1,0 +1,161 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://github.com/sifrious/molly/resources/contracts/molly-loop/steps/publish.output.schema.json",
+  "title": "PublishOutput",
+  "description": "What the publish step hands over.",
+  "type": "object",
+  "additionalProperties": false,
+  "properties": {
+    "schema_version": {
+      "type": "integer",
+      "const": 1
+    },
+    "record": {
+      "$ref": "#/$defs/Publish"
+    }
+  },
+  "required": [
+    "schema_version",
+    "record"
+  ],
+  "$defs": {
+    "Publish": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "items": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/Published"
+          },
+          "default": []
+        }
+      },
+      "description": "The receipts of everything that was published, sent or pushed."
+    },
+    "Published": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "draft": {
+          "type": "string",
+          "default": ""
+        },
+        "approval": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/Approval"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "Covers the digest of the draft.",
+          "default": null
+        },
+        "receipt": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/Receipt"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null
+        },
+        "handed_to": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/Approval"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "The person who publishes it themselves, for a caller that cannot. The run then has no\nreceipt, and does not say that the draft went out.",
+          "default": null
+        },
+        "declined": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/Approval"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "Why a person decided not to publish it.",
+          "default": null
+        }
+      },
+      "description": "What became of one draft."
+    },
+    "Approval": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "by": {
+          "$ref": "#/$defs/Actor"
+        },
+        "covers": {
+          "type": "string",
+          "description": "The digest of what was approved. The approval ends when the digest changes."
+        }
+      },
+      "required": [
+        "by",
+        "covers"
+      ],
+      "description": "A person's approval of one exact thing."
+    },
+    "Actor": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "kind": {
+          "$ref": "#/$defs/ActorKind"
+        },
+        "name": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "kind",
+        "name"
+      ],
+      "description": "Who acted. The caller vouches for the kind: this crate cannot tell a person from a\nprogram that claims to be one."
+    },
+    "ActorKind": {
+      "type": "string",
+      "enum": [
+        "person",
+        "agent",
+        "program"
+      ]
+    },
+    "Receipt": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "reference": {
+          "type": "string",
+          "description": "The link, message id or commit."
+        },
+        "at": {
+          "type": "string"
+        },
+        "sha256": {
+          "type": "string",
+          "description": "The digest of the text that went out. It must be the approved draft."
+        }
+      },
+      "required": [
+        "reference",
+        "at",
+        "sha256"
+      ],
+      "description": "Proof that a draft was published, sent or pushed."
+    }
+  }
+}

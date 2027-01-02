@@ -4,10 +4,11 @@ use crate::gaps::Gaps;
 use crate::insight::Insight;
 use crate::plan_review::PlanReview;
 use crate::watch::Signals;
+use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 
 /// One result that one actor should see.
-#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
 #[serde(default, deny_unknown_fields)]
 pub struct Story {
     pub id: String,
@@ -19,7 +20,7 @@ pub struct Story {
 }
 
 /// How to undo the change.
-#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
 #[serde(default, deny_unknown_fields)]
 pub struct Undo {
     pub how: String,
@@ -29,7 +30,7 @@ pub struct Undo {
 }
 
 /// The plan that the statement recommends.
-#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
 #[serde(default, deny_unknown_fields)]
 pub struct Plan {
     pub id: String,
@@ -52,7 +53,7 @@ pub struct Plan {
 }
 
 /// What a capture must show once the change works.
-#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
 #[serde(default, deny_unknown_fields)]
 pub struct AfterCase {
     pub case: String,
@@ -60,7 +61,7 @@ pub struct AfterCase {
     pub after: String,
 }
 
-#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
 #[serde(default, deny_unknown_fields)]
 pub struct RejectedPlan {
     pub plan: String,
@@ -68,7 +69,7 @@ pub struct RejectedPlan {
 }
 
 /// The problem in one reading, and the plan that solves it.
-#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
 #[serde(default, deny_unknown_fields)]
 pub struct Statement {
     pub actor: Claim,
