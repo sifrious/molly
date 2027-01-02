@@ -190,6 +190,18 @@ fn the_schema_lists_every_source() {
 }
 
 #[test]
+fn a_statement_with_seams_is_valid() {
+    let absent = json!({"grade": "unknown", "reason": "The guide shows no example."});
+    let seam = json!({"name": "MCP Tools", "documentation": [absent], "patterns": [], "advice": ["Return text."]});
+    let statement = json!({"step": "statement", "seams": [seam]});
+    let record: Record = serde_json::from_value(statement.clone()).unwrap();
+    for record in [statement, json!(record)] {
+        let entry = json!({"entry": "handoff", "record": record});
+        accepts("run", &run_with(&[entry]));
+    }
+}
+
+#[test]
 fn the_schema_lists_every_step_and_the_fields_of_its_record() {
     let run = schema("run");
     assert_eq!(texts_of(&run["$defs"]["step"]["enum"]), step_names());

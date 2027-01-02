@@ -4,6 +4,7 @@ namespace Sifrious\Molly\Loop\Handoff\Records;
 
 use Sifrious\Molly\Loop\Handoff\ListOf;
 use Sifrious\Molly\Loop\Handoff\MirrorsRust;
+use Sifrious\Molly\Loop\Handoff\OmitWhenNull;
 
 /**
  * The problem in one reading, and the plan that solves it.
@@ -36,5 +37,7 @@ final readonly class Statement
         public array $findings = [],
         #[ListOf(Insight::class)]
         public array $insights = [],
+        #[ListOf(Seam::class), OmitWhenNull]
+        public ?array $seams = null,
     ) {}
 }

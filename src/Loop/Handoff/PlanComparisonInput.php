@@ -3,13 +3,14 @@
 namespace Sifrious\Molly\Loop\Handoff;
 
 use Sifrious\Molly\Loop\Handoff\Records\ChangeRecord;
+use Sifrious\Molly\Loop\Handoff\Records\Fix;
 use Sifrious\Molly\Loop\Handoff\Records\Inventory;
 use Sifrious\Molly\Loop\Handoff\Records\Statement;
 use Sifrious\Molly\Loop\Handoff\Records\SystemCheck;
 
 /**
- * What the plan comparison receives: the plan, the locked tests, and what the system check
- * found.
+ * What the plan comparison receives: the plan, the locked tests, the fix, and what the system
+ * check found.
  *
  * Mirrors `PlanComparisonInput` in `crates/molly-loop/src/handoff/dto.rs`.
  */
@@ -24,6 +25,7 @@ final readonly class PlanComparisonInput implements StepInput
         public ChangeRecord $change,
         public Statement $statement,
         public Inventory $inventory,
+        public Fix $fix,
         public SystemCheck $systemCheck,
     ) {
         StepHandoff::supports($schemaVersion);

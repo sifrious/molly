@@ -68,6 +68,20 @@ pub struct RejectedPlan {
     pub reason: String,
 }
 
+/// One place where the framework lets the change go, with what a test of it needs to know.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+#[serde(default, deny_unknown_fields)]
+pub struct Seam {
+    pub name: String,
+    /// What the documentation shows, with a citation for each example. When there is none, an
+    /// unknown claim says where somebody looked.
+    pub documentation: Vec<Claim>,
+    /// Patterns in the code that fit this seam.
+    pub patterns: Vec<String>,
+    /// What to do, and what to avoid.
+    pub advice: Vec<String>,
+}
+
 /// The problem in one reading, and the plan that solves it.
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
 #[serde(default, deny_unknown_fields)]
@@ -88,6 +102,10 @@ pub struct Statement {
     pub signals: Signals,
     pub findings: Vec<Claim>,
     pub insights: Vec<Insight>,
+    /// Every seam that the change uses, so that the tests can be written from them. `None` when
+    /// the caller does not record seams.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub seams: Option<Vec<Seam>>,
 }
 
 impl Statement {
@@ -118,6 +136,7 @@ impl Statement {
         for (i, insight) in self.insights.iter().enumerate() {
             insight.check(&format!("insights[{i}]"), gaps);
         }
+        self.check_seams(gaps);
         gaps.some("after", &self.after);
         for (i, case) in self.after.iter().enumerate() {
             gaps.text(format!("after[{i}].case"), &case.case);
@@ -125,6 +144,24 @@ impl Statement {
             gaps.text(format!("after[{i}].after"), &case.after);
         }
         self.signals.check("signals", gaps);
+    }
+
+    fn check_seams(&self, gaps: &mut Gaps<'_>) {
+        let Some(seams) = &self.seams else {
+            return;
+        };
+        gaps.some("seams", seams);
+        for (i, seam) in seams.iter().enumerate() {
+            gaps.text(format!("seams[{i}].name"), &seam.name);
+            gaps.some(format!("seams[{i}].documentation"), &seam.documentation);
+            for (j, claim) in seam.documentation.iter().enumerate() {
+                let field = format!("seams[{i}].documentation[{j}]");
+                match claim {
+                    Claim::Unknown { reason } => gaps.text(field, reason),
+                    _ => gaps.supported(field, claim),
+                }
+            }
+        }
     }
 
     /// A person or a ticket can stand behind the expected result without a cited text.

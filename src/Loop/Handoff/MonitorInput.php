@@ -3,10 +3,12 @@
 namespace Sifrious\Molly\Loop\Handoff;
 
 use Sifrious\Molly\Loop\Handoff\Records\ChangeRecord;
+use Sifrious\Molly\Loop\Handoff\Records\Fix;
 use Sifrious\Molly\Loop\Handoff\Records\Publish;
 
 /**
- * What the monitor step receives: the receipts, or `null` when nothing was published.
+ * What the monitor step receives: the fix to watch, and the receipts, or `null` when nothing
+ * was published.
  *
  * Mirrors `MonitorInput` in `crates/molly-loop/src/handoff/dto.rs`.
  */
@@ -19,6 +21,7 @@ final readonly class MonitorInput implements StepInput
     public function __construct(
         public int $schemaVersion,
         public ChangeRecord $change,
+        public Fix $fix,
         public ?Publish $publish = null,
     ) {
         StepHandoff::supports($schemaVersion);

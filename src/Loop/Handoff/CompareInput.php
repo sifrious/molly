@@ -3,11 +3,13 @@
 namespace Sifrious\Molly\Loop\Handoff;
 
 use Sifrious\Molly\Loop\Handoff\Records\ChangeRecord;
+use Sifrious\Molly\Loop\Handoff\Records\Fix;
 use Sifrious\Molly\Loop\Handoff\Records\Monitor;
 use Sifrious\Molly\Loop\Handoff\Records\Statement;
 
 /**
- * What the compare step receives: the plan, and the monitor record when the monitor ran.
+ * What the compare step receives: the plan, the fix, and the monitor record when the monitor
+ * ran.
  *
  * Mirrors `CompareInput` in `crates/molly-loop/src/handoff/dto.rs`.
  */
@@ -21,6 +23,7 @@ final readonly class CompareInput implements StepInput
         public int $schemaVersion,
         public ChangeRecord $change,
         public Statement $statement,
+        public Fix $fix,
         public ?Monitor $monitor = null,
     ) {
         StepHandoff::supports($schemaVersion);

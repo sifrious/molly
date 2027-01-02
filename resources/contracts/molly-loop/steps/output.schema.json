@@ -1571,6 +1571,16 @@
             "$ref": "#/$defs/Insight"
           },
           "default": []
+        },
+        "seams": {
+          "type": [
+            "array",
+            "null"
+          ],
+          "items": {
+            "$ref": "#/$defs/Seam"
+          },
+          "description": "Every seam that the change uses, so that the tests can be written from them. `None` when\nthe caller does not record seams."
         }
       },
       "description": "The problem in one reading, and the plan that solves it."
@@ -2061,6 +2071,41 @@
         }
       ],
       "description": "Where an insight applies."
+    },
+    "Seam": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "name": {
+          "type": "string",
+          "default": ""
+        },
+        "documentation": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/Claim"
+          },
+          "description": "What the documentation shows, with a citation for each example. When there is none, an\nunknown claim says where somebody looked.",
+          "default": []
+        },
+        "patterns": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          },
+          "description": "Patterns in the code that fit this seam.",
+          "default": []
+        },
+        "advice": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          },
+          "description": "What to do, and what to avoid.",
+          "default": []
+        }
+      },
+      "description": "One place where the framework lets the change go, with what a test of it needs to know."
     },
     "Inventory": {
       "type": "object",
