@@ -47,6 +47,13 @@ const OPTED_OUT: &str = "MOLLY_VERIFY_ALLOW_UNISOLATED=1";
 #[cfg_attr(any(target_os = "macos", target_os = "linux"), allow(dead_code))]
 const NO_SANDBOX: &str = "the verifier has no OS sandbox on this OS; MOLLY_VERIFY_ALLOW_UNISOLATED=1 runs the commands without one";
 
+/// The file that process `pid` runs, as the kernel knows it. It works for a process of any user,
+/// and `argv[0]` does not change it.
+#[cfg(target_os = "macos")]
+pub fn executable_path(pid: u32) -> std::io::Result<String> {
+    darwin::executable_path(i32::try_from(pid).map_err(std::io::Error::other)?)
+}
+
 /// How the commands of one verification start.
 pub(crate) enum Containment {
     /// Without a sandbox: a cleared environment and a process group of their own. The text says why.

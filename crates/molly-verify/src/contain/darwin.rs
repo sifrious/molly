@@ -22,6 +22,8 @@ pub(crate) const SIGCONT: c_int = 19;
 /// 17 on macOS, unlike Linux.
 pub(crate) const SIGSTOP: c_int = 17;
 const PROC_PIDTASKINFO: c_int = 4;
+/// `PROC_PIDPATHINFO_MAXSIZE` in `sys/proc_info.h`.
+const PATH_ROOM: u32 = 4096;
 const RLIMIT_CPU: c_int = 0;
 const RLIMIT_FSIZE: c_int = 1;
 
@@ -66,6 +68,7 @@ unsafe extern "C" {
         buffer: *mut c_void,
         buffersize: c_int,
     ) -> c_int;
+    fn proc_pidpath(pid: c_int, buffer: *mut c_void, buffersize: u32) -> c_int;
     fn setrlimit(resource: c_int, limit: *const ResourceLimit) -> c_int;
 }
 
@@ -118,6 +121,21 @@ pub(crate) fn group(pid: c_int) -> Option<c_int> {
     // SAFETY: getpgid only reads the table of processes.
     let group = unsafe { getpgid(pid) };
     (group >= 0).then_some(group)
+}
+
+/// The file `pid` runs, as the kernel knows it, for a process of any user. It does not depend on
+/// `argv[0]`, which the program that starts a process can set to anything.
+pub(crate) fn executable_path(pid: c_int) -> io::Result<String> {
+    let mut path = vec![0_u8; PATH_ROOM as usize];
+    // SAFETY: the buffer is `PATH_ROOM` bytes long, and proc_pidpath writes no more than that.
+    let length = unsafe { proc_pidpath(pid, path.as_mut_ptr().cast(), PATH_ROOM) };
+    match usize::try_from(length) {
+        Ok(length) if length > 0 => {
+            path.truncate(length);
+            String::from_utf8(path).map_err(io::Error::other)
+        }
+        _ => Err(io::Error::last_os_error()),
+    }
 }
 
 /// Resident bytes of `pid`, or `None` when it ended while it was being inspected.
