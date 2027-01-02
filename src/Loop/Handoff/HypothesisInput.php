@@ -3,6 +3,7 @@
 namespace Sifrious\Molly\Loop\Handoff;
 
 use Sifrious\Molly\Loop\Handoff\Records\ChangeRecord;
+use Sifrious\Molly\Loop\Handoff\Records\GroupContext;
 
 /**
  * What the hypothesis step receives: the change, with its signal word for word.
@@ -18,6 +19,9 @@ final readonly class HypothesisInput implements StepInput
     public function __construct(
         public int $schemaVersion,
         public ChangeRecord $change,
+        /** What the supervisor of the group adds. */
+        #[OmitWhenNull]
+        public ?GroupContext $groupContext = null,
     ) {
         StepHandoff::supports($schemaVersion);
     }

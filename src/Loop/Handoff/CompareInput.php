@@ -4,6 +4,7 @@ namespace Sifrious\Molly\Loop\Handoff;
 
 use Sifrious\Molly\Loop\Handoff\Records\ChangeRecord;
 use Sifrious\Molly\Loop\Handoff\Records\Fix;
+use Sifrious\Molly\Loop\Handoff\Records\GroupContext;
 use Sifrious\Molly\Loop\Handoff\Records\Monitor;
 use Sifrious\Molly\Loop\Handoff\Records\Statement;
 
@@ -25,6 +26,9 @@ final readonly class CompareInput implements StepInput
         public Statement $statement,
         public Fix $fix,
         public ?Monitor $monitor = null,
+        /** What the supervisor of the group adds. */
+        #[OmitWhenNull]
+        public ?GroupContext $groupContext = null,
     ) {
         StepHandoff::supports($schemaVersion);
     }

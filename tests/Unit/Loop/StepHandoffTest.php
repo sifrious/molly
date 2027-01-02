@@ -181,3 +181,18 @@ it('refuses an input without its change record, or with a change record of anoth
         ['path' => 'change.schema_version', 'kind' => 'unsupported_version', 'message' => 'schema_version loop-change.v0 is not supported', 'suggestion' => null, 'allowed_values' => ['loop-change.v1']],
     ]);
 });
+
+it('takes a group context on the input of every step and refuses an unknown field in it', function (array $document) {
+    $context = ['guidance' => 'Keep the change in one file.', 'copied' => [
+        ['from' => 'statement', 'sha256' => str_repeat('a', 64), 'field' => 'plan.files', 'value' => ['src/Cart.php']],
+    ]];
+    $with = [...$document, 'group_context' => $context];
+
+    expect(stepHandoffJson(StepHandoff::envelope(StepHandoff::input($with))))->toBe($with)
+        ->and(StepHandoff::input($document)->groupContext)->toBeNull();
+
+    $with['group_context']['guidence'] = 'Typo.';
+    expect(stepHandoffRefusal(fn () => StepHandoff::input($with)))->toBe([[
+        'path' => 'group_context.guidence', 'kind' => 'unknown_field', 'message' => 'unknown field `guidence`', 'suggestion' => 'guidance', 'allowed_values' => ['guidance', 'copied'],
+    ]]);
+})->with(fn (): array => array_map(fn (array $input): array => [$input], array_column(stepHandoffFixture('handoff-example.json')['inputs'], null, 'step')));

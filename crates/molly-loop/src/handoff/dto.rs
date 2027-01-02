@@ -6,7 +6,7 @@
 //! `drafts`, `publish`, `monitor` or `compare` is optional, because those steps may answer
 //! `not_needed`.
 
-use super::{FieldError, SchemaVersion, read, validate};
+use super::{FieldError, GroupContext, SchemaVersion, read, validate};
 use crate::change::ChangeRecord;
 use crate::run::{Refused, Run};
 use crate::step::Step;
@@ -120,6 +120,9 @@ pub struct FollowUpOutput {
 pub struct HypothesisInput {
     pub schema_version: SchemaVersion,
     pub change: ChangeRecord,
+    /// What the supervisor of the group adds.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub group_context: Option<GroupContext>,
 }
 
 /// What the evidence step receives: the hypothesis to test.
@@ -129,6 +132,9 @@ pub struct EvidenceInput {
     pub schema_version: SchemaVersion,
     pub change: ChangeRecord,
     pub hypothesis: Hypothesis,
+    /// What the supervisor of the group adds.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub group_context: Option<GroupContext>,
 }
 
 /// What the statement step receives: the hypothesis, whose authority can stand behind the
@@ -140,6 +146,9 @@ pub struct StatementInput {
     pub change: ChangeRecord,
     pub hypothesis: Hypothesis,
     pub evidence: Evidence,
+    /// What the supervisor of the group adds.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub group_context: Option<GroupContext>,
 }
 
 /// What the inventory step receives: the statement, whose stories each need a test.
@@ -149,6 +158,9 @@ pub struct InventoryInput {
     pub schema_version: SchemaVersion,
     pub change: ChangeRecord,
     pub statement: Statement,
+    /// What the supervisor of the group adds.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub group_context: Option<GroupContext>,
 }
 
 /// What the fix step receives: the plan of the statement, and the tests that the inventory
@@ -160,6 +172,9 @@ pub struct FixInput {
     pub change: ChangeRecord,
     pub statement: Statement,
     pub inventory: Inventory,
+    /// What the supervisor of the group adds.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub group_context: Option<GroupContext>,
 }
 
 /// What the system check receives: the systems that the plan names, and the fix.
@@ -170,6 +185,9 @@ pub struct SystemCheckInput {
     pub change: ChangeRecord,
     pub statement: Statement,
     pub fix: Fix,
+    /// What the supervisor of the group adds.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub group_context: Option<GroupContext>,
 }
 
 /// What the plan comparison receives: the plan, the locked tests, the fix, and what the system
@@ -183,6 +201,9 @@ pub struct PlanComparisonInput {
     pub inventory: Inventory,
     pub fix: Fix,
     pub system_check: SystemCheck,
+    /// What the supervisor of the group adds.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub group_context: Option<GroupContext>,
 }
 
 /// What the drafts step receives: the statement and the fix to write about, and the plan
@@ -195,6 +216,9 @@ pub struct DraftsInput {
     pub statement: Statement,
     pub fix: Fix,
     pub plan_comparison: PlanComparison,
+    /// What the supervisor of the group adds.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub group_context: Option<GroupContext>,
 }
 
 /// What the publish step receives: the drafts, or `null` when the drafts step had nothing to
@@ -205,6 +229,9 @@ pub struct PublishInput {
     pub schema_version: SchemaVersion,
     pub change: ChangeRecord,
     pub drafts: Option<Drafts>,
+    /// What the supervisor of the group adds.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub group_context: Option<GroupContext>,
 }
 
 /// What the monitor step receives: the fix to watch, and the receipts, or `null` when nothing
@@ -216,6 +243,9 @@ pub struct MonitorInput {
     pub change: ChangeRecord,
     pub fix: Fix,
     pub publish: Option<Publish>,
+    /// What the supervisor of the group adds.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub group_context: Option<GroupContext>,
 }
 
 /// What the compare step receives: the plan, the fix, and the monitor record when the monitor
@@ -228,6 +258,9 @@ pub struct CompareInput {
     pub statement: Statement,
     pub fix: Fix,
     pub monitor: Option<Monitor>,
+    /// What the supervisor of the group adds.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub group_context: Option<GroupContext>,
 }
 
 /// What the follow-up step receives: every earlier record. A step that had nothing to do has
@@ -248,6 +281,9 @@ pub struct FollowUpInput {
     pub publish: Option<Publish>,
     pub monitor: Option<Monitor>,
     pub compare: Option<Compare>,
+    /// What the supervisor of the group adds.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub group_context: Option<GroupContext>,
 }
 
 /// The output of any step, tagged with the step.
@@ -375,6 +411,22 @@ macro_rules! inputs {
                     $(Self::$step(input) => &input.change,)*
                 }
             }
+
+            #[must_use]
+            pub fn group_context(&self) -> Option<&GroupContext> {
+                match self {
+                    $(Self::$step(input) => input.group_context.as_ref(),)*
+                }
+            }
+
+            /// The same input with what the supervisor of the group adds.
+            #[must_use]
+            pub fn with_group_context(mut self, context: GroupContext) -> Self {
+                match &mut self {
+                    $(Self::$step(input) => input.group_context = Some(context),)*
+                }
+                self
+            }
         }
     };
 }
@@ -451,38 +503,45 @@ impl StepInput {
             Step::Hypothesis => Self::Hypothesis(Box::new(HypothesisInput {
                 schema_version,
                 change,
+                group_context: None,
             })),
             Step::Evidence => Self::Evidence(Box::new(EvidenceInput {
                 schema_version,
                 change,
+                group_context: None,
                 hypothesis: hypothesis()?,
             })),
             Step::Statement => Self::Statement(Box::new(StatementInput {
                 schema_version,
                 change,
+                group_context: None,
                 hypothesis: hypothesis()?,
                 evidence: evidence()?,
             })),
             Step::Inventory => Self::Inventory(Box::new(InventoryInput {
                 schema_version,
                 change,
+                group_context: None,
                 statement: statement()?,
             })),
             Step::Fix => Self::Fix(Box::new(FixInput {
                 schema_version,
                 change,
+                group_context: None,
                 statement: statement()?,
                 inventory: inventory()?,
             })),
             Step::SystemCheck => Self::SystemCheck(Box::new(SystemCheckInput {
                 schema_version,
                 change,
+                group_context: None,
                 statement: statement()?,
                 fix: fix()?,
             })),
             Step::PlanComparison => Self::PlanComparison(Box::new(PlanComparisonInput {
                 schema_version,
                 change,
+                group_context: None,
                 statement: statement()?,
                 inventory: inventory()?,
                 fix: fix()?,
@@ -491,6 +550,7 @@ impl StepInput {
             Step::Drafts => Self::Drafts(Box::new(DraftsInput {
                 schema_version,
                 change,
+                group_context: None,
                 statement: statement()?,
                 fix: fix()?,
                 plan_comparison: plan_comparison()?,
@@ -498,17 +558,20 @@ impl StepInput {
             Step::Publish => Self::Publish(Box::new(PublishInput {
                 schema_version,
                 change,
+                group_context: None,
                 drafts: earlier.drafts().cloned(),
             })),
             Step::Monitor => Self::Monitor(Box::new(MonitorInput {
                 schema_version,
                 change,
+                group_context: None,
                 fix: fix()?,
                 publish: earlier.publish().cloned(),
             })),
             Step::Compare => Self::Compare(Box::new(CompareInput {
                 schema_version,
                 change,
+                group_context: None,
                 statement: statement()?,
                 fix: fix()?,
                 monitor: earlier.monitor().cloned(),
@@ -516,6 +579,7 @@ impl StepInput {
             Step::FollowUp => Self::FollowUp(Box::new(FollowUpInput {
                 schema_version,
                 change,
+                group_context: None,
                 hypothesis: hypothesis()?,
                 evidence: evidence()?,
                 statement: statement()?,

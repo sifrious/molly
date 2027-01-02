@@ -4,9 +4,9 @@
 use molly_loop::entry::Entry;
 use molly_loop::facilitator::{Texts, missing};
 use molly_loop::handoff::{
-    ErrorKind, EvidenceOutput, FieldError, InventoryOutput, SCHEMA_VERSION, StatementOutput,
-    StepInput, StepOutput, SystemCheckOutput, check_against, format_repair_prompt, read,
-    read_step_record, schema_files, upgrade_step_record,
+    CopiedField, ErrorKind, EvidenceOutput, FieldError, GroupContext, InventoryOutput,
+    SCHEMA_VERSION, StatementOutput, StepInput, StepOutput, SystemCheckOutput, check_against,
+    format_repair_prompt, read, read_step_record, schema_files, upgrade_step_record,
 };
 use molly_loop::run::Run;
 use molly_loop::step::Step;
@@ -493,4 +493,35 @@ fn an_input_refuses_a_missing_change_and_a_change_that_does_not_add_up() {
     let path = "change.schema_version";
     assert_eq!(kinds(&errors), [(path, ErrorKind::UnsupportedVersion)]);
     assert_eq!(errors[0].allowed_values, ["loop-change.v1"]);
+}
+
+#[test]
+fn an_input_takes_a_group_context_and_refuses_an_unknown_field_in_it() {
+    let (run, _) = example_run();
+    for step in Step::ALL {
+        let input = StepInput::from_run(&run, step).unwrap();
+        assert_eq!(input.group_context(), None);
+        assert!(json!(input).get("group_context").is_none(), "{step}");
+        let context = GroupContext {
+            guidance: Some("Keep the change in one file.".to_owned()),
+            copied: vec![CopiedField {
+                from: Step::Statement,
+                sha256: run.record(Step::Statement).unwrap().sha256(),
+                field: "plan.files".to_owned(),
+                value: json!(["src/Mcp/MollyTask.php"]),
+            }],
+        };
+        let input = input.with_group_context(context.clone());
+        assert_eq!(input.group_context(), Some(&context));
+        let mut printed = json!(input);
+        assert_eq!(StepInput::read(&printed).unwrap(), input);
+
+        printed["group_context"]["guidence"] = json!("Typo.");
+        let errors = StepInput::read(&printed).unwrap_err();
+        assert_eq!(
+            kinds(&errors),
+            [("group_context.guidence", ErrorKind::UnknownField)]
+        );
+        assert_eq!(errors[0].suggestion.as_deref(), Some("guidance"));
+    }
 }

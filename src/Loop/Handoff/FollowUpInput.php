@@ -7,6 +7,7 @@ use Sifrious\Molly\Loop\Handoff\Records\Compare;
 use Sifrious\Molly\Loop\Handoff\Records\Drafts;
 use Sifrious\Molly\Loop\Handoff\Records\Evidence;
 use Sifrious\Molly\Loop\Handoff\Records\Fix;
+use Sifrious\Molly\Loop\Handoff\Records\GroupContext;
 use Sifrious\Molly\Loop\Handoff\Records\Hypothesis;
 use Sifrious\Molly\Loop\Handoff\Records\Inventory;
 use Sifrious\Molly\Loop\Handoff\Records\Monitor;
@@ -41,6 +42,9 @@ final readonly class FollowUpInput implements StepInput
         public ?Publish $publish = null,
         public ?Monitor $monitor = null,
         public ?Compare $compare = null,
+        /** What the supervisor of the group adds. */
+        #[OmitWhenNull]
+        public ?GroupContext $groupContext = null,
     ) {
         StepHandoff::supports($schemaVersion);
     }

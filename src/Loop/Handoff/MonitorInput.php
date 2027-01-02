@@ -4,6 +4,7 @@ namespace Sifrious\Molly\Loop\Handoff;
 
 use Sifrious\Molly\Loop\Handoff\Records\ChangeRecord;
 use Sifrious\Molly\Loop\Handoff\Records\Fix;
+use Sifrious\Molly\Loop\Handoff\Records\GroupContext;
 use Sifrious\Molly\Loop\Handoff\Records\Publish;
 
 /**
@@ -23,6 +24,9 @@ final readonly class MonitorInput implements StepInput
         public ChangeRecord $change,
         public Fix $fix,
         public ?Publish $publish = null,
+        /** What the supervisor of the group adds. */
+        #[OmitWhenNull]
+        public ?GroupContext $groupContext = null,
     ) {
         StepHandoff::supports($schemaVersion);
     }

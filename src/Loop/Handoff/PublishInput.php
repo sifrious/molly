@@ -4,6 +4,7 @@ namespace Sifrious\Molly\Loop\Handoff;
 
 use Sifrious\Molly\Loop\Handoff\Records\ChangeRecord;
 use Sifrious\Molly\Loop\Handoff\Records\Drafts;
+use Sifrious\Molly\Loop\Handoff\Records\GroupContext;
 
 /**
  * What the publish step receives: the drafts, or `null` when the drafts step had nothing to
@@ -21,6 +22,9 @@ final readonly class PublishInput implements StepInput
         public int $schemaVersion,
         public ChangeRecord $change,
         public ?Drafts $drafts = null,
+        /** What the supervisor of the group adds. */
+        #[OmitWhenNull]
+        public ?GroupContext $groupContext = null,
     ) {
         StepHandoff::supports($schemaVersion);
     }

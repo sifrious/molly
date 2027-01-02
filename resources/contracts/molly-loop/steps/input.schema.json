@@ -18,6 +18,17 @@
         },
         "change": {
           "$ref": "#/$defs/ChangeRecord"
+        },
+        "group_context": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/GroupContext"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "What the supervisor of the group adds."
         }
       },
       "required": [
@@ -44,6 +55,17 @@
         },
         "hypothesis": {
           "$ref": "#/$defs/Hypothesis"
+        },
+        "group_context": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/GroupContext"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "What the supervisor of the group adds."
         }
       },
       "required": [
@@ -74,6 +96,17 @@
         },
         "evidence": {
           "$ref": "#/$defs/Evidence"
+        },
+        "group_context": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/GroupContext"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "What the supervisor of the group adds."
         }
       },
       "required": [
@@ -102,6 +135,17 @@
         },
         "statement": {
           "$ref": "#/$defs/Statement"
+        },
+        "group_context": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/GroupContext"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "What the supervisor of the group adds."
         }
       },
       "required": [
@@ -132,6 +176,17 @@
         },
         "inventory": {
           "$ref": "#/$defs/Inventory"
+        },
+        "group_context": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/GroupContext"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "What the supervisor of the group adds."
         }
       },
       "required": [
@@ -163,6 +218,17 @@
         },
         "fix": {
           "$ref": "#/$defs/Fix"
+        },
+        "group_context": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/GroupContext"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "What the supervisor of the group adds."
         }
       },
       "required": [
@@ -200,6 +266,17 @@
         },
         "system_check": {
           "$ref": "#/$defs/SystemCheck"
+        },
+        "group_context": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/GroupContext"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "What the supervisor of the group adds."
         }
       },
       "required": [
@@ -236,6 +313,17 @@
         },
         "plan_comparison": {
           "$ref": "#/$defs/PlanComparison"
+        },
+        "group_context": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/GroupContext"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "What the supervisor of the group adds."
         }
       },
       "required": [
@@ -272,6 +360,17 @@
               "type": "null"
             }
           ]
+        },
+        "group_context": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/GroupContext"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "What the supervisor of the group adds."
         }
       },
       "required": [
@@ -308,6 +407,17 @@
               "type": "null"
             }
           ]
+        },
+        "group_context": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/GroupContext"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "What the supervisor of the group adds."
         }
       },
       "required": [
@@ -348,6 +458,17 @@
               "type": "null"
             }
           ]
+        },
+        "group_context": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/GroupContext"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "What the supervisor of the group adds."
         }
       },
       "required": [
@@ -434,6 +555,17 @@
               "type": "null"
             }
           ]
+        },
+        "group_context": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/GroupContext"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "What the supervisor of the group adds."
         }
       },
       "required": [
@@ -583,6 +715,75 @@
         "depth"
       ],
       "description": "The run that a follow-up came from."
+    },
+    "GroupContext": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "guidance": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "description": "What the supervisor wants the step to know.",
+          "default": null
+        },
+        "copied": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/CopiedField"
+          },
+          "description": "Fields of earlier records that the step does not receive otherwise.",
+          "default": []
+        }
+      },
+      "description": "Context and guidance that the supervisor of a group wrote for one step."
+    },
+    "CopiedField": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "from": {
+          "$ref": "#/$defs/Step",
+          "description": "The step whose record it is."
+        },
+        "sha256": {
+          "type": "string",
+          "description": "The digest of that record."
+        },
+        "field": {
+          "type": "string",
+          "description": "Where the field is in the record, such as `plan.files`."
+        },
+        "value": {
+          "description": "The value, as the record has it."
+        }
+      },
+      "required": [
+        "from",
+        "sha256",
+        "field",
+        "value"
+      ],
+      "description": "One field of an earlier record, and where it comes from."
+    },
+    "Step": {
+      "type": "string",
+      "enum": [
+        "hypothesis",
+        "evidence",
+        "statement",
+        "inventory",
+        "fix",
+        "system_check",
+        "plan_comparison",
+        "drafts",
+        "publish",
+        "monitor",
+        "compare",
+        "follow_up"
+      ],
+      "description": "A step of the loop. The variants are in the order in which they run."
     },
     "Hypothesis": {
       "type": "object",
